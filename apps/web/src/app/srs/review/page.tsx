@@ -1,0 +1,538 @@
+'use client';
+
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  Flame,
+  Keyboard,
+  RefreshCw,
+  Sparkles,
+  Trophy,
+} from 'lucide-react';
+import { RequireAuth, useAuth } from '@/components/auth-provider';
+import { formatSrsStateLabel } from '@/components/ui-helpers';
+import { ApiError, generateUuid, srsApi } from '@/lib/api';
+import type { IntervalPreviewsMap, SrsCardDto, SrsRating } from '@/lib/types';
+
+function extractPreviewLabel(previews: IntervalPreviewsMap | undefined, rating: SrsRating): string {
+  const defaults: Record<SrsRating, string> = {
+    1: '< 10 phút',
+    2: '1 ngày',
+    3: '3 ngày',
+    4: '7 ngày',
+  };
+  if (!previews) return defaults[rating];
+
+  if (Array.isArray(previews)) {
+    const match = previews.find((p) => p.rating === rating) ?? previews[rating - 1];
+    return match?.labelVi || match?.label || defaults[rating];
+  }
+
+  const mapByNum = previews as Record<string, { label?: string; labelVi?: string } | undefined>;
+  const keyNames: Record<SrsRating, string> = { 1: 'again', 2: 'hard', 3: 'good', 4: 'easy' };
+  const entry = mapByNum[String(rating)] ?? mapByNum[keyNames[rating]];
+  return entry?.labelVi || entry?.label || defaults[rating];
+}
+
+const RATING_BUTTONS: {
+  rating: SrsRating;
+  keyHint: string;
+  label: string;
+  subVi: string;
+  className: string;
+}[] = [
+  {
+    rating: 1,
+    keyHint: '1',
+    label: 'Again',
+    subVi: 'Quên',
+    className:
+      'bg-[#FEE2E2] text-[#DC2626] border-[#1E293B] hover:bg-[#FECACA] hover:shadow-[3px_3px_0_#1E293B]',
+  },
+  {
+    rating: 2,
+    keyHint: '2',
+    label: 'Hard',
+    subVi: 'Khó',
+    className:
+      'bg-[#FEF3C7] text-[#B45309] border-[#1E293B] hover:bg-[#FDE68A] hover:shadow-[3px_3px_0_#1E293B]',
+  },
+  {
+    rating: 3,
+    keyHint: '3',
+    label: 'Good',
+    subVi: 'Tốt',
+    className:
+      'bg-[#D1FAE5] text-[#047857] border-[#1E293B] hover:bg-[#A7F3D0] hover:shadow-[3px_3px_0_#1E293B]',
+  },
+  {
+    rating: 4,
+    keyHint: '4',
+    label: 'Easy',
+    subVi: 'Dễ',
+    className:
+      'bg-[#E0F2FE] text-[#0369A1] border-[#1E293B] hover:bg-[#BAE6FD] hover:shadow-[3px_3px_0_#1E293B]',
+  },
+];
+
+function ReviewSessionContent() {
+  const searchParams = useSearchParams();
+  const deckId = searchParams.get('deckId') || undefined;
+  const queryClient = useQueryClient();
+  const { user, refreshUser } = useAuth();
+
+  const dueQuery = useQuery({
+    queryKey: ['srs', 'due', 'session', deckId],
+    queryFn: () => srsApi.getDue({ deckId, limit: 50 }),
+    staleTime: 0,
+  });
+
+  const [queue, setQueue] = useState<SrsCardDto[]>([]);
+  const [initialized, setInitialized] = useState(false);
+  const [currentIdx, setCurrentIdx] = useState(0);
+  const [isFlipped, setIsFlipped] = useState(false);
+  const [showFrontReading, setShowFrontReading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [reviewError, setReviewError] = useState<string | null>(null);
+
+  // Session metrics
+  const [reviewedCount, setReviewedCount] = useState(0);
+  const [goodOrEasyCount, setGoodOrEasyCount] = useState(0);
+  const [xpEarnedTotal, setXpEarnedTotal] = useState(0);
+  const [latestStreak, setLatestStreak] = useState<number>(user?.currentStreak ?? 0);
+
+  const cardShownAtRef = useRef<number>(Date.now());
+  const idempotencyKeyRef = useRef<string>(generateUuid());
+
+  useEffect(() => {
+    if (dueQuery.data && !initialized) {
+      setQueue(dueQuery.data.cards ?? []);
+      setInitialized(true);
+      cardShownAtRef.current = Date.now();
+      idempotencyKeyRef.current = generateUuid();
+    }
+  }, [dueQuery.data, initialized]);
+
+  const currentCard = queue[currentIdx] ?? null;
+  const isFinished = initialized && (queue.length === 0 || currentIdx >= queue.length);
+  const totalCount = queue.length;
+  const progressPct = totalCount > 0 ? Math.min(100, Math.round((currentIdx / totalCount) * 100)) : 100;
+
+  const remainingCards = queue.slice(currentIdx);
+  const remNew = remainingCards.filter((c) => c.state === 0).length;
+  const remLearning = remainingCards.filter((c) => c.state === 1 || c.state === 3).length;
+  const remReview = remainingCards.filter((c) => c.state === 2).length;
+
+  const handleRate = useCallback(
+    async (rating: SrsRating) => {
+      if (!currentCard || !isFlipped || submitting) return;
+      setSubmitting(true);
+      setReviewError(null);
+
+      const durationMs = Math.max(300, Math.min(120_000, Date.now() - cardShownAtRef.current));
+      try {
+        const res = await srsApi.reviewCard(
+          currentCard.id,
+          { rating, durationMs },
+          idempotencyKeyRef.current,
+        );
+
+        setReviewedCount((c) => c + 1);
+        if (rating >= 3) setGoodOrEasyCount((c) => c + 1);
+        if (res.gamification?.xpEarned) {
+          setXpEarnedTotal((xp) => xp + res.gamification!.xpEarned);
+        }
+        if (typeof res.gamification?.currentStreak === 'number') {
+          setLatestStreak(res.gamification.currentStreak);
+        }
+
+        // Advance to next card
+        setCurrentIdx((idx) => idx + 1);
+        setIsFlipped(false);
+        setShowFrontReading(false);
+        cardShownAtRef.current = Date.now();
+        idempotencyKeyRef.current = generateUuid();
+
+        void queryClient.invalidateQueries({ queryKey: ['srs', 'stats'] });
+        void queryClient.invalidateQueries({ queryKey: ['users', 'me'] });
+        if (currentIdx + 1 >= queue.length) {
+          void refreshUser();
+        }
+      } catch (err) {
+        setReviewError(
+          err instanceof ApiError
+            ? err.message
+            : 'Mất kết nối khi lưu kết quả ôn tập. Hãy bấm lại để thử gửi lại an toàn.',
+        );
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [currentCard, isFlipped, submitting, currentIdx, queue.length, queryClient, refreshUser],
+  );
+
+  // Keyboard shortcuts: Space to flip, 1-4 to rate
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
+        return;
+      }
+      if (isFinished || !currentCard) return;
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        if (!isFlipped) {
+          setIsFlipped(true);
+        }
+        return;
+      }
+
+      if (isFlipped && !submitting) {
+        if (e.key === '1') {
+          e.preventDefault();
+          void handleRate(1);
+        } else if (e.key === '2') {
+          e.preventDefault();
+          void handleRate(2);
+        } else if (e.key === '3') {
+          e.preventDefault();
+          void handleRate(3);
+        } else if (e.key === '4') {
+          e.preventDefault();
+          void handleRate(4);
+        }
+      }
+    }
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isFinished, currentCard, isFlipped, submitting, handleRate]);
+
+  function reloadSession() {
+    setInitialized(false);
+    setCurrentIdx(0);
+    setIsFlipped(false);
+    setShowFrontReading(false);
+    setReviewedCount(0);
+    setGoodOrEasyCount(0);
+    setXpEarnedTotal(0);
+    setReviewError(null);
+    void dueQuery.refetch();
+  }
+
+  return (
+    <div className="flex min-h-screen flex-col bg-[#FCF9F0] text-[#1E293B]">
+      {/* Distraction-free Top Progress Bar — Spec 05 Màn 3 */}
+      <header className="border-b-[1.5px] border-[#1E293B] bg-[#FCF9F0]">
+        <div className="mx-auto flex h-16 max-w-4xl items-center justify-between gap-4 px-4 sm:px-6">
+          <Link
+            href="/srs"
+            className="inline-flex items-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3 py-1.5 text-xs font-extrabold text-[#1E293B] shadow-[2px_2px_0_#1E293B] hover:bg-[#FBF2D5]"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Thoát
+          </Link>
+
+          <div className="flex flex-1 items-center gap-3">
+            <div className="h-3.5 flex-1 overflow-hidden rounded-full border-[1.5px] border-[#1E293B] bg-white">
+              <div
+                className="h-full bg-[#FACC15] transition-all duration-300"
+                style={{ width: `${progressPct}%` }}
+              />
+            </div>
+            <span className="shrink-0 text-xs font-extrabold text-[#1E293B]">
+              {Math.min(currentIdx, totalCount)} / {totalCount}
+            </span>
+          </div>
+
+          <div className="hidden items-center gap-1.5 text-[11px] font-extrabold sm:flex">
+            <span className="rounded-md border border-[#1E293B] bg-[#E0F2FE] px-2 py-0.5 text-[#075985]">
+              Mới: {remNew}
+            </span>
+            <span className="rounded-md border border-[#1E293B] bg-[#FEF3C7] px-2 py-0.5 text-[#92400E]">
+              Học: {remLearning}
+            </span>
+            <span className="rounded-md border border-[#1E293B] bg-[#D1FAE5] px-2 py-0.5 text-[#065F46]">
+              Ôn: {remReview}
+            </span>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Centered Stage */}
+      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center px-4 py-8 sm:px-6">
+        {dueQuery.isLoading && !initialized ? (
+          <div className="kf-card kf-shadow h-80 w-full animate-pulse bg-white p-8" />
+        ) : dueQuery.error ? (
+          <div className="kf-card kf-shadow w-full max-w-lg p-8 text-center">
+            <p className="text-base font-extrabold text-[#DC2626]">
+              Không thể tải hàng đợi thẻ FSRS.
+            </p>
+            <button
+              type="button"
+              onClick={reloadSession}
+              className="kf-btn-ink mt-4 px-5 py-2.5 text-sm font-extrabold"
+            >
+              Thử lại
+            </button>
+          </div>
+        ) : isFinished ? (
+          /* Completion Celebration Summary */
+          <section className="kf-card kf-shadow w-full max-w-xl bg-[#FBF2D5] p-8 text-center">
+            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FACC15] shadow-[3px_3px_0_#1E293B]">
+              {reviewedCount > 0 ? (
+                <Trophy className="h-8 w-8 text-[#1E293B]" />
+              ) : (
+                <CheckCircle2 className="h-8 w-8 text-[#065F46]" />
+              )}
+            </div>
+
+            <h1 className="mt-4 text-2xl font-extrabold tracking-tight text-[#1E293B] sm:text-3xl">
+              {reviewedCount > 0
+                ? 'Xuất sắc! Hoàn thành phiên ôn FSRS-5'
+                : 'Không còn thẻ đến hạn lúc này!'}
+            </h1>
+            <p className="mt-2 text-sm text-[#57534E]">
+              {reviewedCount > 0
+                ? 'Mỗi lượt ôn đúng thời điểm giúp thuật toán FSRS-5 kéo dài độ ổn định trí nhớ của bạn.'
+                : 'Bạn đã xử lý xong toàn bộ thẻ đến hạn hôm nay. Hãy học thêm bài mới hoặc tra từ điển.'}
+            </p>
+
+            {reviewedCount > 0 && (
+              <div className="mt-6 grid grid-cols-3 gap-3">
+                <div className="rounded-2xl border-[1.5px] border-[#1E293B] bg-white p-4">
+                  <div className="text-xs font-bold text-[#57534E]">Đã ôn</div>
+                  <div className="mt-1 text-2xl font-extrabold text-[#1E293B]">
+                    {reviewedCount}
+                  </div>
+                  <div className="text-[11px] font-semibold text-[#059669]">
+                    {Math.round((goodOrEasyCount / Math.max(1, reviewedCount)) * 100)}% nhớ tốt
+                  </div>
+                </div>
+                <div className="rounded-2xl border-[1.5px] border-[#1E293B] bg-white p-4">
+                  <div className="text-xs font-bold text-[#57534E]">XP nhận được</div>
+                  <div className="mt-1 flex items-center justify-center gap-1 text-2xl font-extrabold text-[#92400E]">
+                    <Sparkles className="h-5 w-5 text-[#F59E0B]" />+{xpEarnedTotal}
+                  </div>
+                </div>
+                <div className="rounded-2xl border-[1.5px] border-[#1E293B] bg-white p-4">
+                  <div className="text-xs font-bold text-[#57534E]">Chuỗi Streak</div>
+                  <div className="mt-1 flex items-center justify-center gap-1 text-2xl font-extrabold text-[#DC2626]">
+                    <Flame className="h-5 w-5 fill-[#F97316]" />
+                    {latestStreak}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
+              <Link href="/dashboard" className="kf-btn-ink px-5 py-2.5 text-sm font-extrabold">
+                Về Dashboard
+              </Link>
+              <Link href="/srs" className="kf-btn-outline px-4 py-2.5 text-sm font-bold">
+                Xem thống kê SRS
+              </Link>
+              <button
+                type="button"
+                onClick={reloadSession}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#1E293B]/30 bg-white px-4 py-2.5 text-xs font-bold text-[#57534E] hover:border-[#1E293B] hover:text-[#1E293B]"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Kiểm tra thẻ đến hạn mới
+              </button>
+            </div>
+          </section>
+        ) : currentCard ? (
+          <div className="w-full space-y-6">
+            {reviewError && (
+              <div className="rounded-xl border-[1.5px] border-[#DC2626] bg-[#FEE2E2] px-4 py-3 text-sm font-bold text-[#991B1B]">
+                {reviewError}
+              </div>
+            )}
+
+            {/* Flashcard Surface */}
+            <article
+              onClick={() => {
+                if (!isFlipped) setIsFlipped(true);
+              }}
+              className={`kf-card kf-shadow min-h-[340px] w-full p-6 transition sm:p-9 ${
+                !isFlipped ? 'cursor-pointer hover:bg-[#FFFEFA]' : ''
+              }`}
+            >
+              {/* Card Top Metadata Row */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="rounded-full border border-[#1E293B] bg-[#FBF2D5] px-2.5 py-0.5 text-[11px] font-extrabold uppercase text-[#92400E]">
+                    {currentCard.sourceType}
+                  </span>
+                  <span
+                    className={`rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${
+                      formatSrsStateLabel(currentCard.state).style
+                    }`}
+                  >
+                    {formatSrsStateLabel(currentCard.state).label}
+                  </span>
+                  {currentCard.isLeech && (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-[#DC2626] bg-[#FEE2E2] px-2.5 py-0.5 text-[11px] font-extrabold text-[#991B1B]">
+                      <AlertTriangle className="h-3 w-3" />
+                      Leech · {currentCard.lapses} lần quên
+                    </span>
+                  )}
+                </div>
+
+                {!isFlipped && currentCard.reading && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setShowFrontReading((v) => !v);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#1E293B]/30 bg-[#FCF9F0] px-2.5 py-1 text-xs font-bold text-[#57534E] hover:border-[#1E293B] hover:text-[#1E293B]"
+                  >
+                    {showFrontReading ? (
+                      <>
+                        <EyeOff className="h-3.5 w-3.5" />
+                        Ẩn cách đọc
+                      </>
+                    ) : (
+                      <>
+                        <Eye className="h-3.5 w-3.5" />
+                        Gợi ý cách đọc
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
+
+              {/* Front Japanese Word */}
+              <div className="py-10 text-center">
+                <div className="text-4xl font-extrabold tracking-tight text-[#1E293B] sm:text-5xl">
+                  {currentCard.frontText}
+                </div>
+
+                {(isFlipped || showFrontReading) && currentCard.reading && (
+                  <div className="mt-3 text-lg font-bold text-[#92400E]">
+                    ({currentCard.reading})
+                  </div>
+                )}
+
+                {!isFlipped && (
+                  <p className="mt-8 text-xs font-semibold text-[#A8A29E]">
+                    Nhấn phím <kbd className="rounded border border-[#1E293B]/40 bg-[#FCF9F0] px-1.5 py-0.5 font-mono text-[#1E293B]">Space</kbd> hoặc bấm vào thẻ để lật đáp án
+                  </p>
+                )}
+              </div>
+
+              {/* Back Answer Area */}
+              {isFlipped && (
+                <div className="border-t-[1.5px] border-dashed border-[#1E293B]/30 pt-6">
+                  <div className="text-center">
+                    <div className="text-xs font-extrabold uppercase tracking-wider text-[#57534E]">
+                      Nghĩa tiếng Việt
+                    </div>
+                    <div className="mt-1.5 text-2xl font-extrabold text-[#1E293B]">
+                      {currentCard.meaningVi}
+                    </div>
+                  </div>
+
+                  {currentCard.contextSentence && (
+                    <div className="mt-5 rounded-xl border border-[#E7E0CC] bg-[#FCF9F0] px-4 py-3 text-center text-sm font-medium text-[#1E293B]">
+                      <div className="mb-1 text-[11px] font-extrabold uppercase tracking-wider text-[#57534E]">
+                        Ngữ cảnh / Ví dụ
+                      </div>
+                      {currentCard.contextSentence}
+                    </div>
+                  )}
+
+                  {currentCard.isLeech && (
+                    <div className="mt-5 flex items-start gap-2.5 rounded-xl border-[1.5px] border-[#DC2626] bg-[#FEE2E2] px-4 py-3 text-xs font-bold text-[#991B1B]">
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                      <div>
+                        Thẻ hay quên (Leech — đã quên {currentCard.lapses} lần): Hãy đọc to câu ví dụ, liên tưởng âm Hán Việt hoặc tạm dừng thẻ nếu chưa cần thiết.
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </article>
+
+            {/* Bottom Controls: Flip CTA or 4 FSRS Rating Buttons */}
+            {!isFlipped ? (
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => setIsFlipped(true)}
+                  className="kf-btn-ink w-full max-w-sm py-3.5 text-sm font-extrabold shadow-[3px_3px_0_#FACC15]"
+                >
+                  Hiện đáp án (Space)
+                </button>
+              </div>
+            ) : (
+              <div>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  {RATING_BUTTONS.map((btn) => {
+                    const preview = extractPreviewLabel(
+                      currentCard.intervalPreviews,
+                      btn.rating,
+                    );
+                    return (
+                      <button
+                        key={btn.rating}
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => void handleRate(btn.rating)}
+                        className={`flex flex-col items-center justify-center rounded-2xl border-[1.5px] px-3 py-3.5 transition active:translate-y-0.5 disabled:opacity-60 ${btn.className}`}
+                      >
+                        <div className="flex items-center gap-1.5 text-sm font-extrabold">
+                          <kbd className="rounded border border-current/40 bg-white/70 px-1.5 py-0.2 font-mono text-[11px]">
+                            {btn.keyHint}
+                          </kbd>
+                          <span>{btn.label}</span>
+                        </div>
+                        <div className="mt-0.5 text-[11px] font-bold opacity-85">{btn.subVi}</div>
+                        <div className="mt-1.5 rounded-full bg-white/80 px-2.5 py-0.5 text-[11px] font-extrabold text-[#1E293B]">
+                          {preview}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="mt-4 flex items-center justify-center gap-2 text-xs font-semibold text-[#57534E]">
+                  <Keyboard className="h-3.5 w-3.5" />
+                  Phím tắt: <kbd className="rounded border border-[#1E293B]/30 bg-white px-1.5">Space</kbd> lật thẻ ·{' '}
+                  <kbd className="rounded border border-[#1E293B]/30 bg-white px-1.5">1</kbd>–
+                  <kbd className="rounded border border-[#1E293B]/30 bg-white px-1.5">4</kbd> chấm điểm FSRS-5
+                </div>
+              </div>
+            )}
+          </div>
+        ) : null}
+      </main>
+    </div>
+  );
+}
+
+export default function SrsReviewPage() {
+  return (
+    <RequireAuth>
+      <Suspense
+        fallback={
+          <div className="flex min-h-screen items-center justify-center bg-[#FCF9F0] text-sm font-bold text-[#57534E]">
+            Đang chuẩn bị phiên ôn tập FSRS-5...
+          </div>
+        }
+      >
+        <ReviewSessionContent />
+      </Suspense>
+    </RequireAuth>
+  );
+}

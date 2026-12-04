@@ -1,0 +1,21 @@
+{
+  "name": "kotoflow-monorepo",
+  "private": true,
+  "version": "0.1.0",
+  "description": "KotoFlow - JLPT N5-N2 Japanese Learning Platform (FSRS-5, SudachiPy, Shadowing, AI Tutor)",
+  "scripts": {
+    "infra:up": "docker compose -f infra/docker-compose.yml up -d",
+    "infra:down": "docker compose -f infra/docker-compose.yml down",
+    "infra:logs": "docker compose -f infra/docker-compose.yml logs -f",
+    "dev:web": "pnpm --filter @kotoflow/web dev",
+    "dev:api": "pnpm --filter @kotoflow/api start:dev",
+    "build:shared": "pnpm --filter @kotoflow/shared-types build",
+    "db:migrate": "pnpm --filter @kotoflow/api prisma:migrate",
+    "db:seed": "pnpm --filter @kotoflow/api prisma:seed",
+    "db:studio": "pnpm --filter @kotoflow/api prisma:studio",
+    "docs:build": "node docs/build-reader.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

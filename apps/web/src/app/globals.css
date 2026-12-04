@@ -1,0 +1,90 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-jakarta), var(--font-noto-jp), system-ui, sans-serif;
+  --color-cream: #FCF9F0;
+  --color-butter: #FBF2D5;
+  --color-ink: #1E293B;
+  --color-gold: #FACC15;
+  --color-skybrand: #38BDF8;
+  --color-vermilion: #DC2626;
+}
+
+:root {
+  color-scheme: light;
+  --bg-cream: #FCF9F0;
+  --bg-butter: #FBF2D5;
+  --bg-surface: #FFFFFF;
+  --ink-primary: #1E293B;
+  --ink-secondary: #57534E;
+  --accent-gold: #FACC15;
+  --accent-sky: #38BDF8;
+  --accent-vermilion: #DC2626;
+  --accent-emerald: #059669;
+}
+
+body {
+  background-color: var(--bg-cream);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+}
+
+/* Signature Tactile Soft-Brutalist Surfaces */
+.kf-card {
+  background: var(--bg-surface);
+  border: 1.5px solid var(--ink-primary);
+  border-radius: 16px;
+}
+
+.kf-shadow {
+  box-shadow: 4px 4px 0px var(--ink-primary);
+}
+
+.kf-shadow-bottom {
+  box-shadow: 0px 5px 0px var(--ink-primary);
+}
+
+.kf-btn-outline {
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  border: 1.5px solid var(--ink-primary);
+  border-radius: 10px;
+  box-shadow: 0px 3.5px 0px var(--ink-primary);
+  transition: transform 0.12s ease, box-shadow 0.12s ease, background-color 0.12s ease;
+}
+
+.kf-btn-outline:hover {
+  background: #FEF9E7;
+  transform: translateY(-1px);
+  box-shadow: 0px 4.5px 0px var(--ink-primary);
+}
+
+.kf-btn-outline:active {
+  transform: translateY(2px);
+  box-shadow: 0px 1.5px 0px var(--ink-primary);
+}
+
+.kf-btn-ink {
+  background: var(--ink-primary);
+  color: #FFFFFF;
+  border: 1.5px solid var(--ink-primary);
+  border-radius: 10px;
+  transition: transform 0.12s ease, background-color 0.12s ease;
+}
+
+.kf-btn-ink:hover {
+  background: #0F172A;
+  transform: translateY(-1px);
+}
+
+/* Japanese Ruby (Furigana) Typography Rules per Spec 05 */
+.jp-furigana {
+  line-height: 2.35;
+}
+
+.jp-furigana ruby rt {
+  font-size: 0.55em;
+  color: #92400E;
+  font-weight: 500;
+  user-select: none;
+}

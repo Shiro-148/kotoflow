@@ -1,0 +1,29 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+apps/ai-nlp/.venv/
+apps/ai-nlp/__pycache__/
+**/__pycache__/
+*.pyc
+
+# Build outputs
+.next/
+dist/
+build/
+out/
+*.tsbuildinfo
+
+# Env & secrets
+.env
+.env.local
+.env.*.local
+
+# Logs & OS
+*.log
+.DS_Store
+Thumbs.db
+
+# Test artifacts
+coverage/
+playwright-report/
+test-results/

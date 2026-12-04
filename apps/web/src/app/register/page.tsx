@@ -1,0 +1,205 @@
+'use client';
+
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useEffect, useState } from 'react';
+import { ArrowRight, Eye, EyeOff, UserPlus } from 'lucide-react';
+import { useAuth } from '@/components/auth-provider';
+import { ApiError } from '@/lib/api';
+
+export default function RegisterPage() {
+  const { register, isAuthenticated, isLoading } = useAuth();
+  const router = useRouter();
+
+  const [displayName, setDisplayName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isLoading && isAuthenticated) {
+      router.replace('/dashboard');
+    }
+  }, [isAuthenticated, isLoading, router]);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+
+    if (!displayName.trim()) {
+      setError('Vui lòng nhập tên hiển thị của bạn.');
+      return;
+    }
+    if (password.length < 8) {
+      setError('Mật khẩu cần tối thiểu 8 ký tự.');
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError('Mật khẩu nhập lại chưa khớp.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await register({
+        displayName: displayName.trim(),
+        email: email.trim(),
+        password,
+      });
+      router.replace('/onboarding');
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(err.message);
+      } else {
+        setError('Không thể đăng ký lúc này. Vui lòng thử lại.');
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="flex min-h-screen flex-col bg-[#FCF9F0] text-[#1E293B]">
+      <header className="border-b border-[#E7E0CC] bg-[#FCF9F0]">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-6">
+          <Link href="/" className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl border-[1.5px] border-[#1E293B] bg-[#FACC15] text-base font-extrabold text-[#1E293B] shadow-[2px_2px_0_#1E293B]">
+              言
+            </span>
+            <span className="text-xl font-extrabold tracking-tight">KotoFlow</span>
+          </Link>
+          <Link href="/login" className="kf-btn-outline px-4 py-1.5 text-sm font-bold">
+            Đăng nhập
+          </Link>
+        </div>
+      </header>
+
+      <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-4 py-10">
+        <div className="kf-card kf-shadow p-6 sm:p-8">
+          <div className="mb-6">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#1E293B] bg-[#D1FAE5] px-3 py-1 text-xs font-extrabold text-[#065F46]">
+              <UserPlus className="h-3.5 w-3.5" />
+              Bắt đầu hành trình JLPT
+            </span>
+            <h1 className="mt-3 text-2xl font-extrabold tracking-tight text-[#1E293B]">
+              Tạo tài khoản KotoFlow
+            </h1>
+            <p className="mt-1 text-sm text-[#57534E]">
+              Tự động khởi tạo bộ thẻ FSRS-5 mặc định và lộ trình cá nhân hóa N5–N2.
+            </p>
+          </div>
+
+          {error && (
+            <div
+              role="alert"
+              className="mb-4 rounded-xl border-[1.5px] border-[#DC2626] bg-[#FEE2E2] px-4 py-3 text-sm font-semibold text-[#991B1B]"
+            >
+              {error}
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <label htmlFor="displayName" className="mb-1.5 block text-sm font-bold text-[#1E293B]">
+                Tên hiển thị
+              </label>
+              <input
+                id="displayName"
+                type="text"
+                required
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                placeholder="VD: Minh Anh"
+                className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] px-3.5 py-2.5 text-sm font-medium text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:bg-white focus:ring-2 focus:ring-[#FACC15]"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="email" className="mb-1.5 block text-sm font-bold text-[#1E293B]">
+                Email
+              </label>
+              <input
+                id="email"
+                type="email"
+                autoComplete="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="ban@example.com"
+                className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] px-3.5 py-2.5 text-sm font-medium text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:bg-white focus:ring-2 focus:ring-[#FACC15]"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="password" className="mb-1.5 block text-sm font-bold text-[#1E293B]">
+                Mật khẩu (tối thiểu 8 ký tự)
+              </label>
+              <div className="relative">
+                <input
+                  id="password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  required
+                  minLength={8}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] py-2.5 pl-3.5 pr-11 text-sm font-medium text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:bg-white focus:ring-2 focus:ring-[#FACC15]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#57534E] hover:text-[#1E293B]"
+                  aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="confirmPassword"
+                className="mb-1.5 block text-sm font-bold text-[#1E293B]"
+              >
+                Xác nhận mật khẩu
+              </label>
+              <input
+                id="confirmPassword"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="new-password"
+                required
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="••••••••"
+                className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] px-3.5 py-2.5 text-sm font-medium text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:bg-white focus:ring-2 focus:ring-[#FACC15]"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="kf-btn-ink mt-2 flex w-full items-center justify-center gap-2 py-3 text-sm font-extrabold disabled:opacity-60"
+            >
+              {submitting ? 'Đang khởi tạo tài khoản...' : 'Tạo tài khoản & Thiết lập lộ trình'}
+              {!submitting && <ArrowRight className="h-4 w-4" />}
+            </button>
+          </form>
+
+          <p className="mt-6 text-center text-sm text-[#57534E]">
+            Đã có tài khoản?{' '}
+            <Link
+              href="/login"
+              className="font-extrabold text-[#1E293B] underline decoration-[#FACC15] decoration-2 underline-offset-4"
+            >
+              Đăng nhập
+            </Link>
+          </p>
+        </div>
+      </main>
+    </div>
+  );
+}

@@ -1,0 +1,148 @@
+'use client';
+
+import Link from 'next/link';
+import { useQuery } from '@tanstack/react-query';
+import { ArrowRight, BookOpen, CheckCircle2, Layers } from 'lucide-react';
+import { AppNavbar } from '@/components/app-navbar';
+import { RequireAuth } from '@/components/auth-provider';
+import { JlptBadge } from '@/components/ui-helpers';
+import { curriculumApi } from '@/lib/api';
+
+const LEVEL_BANNER: Record<string, { bg: string; kanji: string }> = {
+  N5: { bg: 'bg-[#FACC15] text-[#1E293B]', kanji: '始' },
+  N4: { bg: 'bg-[#38BDF8] text-[#1E293B]', kanji: '話' },
+  N3: { bg: 'bg-[#1E293B] text-[#FACC15]', kanji: '読' },
+  N2: { bg: 'bg-[#FDA4AF] text-[#1E293B]', kanji: '敬' },
+};
+
+function CoursesContent() {
+  const { data: courses, isLoading, error } = useQuery({
+    queryKey: ['courses'],
+    queryFn: () => curriculumApi.getCourses(),
+  });
+
+  return (
+    <div className="min-h-screen bg-[#FCF9F0] text-[#1E293B]">
+      <AppNavbar />
+
+      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+        <div className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+          <div>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#1E293B] bg-[#FBF2D5] px-3 py-1 text-xs font-extrabold text-[#92400E]">
+              <BookOpen className="h-3.5 w-3.5" />
+              Lộ trình chuẩn hóa JLPT N5 – N2
+            </span>
+            <h1 className="mt-3 text-3xl font-extrabold tracking-tight text-[#1E293B]">
+              Khóa học Tiếng Nhật KotoFlow
+            </h1>
+            <p className="mt-1.5 max-w-2xl text-sm text-[#57534E]">
+              Mỗi bài học kết hợp Từ vựng, Kanji, Ngữ pháp và Kiểm tra nhanh, đồng bộ 1-click vào bộ thẻ FSRS-5.
+            </p>
+          </div>
+          <Link href="/dictionary" className="kf-btn-outline self-start px-4 py-2 text-sm font-bold">
+            Mở Từ điển & Kanji
+          </Link>
+        </div>
+
+        {isLoading ? (
+          <div className="grid gap-6 md:grid-cols-2">
+            {[1, 2, 3, 4].map((i) => (
+              <div
+                key={i}
+                className="h-64 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white"
+              />
+            ))}
+          </div>
+        ) : error ? (
+          <div className="kf-card p-6 text-sm font-semibold text-[#DC2626]">
+            Không thể tải danh sách khóa học. Hãy đảm bảo máy chủ API đang chạy.
+          </div>
+        ) : (
+          <div className="grid gap-6 md:grid-cols-2">
+            {(courses ?? []).map((course) => {
+              const style = LEVEL_BANNER[course.jlptLevel] ?? LEVEL_BANNER.N5;
+              const totalLessons = course.lessonCount ?? 0;
+              const completed = course.completedLessons ?? 0;
+              const pct =
+                course.progressPercent ??
+                (totalLessons > 0 ? Math.round((completed / totalLessons) * 100) : 0);
+
+              return (
+                <article
+                  key={course.id}
+                  className="kf-card kf-shadow flex flex-col justify-between p-5 transition-transform hover:-translate-y-0.5"
+                >
+                  <div>
+                    <div
+                      className={`flex h-28 items-center justify-between rounded-xl border-[1.5px] border-[#1E293B] px-6 ${style.bg}`}
+                    >
+                      <span className="text-5xl font-extrabold">{style.kanji}</span>
+                      <div className="flex flex-col items-end gap-1.5">
+                        <JlptBadge level={course.jlptLevel} prefix="JLPT " />
+                        <span className="rounded-md border border-[#1E293B] bg-white/95 px-2 py-0.5 text-[11px] font-bold text-[#1E293B]">
+                          {course.code}
+                        </span>
+                      </div>
+                    </div>
+
+                    <h2 className="mt-4 text-xl font-extrabold tracking-tight text-[#1E293B]">
+                      {course.title}
+                    </h2>
+                    <p className="mt-1.5 text-sm leading-relaxed text-[#57534E]">
+                      {course.description}
+                    </p>
+
+                    <div className="mt-4 flex flex-wrap items-center gap-4 text-xs font-bold text-[#57534E]">
+                      {typeof course.unitCount === 'number' && (
+                        <span className="inline-flex items-center gap-1">
+                          <Layers className="h-3.5 w-3.5 text-[#1E293B]" />
+                          {course.unitCount} Chương
+                        </span>
+                      )}
+                      <span className="inline-flex items-center gap-1">
+                        <CheckCircle2 className="h-3.5 w-3.5 text-[#059669]" />
+                        {completed}/{totalLessons} bài hoàn thành
+                      </span>
+                    </div>
+
+                    {/* Progress bar */}
+                    <div className="mt-3 flex items-center gap-3">
+                      <div className="h-3 flex-1 overflow-hidden rounded-full border-[1.5px] border-[#1E293B] bg-[#FCF9F0]">
+                        <div
+                          className="h-full bg-[#059669] transition-all"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                      <span className="text-xs font-extrabold text-[#1E293B]">{pct}%</span>
+                    </div>
+                  </div>
+
+                  <div className="mt-5 flex items-center justify-between border-t border-[#EFE8D5] pt-4">
+                    <Link
+                      href={`/courses/${encodeURIComponent(course.code)}`}
+                      className="kf-btn-ink inline-flex items-center gap-2 px-4 py-2 text-xs font-extrabold"
+                    >
+                      Mở lộ trình khóa học
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </Link>
+                    <span className="text-xs font-bold text-[#57534E]">
+                      {pct === 100 ? 'Đã hoàn thành' : pct > 0 ? 'Đang học' : 'Sẵn sàng'}
+                    </span>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
+
+export default function CoursesPage() {
+  return (
+    <RequireAuth>
+      <CoursesContent />
+    </RequireAuth>
+  );
+}

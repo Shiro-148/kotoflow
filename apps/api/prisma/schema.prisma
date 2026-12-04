@@ -1,0 +1,663 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ======================================================
+// Group 1: Identity & User Profile
+// ======================================================
+
+model User {
+  id                  String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email               String    @unique @db.VarChar(255)
+  passwordHash        String?   @map("password_hash")
+  role                String    @default("learner") @db.VarChar(20)
+  isActive            Boolean   @default(true) @map("is_active")
+  failedLoginAttempts Int       @default(0) @map("failed_login_attempts") @db.SmallInt
+  lockedUntil         DateTime? @map("locked_until") @db.Timestamptz
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  profile             UserProfile?
+  refreshTokens       RefreshToken[]
+  lessonProgress      UserLessonProgress[]
+  srsDecks            SrsDeck[]
+  srsCards            SrsCard[]
+  srsReviewLogs       SrsReviewLog[]
+  examAttempts        ExamAttempt[]
+  readingProgress     UserReadingProgress[]
+  shadowingLogs       ShadowingLog[]
+  aiSessions          AiSession[]
+  aiWritingSubs       AiWritingSubmission[]
+  aiUsageDaily        AiUsageDaily[]
+  dailyActivityLogs   DailyActivityLog[]
+  userDailyQuests     UserDailyQuest[]
+  userBadges          UserBadge[]
+  xpTransactions      XpTransaction[]
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash") @db.Char(64)
+  familyId  String    @map("family_id") @db.Uuid
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@map("refresh_tokens")
+}
+
+model UserProfile {
+  userId            String    @id @map("user_id") @db.Uuid
+  displayName       String    @map("display_name") @db.VarChar(100)
+  avatarUrl         String?   @map("avatar_url")
+  currentLevel      String    @default("N5") @map("current_level") @db.VarChar(5)
+  targetLevel       String    @default("N4") @map("target_level") @db.VarChar(5)
+  dailyNewCards     Int       @default(15) @map("daily_new_cards") @db.SmallInt
+  dailyXpGoal       Int       @default(50) @map("daily_xp_goal") @db.SmallInt
+  furiganaMode      String    @default("above_level") @map("furigana_mode") @db.VarChar(20)
+  timezone          String    @default("Asia/Ho_Chi_Minh") @db.VarChar(64)
+  totalXp           Int       @default(0) @map("total_xp")
+  currentStreak     Int       @default(0) @map("current_streak")
+  longestStreak     Int       @default(0) @map("longest_streak")
+  streakFreezeCount Int       @default(1) @map("streak_freeze_count") @db.SmallInt
+  lastStudyDate     DateTime? @map("last_study_date") @db.Date
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_profiles")
+}
+
+// ======================================================
+// Group 2: Dictionary & Kanji (Open Linguistic Data)
+// ======================================================
+
+model DictEntry {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  jmdictSeq     Int?     @unique @map("jmdict_seq")
+  lemma         String   @db.VarChar(120)
+  reading       String   @db.VarChar(120)
+  romaji        String   @db.VarChar(180)
+  kanjiForms    String[] @default([]) @map("kanji_forms")
+  kanaForms     String[] @default([]) @map("kana_forms")
+  partOfSpeech  String[] @default([]) @map("part_of_speech")
+  meaningsVi    Json     @default("[]") @map("meanings_vi")
+  meaningsEn    Json     @default("[]") @map("meanings_en")
+  jlptLevel     String?  @map("jlpt_level") @db.VarChar(5)
+  frequencyRank Int?     @map("frequency_rank")
+
+  vocabItems VocabItem[]
+
+  @@index([lemma])
+  @@index([reading])
+  @@index([jlptLevel])
+  @@map("dict_entries")
+}
+
+model KanjiEntry {
+  character   String   @id @db.Char(1)
+  hanViet     String?  @map("han_viet") @db.VarChar(80)
+  meaningVi   String   @map("meaning_vi")
+  onyomi      String[] @default([])
+  kunyomi     String[] @default([])
+  strokeCount Int      @map("stroke_count") @db.SmallInt
+  radicals    String[] @default([])
+  jlptLevel   String?  @map("jlpt_level") @db.VarChar(5)
+  svgPathKey  String   @map("svg_path_key") @db.VarChar(255)
+
+  @@index([jlptLevel])
+  @@map("kanji_entries")
+}
+
+model ExampleSentence {
+  id             String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tatoebaId      Int?    @unique @map("tatoeba_id")
+  japaneseText   String  @map("japanese_text")
+  tokensJson     Json    @map("tokens_json")
+  vietnameseText String? @map("vietnamese_text")
+  englishText    String? @map("english_text")
+  jlptLevel      String? @map("jlpt_level") @db.VarChar(5)
+  audioUrl       String? @map("audio_url")
+
+  @@index([jlptLevel])
+  @@map("example_sentences")
+}
+
+// ======================================================
+// Group 3: JLPT N5-N2 Curriculum
+// ======================================================
+
+model Course {
+  id          String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code        String  @unique @db.VarChar(40)
+  title       String  @db.VarChar(150)
+  description String
+  jlptLevel   String  @map("jlpt_level") @db.VarChar(5)
+  sortOrder   Int     @default(0) @map("sort_order") @db.SmallInt
+  isPublished Boolean @default(true) @map("is_published")
+
+  units Unit[]
+
+  @@index([jlptLevel, sortOrder])
+  @@map("courses")
+}
+
+model Unit {
+  id          String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  courseId    String @map("course_id") @db.Uuid
+  title       String @db.VarChar(180)
+  description String
+  sortOrder   Int    @default(0) @map("sort_order") @db.SmallInt
+
+  course  Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  lessons Lesson[]
+
+  @@index([courseId, sortOrder])
+  @@map("units")
+}
+
+model Lesson {
+  id               String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  unitId           String @map("unit_id") @db.Uuid
+  title            String @db.VarChar(180)
+  lessonType       String @default("mixed") @map("lesson_type") @db.VarChar(20)
+  estimatedMinutes Int    @default(15) @map("estimated_minutes") @db.SmallInt
+  sortOrder        Int    @default(0) @map("sort_order") @db.SmallInt
+  quizJson         Json   @default("[]") @map("quiz_json")
+
+  unit     Unit                 @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  items    LessonItem[]
+  progress UserLessonProgress[]
+
+  @@index([unitId, sortOrder])
+  @@map("lessons")
+}
+
+model VocabItem {
+  id           String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  dictEntryId  String? @map("dict_entry_id") @db.Uuid
+  word         String  @db.VarChar(120)
+  reading      String  @db.VarChar(120)
+  meaningVi    String  @map("meaning_vi")
+  partOfSpeech String  @map("part_of_speech") @db.VarChar(40)
+  jlptLevel    String  @map("jlpt_level") @db.VarChar(5)
+  audioUrl     String? @map("audio_url")
+  exampleJp    String? @map("example_jp")
+  exampleVi    String? @map("example_vi")
+
+  dictEntry DictEntry? @relation(fields: [dictEntryId], references: [id], onDelete: SetNull)
+
+  @@index([dictEntryId])
+  @@index([jlptLevel])
+  @@map("vocab_items")
+}
+
+model GrammarPoint {
+  id            String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  slug          String @unique @db.VarChar(100)
+  title         String @db.VarChar(150)
+  structure     String
+  meaningVi     String @map("meaning_vi")
+  explanationVi String @map("explanation_vi")
+  jlptLevel     String @map("jlpt_level") @db.VarChar(5)
+  examplesJson  Json   @default("[]") @map("examples_json")
+
+  @@index([jlptLevel])
+  @@map("grammar_points")
+}
+
+model LessonItem {
+  lessonId  String @map("lesson_id") @db.Uuid
+  itemType  String @map("item_type") @db.VarChar(20)
+  itemId    String @map("item_id") @db.VarChar(100)
+  sortOrder Int    @default(0) @map("sort_order") @db.SmallInt
+
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@id([lessonId, itemType, itemId])
+  @@map("lesson_items")
+}
+
+model UserLessonProgress {
+  userId      String    @map("user_id") @db.Uuid
+  lessonId    String    @map("lesson_id") @db.Uuid
+  status      String    @default("in_progress") @db.VarChar(20)
+  quizScore   Int?      @map("quiz_score") @db.SmallInt
+  completedAt DateTime? @map("completed_at") @db.Timestamptz
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@id([userId, lessonId])
+  @@index([lessonId])
+  @@map("user_lesson_progress")
+}
+
+// ======================================================
+// Group 4: FSRS-5 Spaced Repetition System
+// ======================================================
+
+model SrsDeck {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId           String   @map("user_id") @db.Uuid
+  name             String   @db.VarChar(120)
+  isDefault        Boolean  @default(false) @map("is_default")
+  requestRetention Float    @default(0.90) @map("request_retention") @db.Real
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  user  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cards SrsCard[]
+
+  @@index([userId])
+  @@map("srs_decks")
+}
+
+model SrsCard {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId          String    @map("user_id") @db.Uuid
+  deckId          String    @map("deck_id") @db.Uuid
+  sourceType      String    @map("source_type") @db.VarChar(20)
+  sourceRefId     String?   @map("source_ref_id") @db.VarChar(100)
+  frontText       String    @map("front_text")
+  reading         String?   @db.VarChar(255)
+  meaningVi       String    @map("meaning_vi")
+  contextSentence String?   @map("context_sentence")
+  audioUrl        String?   @map("audio_url")
+  state           Int       @default(0) @db.SmallInt
+  due             DateTime  @default(now()) @db.Timestamptz
+  stability       Float     @default(0) @db.DoublePrecision
+  difficulty      Float     @default(0) @db.DoublePrecision
+  elapsedDays     Int       @default(0) @map("elapsed_days")
+  scheduledDays   Int       @default(0) @map("scheduled_days")
+  reps            Int       @default(0)
+  lapses          Int       @default(0)
+  lastReview      DateTime? @map("last_review") @db.Timestamptz
+  isLeech         Boolean   @default(false) @map("is_leech")
+  isSuspended     Boolean   @default(false) @map("is_suspended")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  user User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deck SrsDeck        @relation(fields: [deckId], references: [id], onDelete: Cascade)
+  logs SrsReviewLog[]
+
+  @@index([userId, isSuspended, state, due], map: "idx_srs_cards_user_due")
+  @@index([deckId])
+  @@map("srs_cards")
+}
+
+model SrsReviewLog {
+  id               BigInt   @id @default(autoincrement())
+  cardId           String   @map("card_id") @db.Uuid
+  userId           String   @map("user_id") @db.Uuid
+  rating           Int      @db.SmallInt
+  reviewDurationMs Int?     @map("review_duration_ms")
+  stateBefore      Int      @map("state_before") @db.SmallInt
+  stateAfter       Int      @map("state_after") @db.SmallInt
+  stabilityBefore  Float    @map("stability_before") @db.DoublePrecision
+  stabilityAfter   Float    @map("stability_after") @db.DoublePrecision
+  difficultyBefore Float    @map("difficulty_before") @db.DoublePrecision
+  difficultyAfter  Float    @map("difficulty_after") @db.DoublePrecision
+  elapsedDays      Int      @map("elapsed_days")
+  scheduledDays    Int      @map("scheduled_days")
+  reviewedAt       DateTime @default(now()) @map("reviewed_at") @db.Timestamptz
+
+  card SrsCard @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  user User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, reviewedAt(sort: Desc)], map: "idx_srs_logs_user_time")
+  @@index([cardId])
+  @@map("srs_review_logs")
+}
+
+// ======================================================
+// Group 5: JLPT N5-N2 Mock Exam Engine
+// ======================================================
+
+model Exam {
+  id                   String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  title                String   @db.VarChar(200)
+  jlptLevel            String   @map("jlpt_level") @db.VarChar(5)
+  totalDurationMinutes Int      @map("total_duration_minutes") @db.SmallInt
+  passTotalScore       Int      @map("pass_total_score") @db.SmallInt
+  passSectionMinScore  Int      @default(19) @map("pass_section_min_score") @db.SmallInt
+  isPublished          Boolean  @default(true) @map("is_published")
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  sections ExamSection[]
+  attempts ExamAttempt[]
+
+  @@index([jlptLevel])
+  @@map("exams")
+}
+
+model ExamSection {
+  id              String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  examId          String @map("exam_id") @db.Uuid
+  sectionType     String @map("section_type") @db.VarChar(30)
+  title           String @db.VarChar(180)
+  durationMinutes Int    @map("duration_minutes") @db.SmallInt
+  maxScore        Int    @default(60) @map("max_score") @db.SmallInt
+  sortOrder       Int    @default(0) @map("sort_order") @db.SmallInt
+
+  exam      Exam           @relation(fields: [examId], references: [id], onDelete: Cascade)
+  questions ExamQuestion[]
+
+  @@index([examId, sortOrder])
+  @@map("exam_sections")
+}
+
+model ExamQuestion {
+  id                 String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sectionId          String  @map("section_id") @db.Uuid
+  skillTag           String  @map("skill_tag") @db.VarChar(30)
+  promptText         String  @map("prompt_text")
+  passageText        String? @map("passage_text")
+  audioUrl           String? @map("audio_url")
+  optionsJson        Json    @map("options_json")
+  correctOptionIndex Int     @map("correct_option_index") @db.SmallInt
+  weight             Float   @default(1.0) @db.Real
+  explanationVi      String  @map("explanation_vi")
+  sortOrder          Int     @default(0) @map("sort_order") @db.SmallInt
+
+  section ExamSection  @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  answers ExamAnswer[]
+
+  @@index([sectionId, sortOrder])
+  @@map("exam_questions")
+}
+
+model ExamAttempt {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  examId         String    @map("exam_id") @db.Uuid
+  mode           String    @default("strict") @db.VarChar(20)
+  status         String    @default("in_progress") @db.VarChar(20)
+  startedAt      DateTime  @default(now()) @map("started_at") @db.Timestamptz
+  submittedAt    DateTime? @map("submitted_at") @db.Timestamptz
+  scoreSection1  Int?      @map("score_section_1") @db.SmallInt
+  scoreSection2  Int?      @map("score_section_2") @db.SmallInt
+  scoreSection3  Int?      @map("score_section_3") @db.SmallInt
+  totalScore     Int?      @map("total_score") @db.SmallInt
+  isPassed       Boolean?  @map("is_passed")
+  diagnosticJson Json?     @map("diagnostic_json")
+
+  user    User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  exam    Exam         @relation(fields: [examId], references: [id], onDelete: Cascade)
+  answers ExamAnswer[]
+
+  @@index([userId, startedAt(sort: Desc)], map: "idx_exam_attempts_user")
+  @@index([examId])
+  @@map("exam_attempts")
+}
+
+model ExamAnswer {
+  attemptId           String   @map("attempt_id") @db.Uuid
+  questionId          String   @map("question_id") @db.Uuid
+  selectedOptionIndex Int?     @map("selected_option_index") @db.SmallInt
+  isCorrect           Boolean? @map("is_correct")
+  audioPlayedCount    Int      @default(0) @map("audio_played_count") @db.SmallInt
+
+  attempt  ExamAttempt  @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question ExamQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@id([attemptId, questionId])
+  @@index([questionId])
+  @@map("exam_answers")
+}
+
+// ======================================================
+// Group 6: Smart Reading, Listening & Shadowing Studio
+// ======================================================
+
+model ReadingArticle {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  title         String   @db.VarChar(200)
+  titleVi       String   @map("title_vi") @db.VarChar(200)
+  jlptLevel     String   @map("jlpt_level") @db.VarChar(5)
+  topic         String   @db.VarChar(60)
+  contentFormat String   @default("article") @map("content_format") @db.VarChar(20)
+  rawContent    String   @map("raw_content")
+  tokensJson    Json     @map("tokens_json")
+  sentencesJson Json     @map("sentences_json")
+  audioUrl      String?  @map("audio_url")
+  wordCount     Int      @map("word_count")
+  isPublished   Boolean  @default(false) @map("is_published")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  progress      UserReadingProgress[]
+  shadowingLogs ShadowingLog[]
+
+  @@index([jlptLevel, isPublished])
+  @@map("reading_articles")
+}
+
+model UserReadingProgress {
+  userId          String    @map("user_id") @db.Uuid
+  articleId       String    @map("article_id") @db.Uuid
+  status          String    @default("started") @db.VarChar(20)
+  savedWordsCount Int       @default(0) @map("saved_words_count")
+  lastPositionMs  Int       @default(0) @map("last_position_ms")
+  shadowingCount  Int       @default(0) @map("shadowing_count")
+  completedAt     DateTime? @map("completed_at") @db.Timestamptz
+
+  user    User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  article ReadingArticle @relation(fields: [articleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, articleId])
+  @@index([articleId])
+  @@map("user_reading_progress")
+}
+
+model ShadowingLog {
+  id                 BigInt   @id @default(autoincrement())
+  userId             String   @map("user_id") @db.Uuid
+  articleId          String   @map("article_id") @db.Uuid
+  mode               String   @db.VarChar(20)
+  playbackRate       Float    @default(1.0) @map("playback_rate") @db.Real
+  sentencesPracticed Int      @default(0) @map("sentences_practiced") @db.SmallInt
+  durationSeconds    Int      @map("duration_seconds")
+  transcriptMatchAvg Float?   @map("transcript_match_avg") @db.Real
+  practicedAt        DateTime @default(now()) @map("practiced_at") @db.Timestamptz
+
+  user    User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  article ReadingArticle @relation(fields: [articleId], references: [id], onDelete: Cascade)
+
+  @@index([userId, practicedAt(sort: Desc)])
+  @@index([articleId])
+  @@map("shadowing_logs")
+}
+
+// ======================================================
+// Group 7: AI Assistant (Roleplay + Suggested Replies, Writing, Explain)
+// ======================================================
+
+model AiScenario {
+  id                     String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  slug                   String  @unique @db.VarChar(100)
+  titleVi                String  @map("title_vi") @db.VarChar(180)
+  descriptionVi          String  @map("description_vi")
+  jlptLevel              String  @map("jlpt_level") @db.VarChar(5)
+  aiRoleName             String  @map("ai_role_name") @db.VarChar(100)
+  systemPromptContext    String  @map("system_prompt_context")
+  starterMessageJp       String  @map("starter_message_jp")
+  starterSuggestionsJson Json    @default("[]") @map("starter_suggestions_json")
+  isActive               Boolean @default(true) @map("is_active")
+
+  sessions AiSession[]
+
+  @@index([jlptLevel, isActive])
+  @@map("ai_scenarios")
+}
+
+model AiSession {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  scenarioId     String?   @map("scenario_id") @db.Uuid
+  jlptLevel      String    @map("jlpt_level") @db.VarChar(5)
+  status         String    @default("active") @db.VarChar(20)
+  turnCount      Int       @default(0) @map("turn_count") @db.SmallInt
+  evaluationJson Json?     @map("evaluation_json")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  endedAt        DateTime? @map("ended_at") @db.Timestamptz
+
+  user     User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  scenario AiScenario? @relation(fields: [scenarioId], references: [id], onDelete: SetNull)
+  messages AiMessage[]
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([scenarioId])
+  @@map("ai_sessions")
+}
+
+model AiMessage {
+  id                  String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sessionId           String   @map("session_id") @db.Uuid
+  sender              String   @db.VarChar(20)
+  contentJp           String   @map("content_jp")
+  tokensJson          Json?    @map("tokens_json")
+  suggestionsJson     Json?    @map("suggestions_json")
+  usedSuggestionStyle String?  @map("used_suggestion_style") @db.VarChar(20)
+  tokenUsage          Int      @default(0) @map("token_usage")
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  session AiSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, createdAt])
+  @@map("ai_messages")
+}
+
+model AiWritingSubmission {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId           String   @map("user_id") @db.Uuid
+  jlptLevel        String   @map("jlpt_level") @db.VarChar(5)
+  targetGrammar    String?  @map("target_grammar") @db.VarChar(120)
+  originalText     String   @map("original_text")
+  correctedText    String   @map("corrected_text")
+  naturalnessScore Int      @map("naturalness_score") @db.SmallInt
+  feedbackJson     Json     @map("feedback_json")
+  tokenUsage       Int      @default(0) @map("token_usage")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("ai_writing_submissions")
+}
+
+model AiUsageDaily {
+  userId        String   @map("user_id") @db.Uuid
+  usageDate     DateTime @map("usage_date") @db.Date
+  roleplayTurns Int      @default(0) @map("roleplay_turns") @db.SmallInt
+  writingEvals  Int      @default(0) @map("writing_evals") @db.SmallInt
+  explainCalls  Int      @default(0) @map("explain_calls") @db.SmallInt
+  totalTokens   Int      @default(0) @map("total_tokens")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, usageDate])
+  @@map("ai_usage_daily")
+}
+
+// ======================================================
+// Group 8: Gamification & Learning Analytics
+// ======================================================
+
+model DailyActivityLog {
+  userId           String   @map("user_id") @db.Uuid
+  activityDate     DateTime @map("activity_date") @db.Date
+  reviewsCount     Int      @default(0) @map("reviews_count")
+  lessonsCompleted Int      @default(0) @map("lessons_completed") @db.SmallInt
+  articlesRead     Int      @default(0) @map("articles_read") @db.SmallInt
+  shadowingSeconds Int      @default(0) @map("shadowing_seconds")
+  aiTurns          Int      @default(0) @map("ai_turns") @db.SmallInt
+  xpEarned         Int      @default(0) @map("xp_earned")
+  studySeconds     Int      @default(0) @map("study_seconds")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, activityDate])
+  @@index([userId, activityDate(sort: Desc)], map: "idx_daily_activity_heatmap")
+  @@map("daily_activity_logs")
+}
+
+model QuestDefinition {
+  id          String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code        String  @unique @db.VarChar(60)
+  titleVi     String  @map("title_vi") @db.VarChar(180)
+  metricType  String  @map("metric_type") @db.VarChar(30)
+  targetCount Int     @map("target_count")
+  rewardXp    Int     @map("reward_xp") @db.SmallInt
+  isActive    Boolean @default(true) @map("is_active")
+
+  userQuests UserDailyQuest[]
+
+  @@map("quest_definitions")
+}
+
+model UserDailyQuest {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  questId       String    @map("quest_id") @db.Uuid
+  questDate     DateTime  @map("quest_date") @db.Date
+  progressCount Int       @default(0) @map("progress_count")
+  isCompleted   Boolean   @default(false) @map("is_completed")
+  claimedAt     DateTime? @map("claimed_at") @db.Timestamptz
+
+  user  User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  quest QuestDefinition @relation(fields: [questId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, questId, questDate])
+  @@index([questId])
+  @@map("user_daily_quests")
+}
+
+model Badge {
+  id            String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code          String @unique @db.VarChar(60)
+  titleVi       String @map("title_vi") @db.VarChar(120)
+  descriptionVi String @map("description_vi")
+  iconKey       String @map("icon_key") @db.VarChar(60)
+  ruleJson      Json   @map("rule_json")
+
+  userBadges UserBadge[]
+
+  @@map("badges")
+}
+
+model UserBadge {
+  userId    String   @map("user_id") @db.Uuid
+  badgeId   String   @map("badge_id") @db.Uuid
+  awardedAt DateTime @default(now()) @map("awarded_at") @db.Timestamptz
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  badge Badge @relation(fields: [badgeId], references: [id], onDelete: Cascade)
+
+  @@id([userId, badgeId])
+  @@index([badgeId])
+  @@map("user_badges")
+}
+
+model XpTransaction {
+  id         BigInt   @id @default(autoincrement())
+  userId     String   @map("user_id") @db.Uuid
+  sourceType String   @map("source_type") @db.VarChar(30)
+  sourceId   String   @map("source_id") @db.VarChar(100)
+  xpAmount   Int      @map("xp_amount")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("xp_transactions")
+}
