@@ -23,6 +23,38 @@ async function ensureCustomPostgresIndexes() {
     ON dict_entries USING GIN (romaji gin_trgm_ops);
   `);
   await prisma.$executeRawUnsafe(`
+    CREATE INDEX IF NOT EXISTS idx_dict_kanji_forms_gin
+    ON dict_entries USING GIN (kanji_forms);
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE INDEX IF NOT EXISTS idx_dict_kana_forms_gin
+    ON dict_entries USING GIN (kana_forms);
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE INDEX IF NOT EXISTS idx_dict_lemma_lower
+    ON dict_entries (lower(lemma));
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE INDEX IF NOT EXISTS idx_dict_reading_lower
+    ON dict_entries (lower(reading));
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE INDEX IF NOT EXISTS idx_dict_romaji_lower
+    ON dict_entries (lower(romaji));
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE INDEX IF NOT EXISTS idx_kanji_han_viet_trgm
+    ON kanji_entries USING GIN (han_viet gin_trgm_ops);
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE INDEX IF NOT EXISTS idx_kanji_meaning_vi_trgm
+    ON kanji_entries USING GIN (meaning_vi gin_trgm_ops);
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE INDEX IF NOT EXISTS idx_kanji_meaning_en_trgm
+    ON kanji_entries USING GIN (meaning_en gin_trgm_ops);
+  `);
+  await prisma.$executeRawUnsafe(`
     CREATE INDEX IF NOT EXISTS idx_vocab_word_trgm
     ON vocab_items USING GIN (word gin_trgm_ops);
   `);

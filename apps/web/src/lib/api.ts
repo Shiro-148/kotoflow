@@ -1,6 +1,19 @@
 import type {
+  AdminExamDto,
+  AdminOverviewDto,
+  AdminReadingDto,
+  AdminUserDto,
+  AdminUsersResponseDto,
+  AiExplainResponseDto,
+  AiQuotaDto,
+  AiScenarioDto,
+  AiSendMessageResponseDto,
+  AiSessionDetailDto,
+  AiSessionDto,
+  AiWritingGradeResponseDto,
   ApiEnvelope,
   AuthResponseDto,
+  BadgesResponseDto,
   CourseSearchResponseDto,
   CourseSearchType,
   CourseSummaryDto,
@@ -9,8 +22,13 @@ import type {
   CreateExamNoteResponseDto,
   CreateShadowingLogPayload,
   CreateSrsCardPayload,
+  CreateSrsDeckPayload,
+  DeleteSrsDeckOptions,
+  DeleteSrsDeckResponseDto,
   DictEntryDto,
   DictLookupResponseDto,
+  DictSearchResponseDto,
+  DictStatsDto,
   EnrichExamNotesResponseDto,
   EnrichTermResponseDto,
   ExamExportSrsResponseDto,
@@ -26,11 +44,15 @@ import type {
   ExportExamNotesSrsResponseDto,
   ExportLessonSrsPayload,
   ExportLessonSrsResponseDto,
+  HeatmapResponseDto,
   JlptLevel,
   KanjiDetailDto,
+  LeaderboardResponseDto,
   LessonCompletePayload,
   LessonCompleteResultDto,
   LessonDetailDto,
+  MoveSrsCardsPayload,
+  MoveSrsCardsResponseDto,
   ReadingAnalyzeResultDto,
   ReadingArticleDetailDto,
   ReadingArticleSummaryDto,
@@ -48,6 +70,7 @@ import type {
   UpdateExamNoteDto,
   UpdateSettingsPayload,
   UpdateSrsCardPayload,
+  UpdateSrsDeckPayload,
   UserMeDto,
 } from './types';
 
@@ -343,16 +366,32 @@ export const curriculumApi = {
 };
 
 export const dictionaryApi = {
-  async search(params: { q?: string; level?: string; limit?: number }): Promise<DictEntryDto[]> {
+  async search(params: {
+    q?: string;
+    level?: string;
+    limit?: number;
+  }): Promise<DictSearchResponseDto> {
     const sp = new URLSearchParams();
     if (params.q?.trim()) sp.set('q', params.q.trim());
     if (params.level && params.level !== 'ALL') sp.set('level', params.level);
     if (params.limit) sp.set('limit', String(params.limit));
     const query = sp.toString();
-    const res = await apiFetch<DictEntryDto[] | { items: DictEntryDto[] }>(
+    const res = await apiFetch<DictEntryDto[] | DictSearchResponseDto>(
       `/dictionary/search${query ? `?${query}` : ''}`,
     );
-    return Array.isArray(res) ? res : res?.items ?? [];
+    if (Array.isArray(res)) {
+      return { items: res, kanji: [], total: res.length };
+    }
+    return {
+      items: res?.items ?? [],
+      kanji: res?.kanji ?? [],
+      total: res?.total ?? res?.items?.length ?? 0,
+      limit: res?.limit,
+    };
+  },
+
+  getStats(): Promise<DictStatsDto> {
+    return apiFetch<DictStatsDto>('/dictionary/stats');
   },
 
   lookup(lemma: string): Promise<DictLookupResponseDto> {
@@ -369,7 +408,7 @@ export const dictionaryApi = {
   },
 
   getKanji(character: string): Promise<KanjiDetailDto> {
-    return apiFetch<KanjiDetailDto>(`/kanji/${encodeURIComponent(character)}`);
+    return apiFetch<KanjiDetailDto>(`/dictionary/kanji/${encodeURIComponent(character)}`);
   },
 };
 
@@ -378,8 +417,38 @@ export const srsApi = {
     return apiFetch<SrsDeckDto[]>('/srs/decks');
   },
 
-  createDeck(payload: { name: string; requestRetention?: number }): Promise<SrsDeckDto> {
+  createDeck(payload: CreateSrsDeckPayload): Promise<SrsDeckDto> {
     return apiFetch<SrsDeckDto>('/srs/decks', {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  updateDeck(deckId: string, payload: UpdateSrsDeckPayload): Promise<SrsDeckDto> {
+    return apiFetch<SrsDeckDto>(`/srs/decks/${encodeURIComponent(deckId)}`, {
+      method: 'PATCH',
+      body: payload,
+    });
+  },
+
+  deleteDeck(
+    deckId: string,
+    opts?: DeleteSrsDeckOptions,
+  ): Promise<DeleteSrsDeckResponseDto> {
+    const sp = new URLSearchParams();
+    if (opts?.mode) sp.set('mode', opts.mode);
+    if (opts?.targetDeckId) sp.set('targetDeckId', opts.targetDeckId);
+    const qs = sp.toString();
+    return apiFetch<DeleteSrsDeckResponseDto>(
+      `/srs/decks/${encodeURIComponent(deckId)}${qs ? `?${qs}` : ''}`,
+      {
+        method: 'DELETE',
+      },
+    );
+  },
+
+  moveCards(payload: MoveSrsCardsPayload): Promise<MoveSrsCardsResponseDto> {
+    return apiFetch<MoveSrsCardsResponseDto>('/srs/cards/move', {
       method: 'POST',
       body: payload,
     });
@@ -406,6 +475,7 @@ export const srsApi = {
     deckId?: string;
     state?: number | string;
     leech?: boolean;
+    leechOnly?: boolean;
     suspended?: boolean;
     dueOnly?: boolean;
     q?: string;
@@ -417,7 +487,9 @@ export const srsApi = {
     const sp = new URLSearchParams();
     if (params?.deckId) sp.set('deckId', params.deckId);
     if (params?.state !== undefined && params?.state !== '') sp.set('state', String(params.state));
-    if (params?.leech) sp.set('leech', 'true');
+    if (params?.leechOnly || params?.leech) {
+      sp.set('leechOnly', 'true');
+    }
     if (params?.suspended !== undefined) sp.set('suspended', String(params.suspended));
     if (params?.dueOnly) sp.set('dueOnly', 'true');
     if (params?.q?.trim()) sp.set('q', params.q.trim());
@@ -434,6 +506,12 @@ export const srsApi = {
       env.meta?.total ??
       (!Array.isArray(env.data) && env.data?.total !== undefined ? env.data.total : cards.length);
     return { cards, total };
+  },
+
+  resetLeech(id: string): Promise<SrsCardDto> {
+    return apiFetch<SrsCardDto>(`/srs/cards/${encodeURIComponent(id)}/reset-leech`, {
+      method: 'POST',
+    });
   },
 
   createCard(payload: CreateSrsCardPayload): Promise<SrsCardDto> {
@@ -662,6 +740,339 @@ export const examsApi = {
       {
         method: 'POST',
         body: payload ?? {},
+      },
+    );
+  },
+};
+
+export interface SendRoleplayStreamOptions {
+  onToken?: (delta: string) => void;
+  onDone?: (payload: AiSendMessageResponseDto) => void;
+  signal?: AbortSignal;
+}
+
+async function fetchSseWithAuthRetry(
+  path: string,
+  body: unknown,
+  signal?: AbortSignal,
+  hasRetried = false,
+): Promise<Response> {
+  const headers = new Headers({
+    'Content-Type': 'application/json',
+    Accept: 'text/event-stream',
+  });
+  if (accessTokenMemory) {
+    headers.set('Authorization', `Bearer ${accessTokenMemory}`);
+  }
+
+  const res = await fetch(`${API_BASE}${path.startsWith('/') ? path : `/${path}`}`, {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+    body: JSON.stringify(body),
+    signal,
+  });
+
+  if (res.status === 401 && !hasRetried) {
+    const newToken = await performRefreshToken();
+    if (newToken) {
+      return fetchSseWithAuthRetry(path, body, signal, true);
+    }
+    onUnauthorizedCallback?.();
+  }
+
+  return res;
+}
+
+export const aiApi = {
+  async getScenarios(): Promise<AiScenarioDto[]> {
+    const res = await apiFetch<AiScenarioDto[] | { items?: AiScenarioDto[] }>('/ai/scenarios');
+    return Array.isArray(res) ? res : res?.items ?? [];
+  },
+
+  getQuota(): Promise<AiQuotaDto> {
+    return apiFetch<AiQuotaDto>('/ai/quota');
+  },
+
+  async getSessions(): Promise<AiSessionDto[]> {
+    const res = await apiFetch<AiSessionDto[] | { items?: AiSessionDto[] }>('/ai/sessions');
+    return Array.isArray(res) ? res : res?.items ?? [];
+  },
+
+  createSession(payload: {
+    scenarioCode: string;
+    jlptLevel?: JlptLevel;
+  }): Promise<AiSessionDetailDto> {
+    return apiFetch<AiSessionDetailDto>('/ai/sessions', {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  getSession(id: string): Promise<AiSessionDetailDto> {
+    return apiFetch<AiSessionDetailDto>(`/ai/sessions/${encodeURIComponent(id)}`);
+  },
+
+  deleteSession(id: string): Promise<{ deleted: boolean }> {
+    return apiFetch<{ deleted: boolean }>(`/ai/sessions/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  sendRoleplayMessage(
+    sessionId: string,
+    content: string,
+  ): Promise<AiSendMessageResponseDto> {
+    return apiFetch<AiSendMessageResponseDto>(
+      `/ai/sessions/${encodeURIComponent(sessionId)}/messages`,
+      {
+        method: 'POST',
+        body: { content },
+      },
+    );
+  },
+
+  async sendRoleplayMessageStream(
+    sessionId: string,
+    content: string,
+    options: SendRoleplayStreamOptions = {},
+  ): Promise<AiSendMessageResponseDto> {
+    const res = await fetchSseWithAuthRetry(
+      `/ai/sessions/${encodeURIComponent(sessionId)}/messages`,
+      { content },
+      options.signal,
+    );
+
+    if (!res.ok) {
+      const envelope = await parseEnvelope<AiSendMessageResponseDto>(res);
+      const errCode = envelope.error?.code || `HTTP_${res.status}`;
+      const errMsg =
+        envelope.error?.message ||
+        (res.status === 429
+          ? 'Bạn đã hết lượt sử dụng AI hôm nay. Vui lòng quay lại vào ngày mai.'
+          : res.status === 401
+            ? 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'
+            : 'Không thể gửi tin nhắn tới AI Tutor lúc này.');
+      throw new ApiError(res.status, errCode, errMsg, envelope.error?.details);
+    }
+
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('text/event-stream') || !res.body) {
+      const envelope = await parseEnvelope<AiSendMessageResponseDto>(res);
+      if (!envelope.success || !envelope.data) {
+        throw new ApiError(
+          res.status,
+          envelope.error?.code || 'AI_STREAM_ERROR',
+          envelope.error?.message || 'Phản hồi AI không hợp lệ.',
+        );
+      }
+      options.onDone?.(envelope.data);
+      return envelope.data;
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let buffer = '';
+    let donePayload: AiSendMessageResponseDto | null = null;
+
+    const processFrame = (rawFrame: string) => {
+      const lines = rawFrame.split(/\r?\n/);
+      let eventName = 'message';
+      const dataLines: string[] = [];
+
+      for (const line of lines) {
+        if (!line || line.startsWith(':')) continue;
+        if (line.startsWith('event:')) {
+          eventName = line.slice(6).trim();
+        } else if (line.startsWith('data:')) {
+          dataLines.push(line.slice(5).trimStart());
+        }
+      }
+
+      if (dataLines.length === 0) return;
+      const dataRaw = dataLines.join('\n');
+
+      if (eventName === 'token') {
+        try {
+          const parsed = JSON.parse(dataRaw) as { delta?: string };
+          if (typeof parsed.delta === 'string' && parsed.delta.length > 0) {
+            options.onToken?.(parsed.delta);
+          }
+        } catch {
+          if (dataRaw) options.onToken?.(dataRaw);
+        }
+      } else if (eventName === 'done') {
+        const parsed = JSON.parse(dataRaw) as
+          | AiSendMessageResponseDto
+          | ApiEnvelope<AiSendMessageResponseDto>;
+        const payload =
+          'data' in parsed && parsed.data && 'assistantMessage' in parsed.data
+            ? parsed.data
+            : (parsed as AiSendMessageResponseDto);
+        donePayload = payload;
+        options.onDone?.(payload);
+      } else if (eventName === 'error') {
+        let errCode = 'AI_STREAM_ERROR';
+        let errMsg = 'Luồng phản hồi AI bị gián đoạn.';
+        try {
+          const parsed = JSON.parse(dataRaw) as { code?: string; message?: string };
+          if (parsed.code) errCode = parsed.code;
+          if (parsed.message) errMsg = parsed.message;
+        } catch {
+          if (dataRaw) errMsg = dataRaw;
+        }
+        throw new ApiError(500, errCode, errMsg);
+      }
+    };
+
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (value) {
+          buffer += decoder.decode(value, { stream: !done });
+          const frames = buffer.split(/\r?\n\r?\n/);
+          buffer = frames.pop() ?? '';
+          for (const frame of frames) {
+            if (frame.trim()) processFrame(frame);
+          }
+        }
+        if (done) {
+          const tail = buffer + decoder.decode();
+          if (tail.trim()) {
+            for (const frame of tail.split(/\r?\n\r?\n/)) {
+              if (frame.trim()) processFrame(frame);
+            }
+          }
+          break;
+        }
+      }
+    } finally {
+      reader.releaseLock();
+    }
+
+    if (!donePayload) {
+      throw new ApiError(
+        502,
+        'AI_STREAM_INCOMPLETE',
+        'Kết nối AI bị ngắt trước khi hoàn tất phản hồi. Vui lòng thử lại.',
+      );
+    }
+
+    return donePayload;
+  },
+
+  gradeWriting(payload: {
+    text: string;
+    jlptLevel: JlptLevel;
+    topic?: string;
+  }): Promise<AiWritingGradeResponseDto> {
+    return apiFetch<AiWritingGradeResponseDto>('/ai/writing/grade', {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  explainSentence(payload: {
+    sentence: string;
+    jlptLevel: JlptLevel;
+    context?: string;
+  }): Promise<AiExplainResponseDto> {
+    return apiFetch<AiExplainResponseDto>('/ai/explain', {
+      method: 'POST',
+      body: payload,
+    });
+  },
+};
+
+export const gamificationApi = {
+  getLeaderboard(limit = 10): Promise<LeaderboardResponseDto> {
+    return apiFetch<LeaderboardResponseDto>(
+      `/gamification/leaderboard?limit=${encodeURIComponent(String(limit))}`,
+    );
+  },
+
+  getBadges(): Promise<BadgesResponseDto> {
+    return apiFetch<BadgesResponseDto>('/gamification/badges');
+  },
+
+  getHeatmap(days = 180): Promise<HeatmapResponseDto> {
+    return apiFetch<HeatmapResponseDto>(
+      `/gamification/heatmap?days=${encodeURIComponent(String(days))}`,
+    );
+  },
+};
+
+export const adminApi = {
+  getOverview(): Promise<AdminOverviewDto> {
+    return apiFetch<AdminOverviewDto>('/admin/overview');
+  },
+
+  async getUsers(params?: {
+    page?: number;
+    limit?: number;
+    q?: string;
+  }): Promise<AdminUsersResponseDto> {
+    const sp = new URLSearchParams();
+    if (params?.page) sp.set('page', String(params.page));
+    if (params?.limit) sp.set('limit', String(params.limit));
+    if (params?.q?.trim()) sp.set('q', params.q.trim());
+    const qs = sp.toString();
+    const env = await apiFetchEnvelope<
+      AdminUsersResponseDto | AdminUserDto[] | { users?: AdminUserDto[]; items?: AdminUserDto[]; total?: number; page?: number; limit?: number }
+    >(`/admin/users${qs ? `?${qs}` : ''}`);
+    const data = env.data;
+    if (Array.isArray(data)) {
+      return {
+        items: data,
+        total: env.meta?.total ?? data.length,
+        page: env.meta?.page ?? params?.page ?? 1,
+        limit: env.meta?.limit ?? params?.limit ?? 20,
+      };
+    }
+    const items = data?.items ?? ('users' in (data ?? {}) ? (data as { users?: AdminUserDto[] }).users ?? [] : []);
+    return {
+      items,
+      total: data?.total ?? env.meta?.total ?? items.length,
+      page: data?.page ?? env.meta?.page ?? params?.page ?? 1,
+      limit: data?.limit ?? env.meta?.limit ?? params?.limit ?? 20,
+    };
+  },
+
+  updateUserStatus(id: string, isActive: boolean): Promise<AdminUserDto> {
+    return apiFetch<AdminUserDto>(`/admin/users/${encodeURIComponent(id)}/status`, {
+      method: 'PATCH',
+      body: { isActive },
+    });
+  },
+
+  async getExams(): Promise<AdminExamDto[]> {
+    const res = await apiFetch<AdminExamDto[] | { items?: AdminExamDto[]; exams?: AdminExamDto[] }>(
+      '/admin/exams',
+    );
+    if (Array.isArray(res)) return res;
+    return res?.items ?? res?.exams ?? [];
+  },
+
+  updateExamPublish(id: string, isPublished: boolean): Promise<AdminExamDto> {
+    return apiFetch<AdminExamDto>(`/admin/exams/${encodeURIComponent(id)}/publish`, {
+      method: 'PATCH',
+      body: { isPublished },
+    });
+  },
+
+  async getReadings(): Promise<AdminReadingDto[]> {
+    const res = await apiFetch<
+      AdminReadingDto[] | { items?: AdminReadingDto[]; readings?: AdminReadingDto[] }
+    >('/admin/readings');
+    if (Array.isArray(res)) return res;
+    return res?.items ?? res?.readings ?? [];
+  },
+
+  deleteReading(id: string): Promise<{ deleted: boolean; id?: string }> {
+    return apiFetch<{ deleted: boolean; id?: string }>(
+      `/admin/readings/${encodeURIComponent(id)}`,
+      {
+        method: 'DELETE',
       },
     );
   },

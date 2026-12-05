@@ -3,8 +3,13 @@ import { Prisma } from '@prisma/client';
 import { ApiException } from '../common/http-exception.filter';
 import { PrismaService } from '../prisma/prisma.service';
 import {
+  DictEntryDto,
+  DictSearchResponseDto,
+  DictionaryStatsDto,
   EnrichComponentMatchDto,
   EnrichTermResponseDto,
+  KanjiDetailDto,
+  KanjiSummaryDto,
 } from './dto/dictionary.dto';
 
 interface RawDictRow {
@@ -22,22 +27,34 @@ interface RawDictRow {
   frequency_rank: number | null;
 }
 
-export interface DictEntryView {
-  id: string;
-  jmdictSeq: number | null;
-  lemma: string;
-  reading: string;
-  romaji: string;
-  kanjiForms: string[];
-  kanaForms: string[];
-  partOfSpeech: string[];
-  meaningsVi: string[];
-  meaningsEn: string[];
-  jlptLevel: string | null;
-  frequencyRank: number | null;
+interface RawKanjiSummaryRow {
+  character: string;
+  han_viet: string | null;
+  meaning_vi: string;
+  meaning_en: string | null;
+  onyomi: string[];
+  kunyomi: string[];
+  stroke_count: number;
+  radicals: string[];
+  jlpt_level: string | null;
+  grade: number | null;
+  svg_path_key: string;
+  stroke_paths_count: number;
 }
 
+interface RawDictStatsRow {
+  dict_count: number;
+  kanji_count: number;
+  with_vi_count: number;
+  with_stroke_paths_count: number;
+  with_han_viet_count: number;
+}
+
+export type DictEntryView = DictEntryDto;
+
 const KANJI_REGEX = /[\u4e00-\u9faf\u3400-\u4dbf]/g;
+const HAS_JAPANESE_REGEX = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9faf]/;
+const HAS_NON_ASCII_REGEX = /[^\x00-\x7f]/;
 const VALID_LEVELS = new Set(['N5', 'N4', 'N3', 'N2', 'N1']);
 const WRAPPER_BRACKETS_RE = /[【】「」『』（）()［］\[\]]/g;
 const EDGE_PUNCT_RE = /^[、。,.!?！？・\s　]+|[、。,.!?！？・\s　]+$/g;
@@ -81,6 +98,26 @@ export function normalizeJapaneseTerm(raw: string): string {
     .slice(0, 200);
 }
 
+/**
+ * Escape LIKE wildcards using PostgreSQL's default backslash escape so
+ * `pg_trgm` GIN indexes remain eligible for `LIKE` / `ILIKE` predicates.
+ */
+function escapeLikeDefault(raw: string): string {
+  return raw.replace(/[\\%_]/g, '\\$&');
+}
+
+function hasNonEmptyMeanings(raw: unknown): boolean {
+  if (!Array.isArray(raw)) return false;
+  return raw.some((item) => typeof item === 'string' && item.trim().length > 0);
+}
+
+function parseStringArray(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((item) => (typeof item === 'string' ? item.trim() : String(item).trim()))
+    .filter((item) => item.length > 0);
+}
+
 @Injectable()
 export class DictionaryService {
   private readonly logger = new Logger(DictionaryService.name);
@@ -98,31 +135,222 @@ export class DictionaryService {
     return process.env.INTERNAL_API_KEY || 'dev-internal-shared-secret';
   }
 
-  async search(params: { q?: string; level?: string; limit?: number }) {
-    const q = (params.q ?? '').trim();
+  async getStats(): Promise<DictionaryStatsDto> {
+    const rows = await this.prisma.$queryRaw<RawDictStatsRow[]>`
+      SELECT
+        (SELECT COUNT(*)::int FROM dict_entries) AS dict_count,
+        (SELECT COUNT(*)::int FROM kanji_entries) AS kanji_count,
+        (
+          SELECT COUNT(*)::int
+          FROM dict_entries
+          WHERE jsonb_typeof(meanings_vi) = 'array'
+            AND jsonb_array_length(meanings_vi) > 0
+            AND length(trim(meanings_vi->>0)) > 0
+        ) AS with_vi_count,
+        (
+          SELECT COUNT(*)::int
+          FROM kanji_entries
+          WHERE jsonb_typeof(stroke_paths_json) = 'array'
+            AND jsonb_array_length(stroke_paths_json) > 0
+        ) AS with_stroke_paths_count,
+        (
+          SELECT COUNT(*)::int
+          FROM kanji_entries
+          WHERE han_viet IS NOT NULL
+            AND length(trim(han_viet)) > 0
+        ) AS with_han_viet_count
+    `;
+
+    const row = rows[0];
+    return {
+      dictCount: Number(row?.dict_count ?? 0),
+      kanjiCount: Number(row?.kanji_count ?? 0),
+      withViCount: Number(row?.with_vi_count ?? 0),
+      withStrokePathsCount: Number(row?.with_stroke_paths_count ?? 0),
+      withHanVietCount: Number(row?.with_han_viet_count ?? 0),
+    };
+  }
+
+  async search(params: {
+    q?: string;
+    level?: string;
+    limit?: number;
+  }): Promise<DictSearchResponseDto> {
+    const q = (params.q ?? '').trim().slice(0, 120);
     const rawLevel = (params.level ?? '').trim().toUpperCase();
     const level = VALID_LEVELS.has(rawLevel) ? rawLevel : null;
     const limit = Math.min(Math.max(Number(params.limit) || 20, 1), 50);
-
-    if (!q) {
-      const rows = await this.prisma.dictEntry.findMany({
-        where: level ? { jlptLevel: level } : undefined,
-        orderBy: [{ frequencyRank: 'asc' }, { lemma: 'asc' }],
-        take: limit,
-      });
-
-      const items = rows.map((r) => this.mapPrismaEntry(r));
-      return { items, total: items.length, limit };
-    }
-
-    const likePattern = `%${q}%`;
-    const prefixPattern = `${q}%`;
 
     const levelClause = level
       ? Prisma.sql`AND jlpt_level = ${level}`
       : Prisma.empty;
 
-    const rows = await this.prisma.$queryRaw<RawDictRow[]>`
+    if (!q) {
+      const rows = await this.prisma.$queryRaw<RawDictRow[]>`
+        SELECT
+          id,
+          jmdict_seq,
+          lemma,
+          reading,
+          romaji,
+          kanji_forms,
+          kana_forms,
+          part_of_speech,
+          meanings_vi,
+          meanings_en,
+          jlpt_level,
+          frequency_rank
+        FROM dict_entries
+        WHERE 1 = 1
+          ${levelClause}
+        ORDER BY
+          CASE
+            WHEN jsonb_typeof(meanings_vi) = 'array'
+              AND jsonb_array_length(meanings_vi) > 0
+              AND length(trim(meanings_vi->>0)) > 0
+            THEN 0
+            ELSE 1
+          END ASC,
+          frequency_rank ASC NULLS LAST,
+          lemma ASC
+        LIMIT ${limit}
+      `;
+
+      const items = rows.map((r) => this.mapRawEntry(r));
+      return { items, kanji: [], total: items.length, limit };
+    }
+
+    const [rows, kanji] = await Promise.all([
+      this.searchDictEntries(q, level, limit),
+      this.searchMatchingKanji(q, level, 6),
+    ]);
+
+    const items = rows.map((r) => this.mapRawEntry(r));
+    return { items, kanji, total: items.length, limit };
+  }
+
+  private async searchDictEntries(
+    q: string,
+    level: string | null,
+    limit: number,
+  ): Promise<RawDictRow[]> {
+    const escaped = escapeLikeDefault(q);
+    const prefixPattern = `${escaped}%`;
+    const likePattern = `%${escaped}%`;
+    const levelClause = level
+      ? Prisma.sql`AND jlpt_level = ${level}`
+      : Prisma.empty;
+
+    if (HAS_JAPANESE_REGEX.test(q)) {
+      const useTrgmOp = q.length >= 2;
+      const trgmClause = useTrgmOp
+        ? Prisma.sql`OR lemma % ${q} OR reading % ${q}`
+        : Prisma.empty;
+
+      return this.prisma.$queryRaw<RawDictRow[]>`
+        SELECT
+          id,
+          jmdict_seq,
+          lemma,
+          reading,
+          romaji,
+          kanji_forms,
+          kana_forms,
+          part_of_speech,
+          meanings_vi,
+          meanings_en,
+          jlpt_level,
+          frequency_rank
+        FROM dict_entries
+        WHERE (
+          lemma = ${q}
+          OR reading = ${q}
+          OR kanji_forms @> ARRAY[${q}]::text[]
+          OR kana_forms @> ARRAY[${q}]::text[]
+          OR lemma ILIKE ${likePattern}
+          OR reading ILIKE ${likePattern}
+          ${trgmClause}
+        )
+        ${levelClause}
+        ORDER BY
+          CASE
+            WHEN lemma = ${q} OR reading = ${q} THEN 0
+            WHEN kanji_forms @> ARRAY[${q}]::text[] OR kana_forms @> ARRAY[${q}]::text[] THEN 1
+            WHEN lemma LIKE ${prefixPattern} OR reading LIKE ${prefixPattern} THEN 2
+            ELSE 3
+          END ASC,
+          CASE
+            WHEN jsonb_typeof(meanings_vi) = 'array'
+              AND jsonb_array_length(meanings_vi) > 0
+              AND length(trim(meanings_vi->>0)) > 0
+            THEN 0
+            ELSE 1
+          END ASC,
+          CASE
+            WHEN lemma = ${q}
+              OR reading = ${q}
+              OR kanji_forms @> ARRAY[${q}]::text[]
+              OR kana_forms @> ARRAY[${q}]::text[]
+              OR lemma LIKE ${prefixPattern}
+              OR reading LIKE ${prefixPattern}
+            THEN 0.0
+            ELSE -GREATEST(similarity(lemma, ${q}), similarity(reading, ${q}))
+          END ASC,
+          frequency_rank ASC NULLS LAST,
+          length(lemma) ASC,
+          lemma ASC
+        LIMIT ${limit}
+      `;
+    }
+
+    const qLower = q.toLowerCase();
+    const isVietnameseDiacritic = HAS_NON_ASCII_REGEX.test(q);
+
+    if (isVietnameseDiacritic) {
+      return this.prisma.$queryRaw<RawDictRow[]>`
+        SELECT
+          id,
+          jmdict_seq,
+          lemma,
+          reading,
+          romaji,
+          kanji_forms,
+          kana_forms,
+          part_of_speech,
+          meanings_vi,
+          meanings_en,
+          jlpt_level,
+          frequency_rank
+        FROM dict_entries
+        WHERE meanings_vi::text ILIKE ${likePattern}
+          ${levelClause}
+        ORDER BY
+          CASE
+            WHEN EXISTS (
+              SELECT 1
+              FROM jsonb_array_elements_text(meanings_vi) AS mv
+              WHERE lower(mv) = ${qLower}
+            ) THEN 0
+            WHEN EXISTS (
+              SELECT 1
+              FROM jsonb_array_elements_text(meanings_vi) AS mv
+              WHERE mv ILIKE ${prefixPattern}
+            ) THEN 1
+            ELSE 2
+          END ASC,
+          frequency_rank ASC NULLS LAST,
+          length(lemma) ASC,
+          lemma ASC
+        LIMIT ${limit}
+      `;
+    }
+
+    const useRomajiTrgm = qLower.length >= 3;
+    const romajiTrgmClause = useRomajiTrgm
+      ? Prisma.sql`OR romaji % ${qLower}`
+      : Prisma.empty;
+
+    return this.prisma.$queryRaw<RawDictRow[]>`
       SELECT
         id,
         jmdict_seq,
@@ -138,36 +366,189 @@ export class DictionaryService {
         frequency_rank
       FROM dict_entries
       WHERE (
-        lemma ILIKE ${likePattern}
-        OR reading ILIKE ${likePattern}
+        lower(romaji) = ${qLower}
         OR romaji ILIKE ${likePattern}
-        OR array_to_string(kanji_forms, ' ') ILIKE ${likePattern}
-        OR array_to_string(kana_forms, ' ') ILIKE ${likePattern}
+        ${romajiTrgmClause}
         OR meanings_vi::text ILIKE ${likePattern}
         OR meanings_en::text ILIKE ${likePattern}
-        OR similarity(lemma, ${q}) > 0.25
-        OR similarity(reading, ${q}) > 0.25
-        OR similarity(romaji, ${q}) > 0.30
       )
       ${levelClause}
       ORDER BY
         CASE
-          WHEN lower(lemma) = lower(${q}) OR lower(reading) = lower(${q}) OR lower(romaji) = lower(${q}) THEN 0
-          WHEN lemma ILIKE ${prefixPattern} OR reading ILIKE ${prefixPattern} OR romaji ILIKE ${prefixPattern} THEN 1
-          WHEN meanings_vi::text ILIKE ${likePattern} OR meanings_en::text ILIKE ${likePattern} THEN 2
-          ELSE 3
+          WHEN lower(romaji) = ${qLower} THEN 0
+          WHEN romaji ILIKE ${prefixPattern} THEN 1
+          WHEN EXISTS (
+            SELECT 1
+            FROM jsonb_array_elements_text(meanings_vi) AS mv
+            WHERE lower(mv) = ${qLower}
+          ) THEN 2
+          WHEN EXISTS (
+            SELECT 1
+            FROM jsonb_array_elements_text(meanings_en) AS me
+            WHERE lower(me) = ${qLower}
+          ) THEN 3
+          WHEN meanings_vi::text ILIKE ${likePattern} THEN 4
+          WHEN meanings_en::text ILIKE ${likePattern} THEN 5
+          ELSE 6
         END ASC,
-        GREATEST(similarity(lemma, ${q}), similarity(reading, ${q}), similarity(romaji, ${q})) DESC,
-        frequency_rank ASC NULLS LAST
+        CASE
+          WHEN jsonb_typeof(meanings_vi) = 'array'
+            AND jsonb_array_length(meanings_vi) > 0
+            AND length(trim(meanings_vi->>0)) > 0
+          THEN 0
+          ELSE 1
+        END ASC,
+        CASE
+          WHEN lower(romaji) = ${qLower} OR romaji ILIKE ${prefixPattern} THEN 0.0
+          ELSE -similarity(romaji, ${qLower})
+        END ASC,
+        frequency_rank ASC NULLS LAST,
+        length(lemma) ASC,
+        lemma ASC
       LIMIT ${limit}
     `;
+  }
 
-    const items = rows.map((r) => this.mapRawEntry(r));
-    return { items, total: items.length, limit };
+  private async searchMatchingKanji(
+    q: string,
+    level: string | null,
+    maxItems: number,
+  ): Promise<KanjiSummaryDto[]> {
+    const results: KanjiSummaryDto[] = [];
+    const seen = new Set<string>();
+
+    // 1. Direct Kanji characters present in query `q` (in exact order of appearance)
+    const directChars = this.extractKanjiChars(q).slice(0, maxItems);
+    if (directChars.length > 0) {
+      const directEntries = await this.loadKanjiEntries(directChars);
+      for (const entry of directEntries) {
+        if (!seen.has(entry.character)) {
+          seen.add(entry.character);
+          results.push(entry);
+        }
+      }
+    }
+
+    const remaining = maxItems - results.length;
+    if (remaining <= 0) {
+      return results;
+    }
+
+    // If `q` already contained Kanji characters, only return those direct Kanji
+    if (directChars.length > 0) {
+      return results;
+    }
+
+    const escaped = escapeLikeDefault(q);
+    const prefixPattern = `${escaped}%`;
+    const likePattern = `%${escaped}%`;
+    const levelClause = level
+      ? Prisma.sql`AND jlpt_level = ${level}`
+      : Prisma.empty;
+
+    let extraRows: RawKanjiSummaryRow[] = [];
+
+    if (HAS_JAPANESE_REGEX.test(q)) {
+      // Pure Kana search -> match onyomi / kunyomi readings
+      extraRows = await this.prisma.$queryRaw<RawKanjiSummaryRow[]>`
+        SELECT
+          "character",
+          han_viet,
+          meaning_vi,
+          meaning_en,
+          onyomi,
+          kunyomi,
+          stroke_count,
+          radicals,
+          jlpt_level,
+          grade,
+          svg_path_key,
+          CASE
+            WHEN jsonb_typeof(stroke_paths_json) = 'array'
+            THEN jsonb_array_length(stroke_paths_json)
+            ELSE 0
+          END::int AS stroke_paths_count
+        FROM kanji_entries
+        WHERE (
+          onyomi @> ARRAY[${q}]::text[]
+          OR kunyomi @> ARRAY[${q}]::text[]
+          OR replace(array_to_string(kunyomi, ' '), '.', '') ILIKE ${likePattern}
+          OR array_to_string(onyomi, ' ') ILIKE ${likePattern}
+        )
+        ${levelClause}
+        ORDER BY
+          CASE
+            WHEN onyomi @> ARRAY[${q}]::text[] OR kunyomi @> ARRAY[${q}]::text[] THEN 0
+            ELSE 1
+          END ASC,
+          CASE WHEN length(trim(meaning_vi)) > 0 THEN 0 ELSE 1 END ASC,
+          grade ASC NULLS LAST,
+          stroke_count ASC,
+          "character" ASC
+        LIMIT ${remaining}
+      `;
+    } else {
+      // Latin / Vietnamese / English search -> match hanViet, meaningVi, meaningEn
+      const qUpper = q.toUpperCase();
+      const qLower = q.toLowerCase();
+      const upperPrefix = `${escapeLikeDefault(qUpper)}%`;
+
+      extraRows = await this.prisma.$queryRaw<RawKanjiSummaryRow[]>`
+        SELECT
+          "character",
+          han_viet,
+          meaning_vi,
+          meaning_en,
+          onyomi,
+          kunyomi,
+          stroke_count,
+          radicals,
+          jlpt_level,
+          grade,
+          svg_path_key,
+          CASE
+            WHEN jsonb_typeof(stroke_paths_json) = 'array'
+            THEN jsonb_array_length(stroke_paths_json)
+            ELSE 0
+          END::int AS stroke_paths_count
+        FROM kanji_entries
+        WHERE (
+          han_viet ILIKE ${likePattern}
+          OR meaning_vi ILIKE ${likePattern}
+          OR meaning_en ILIKE ${likePattern}
+        )
+        ${levelClause}
+        ORDER BY
+          CASE
+            WHEN upper(coalesce(han_viet, '')) = ${qUpper} THEN 0
+            WHEN upper(coalesce(han_viet, '')) LIKE ${upperPrefix} THEN 1
+            WHEN han_viet ILIKE ${likePattern} THEN 2
+            WHEN lower(meaning_vi) = ${qLower} THEN 3
+            WHEN meaning_vi ILIKE ${likePattern} THEN 4
+            WHEN lower(coalesce(meaning_en, '')) = ${qLower} THEN 5
+            ELSE 6
+          END ASC,
+          CASE WHEN length(trim(meaning_vi)) > 0 THEN 0 ELSE 1 END ASC,
+          grade ASC NULLS LAST,
+          stroke_count ASC,
+          "character" ASC
+        LIMIT ${remaining}
+      `;
+    }
+
+    for (const row of extraRows) {
+      const ch = row.character.trim();
+      if (!seen.has(ch)) {
+        seen.add(ch);
+        results.push(this.mapRawKanjiSummary(row));
+      }
+    }
+
+    return results;
   }
 
   async lookup(rawLemma: string) {
-    const lemma = (rawLemma ?? '').trim();
+    const lemma = (rawLemma ?? '').trim().slice(0, 120);
     if (!lemma) {
       throw new ApiException(
         'VALIDATION_ERROR',
@@ -176,7 +557,7 @@ export class DictionaryService {
       );
     }
 
-    let matches = await this.prisma.dictEntry.findMany({
+    const matches = await this.prisma.dictEntry.findMany({
       where: {
         OR: [
           { lemma },
@@ -185,8 +566,8 @@ export class DictionaryService {
           { kanaForms: { has: lemma } },
         ],
       },
-      orderBy: [{ frequencyRank: 'asc' }],
-      take: 5,
+      orderBy: [{ frequencyRank: 'asc' }, { lemma: 'asc' }],
+      take: 20,
     });
 
     if (matches.length === 0) {
@@ -205,7 +586,8 @@ export class DictionaryService {
       };
     }
 
-    const mapped = matches.map((m) => this.mapPrismaEntry(m));
+    const sorted = this.sortExactDictRows(matches, lemma, lemma).slice(0, 5);
+    const mapped = sorted.map((m) => this.mapPrismaEntry(m));
     const entry = mapped[0] ?? null;
     const kanjiChars = this.extractKanjiChars(
       entry ? `${lemma}${entry.lemma}` : lemma,
@@ -268,7 +650,7 @@ export class DictionaryService {
         ],
       },
       orderBy: [{ frequencyRank: 'asc' }, { lemma: 'asc' }],
-      take: 10,
+      take: 25,
     });
 
     const bestDictRow = this.pickBestExactDictEntry(
@@ -287,7 +669,9 @@ export class DictionaryService {
       jlptLevel: string;
     } | null = null;
 
-    if (!exactDict) {
+    // Also consult vocab_items when no exact dict_entries row was found OR when
+    // the exact dict_entries hit has no Vietnamese meanings yet (JMdict EN-only)
+    if (!exactDict || exactDict.meaningsVi.length === 0) {
       const vocabRows = await this.prisma.vocabItem.findMany({
         where: {
           OR: [
@@ -340,14 +724,28 @@ export class DictionaryService {
               lemma: { in: componentCandidates.slice(0, 12) },
             },
             orderBy: [{ frequencyRank: 'asc' }, { lemma: 'asc' }],
-            take: 12,
+            take: 30,
           })
         : Promise.resolve([]),
       this.loadKanjiEntries(kanjiChars),
     ]);
 
+    const sortedComponentRows = [...componentDictRows].sort((a, b) => {
+      const viDiff =
+        (hasNonEmptyMeanings(a.meaningsVi) ? 0 : 1) -
+        (hasNonEmptyMeanings(b.meaningsVi) ? 0 : 1);
+      if (viDiff !== 0) return viDiff;
+      const enDiff =
+        (hasNonEmptyMeanings(a.meaningsEn) ? 0 : 1) -
+        (hasNonEmptyMeanings(b.meaningsEn) ? 0 : 1);
+      if (enDiff !== 0) return enDiff;
+      const freqA = a.frequencyRank ?? Number.MAX_SAFE_INTEGER;
+      const freqB = b.frequencyRank ?? Number.MAX_SAFE_INTEGER;
+      return freqA - freqB;
+    });
+
     const compByLemma = new Map<string, EnrichComponentMatchDto>();
-    for (const row of componentDictRows) {
+    for (const row of sortedComponentRows) {
       if (!compByLemma.has(row.lemma)) {
         const mapped = this.mapPrismaEntry(row);
         compByLemma.set(row.lemma, {
@@ -371,11 +769,12 @@ export class DictionaryService {
 
     const dictFound = Boolean(exactDict || exactVocab);
     const dictEntryId = exactDict?.id ?? exactVocab?.dictEntryId ?? null;
-    const meaningsVi = exactDict
-      ? exactDict.meaningsVi
-      : exactVocab?.meaningVi
-        ? [exactVocab.meaningVi]
-        : [];
+    const meaningsVi =
+      exactDict && exactDict.meaningsVi.length > 0
+        ? exactDict.meaningsVi
+        : exactVocab?.meaningVi?.trim()
+          ? [exactVocab.meaningVi.trim()]
+          : [];
     const meaningsEn = exactDict ? exactDict.meaningsEn : [];
     const finalReading =
       nlpReading || exactDict?.reading || exactVocab?.reading || '';
@@ -448,17 +847,17 @@ export class DictionaryService {
     }
   }
 
-  private pickBestExactDictEntry<
+  private sortExactDictRows<
     T extends {
       lemma: string;
       reading: string;
       kanjiForms: string[];
       kanaForms: string[];
+      meaningsVi: unknown;
+      meaningsEn: unknown;
       frequencyRank: number | null;
     },
-  >(rows: T[], lemma: string, surface: string): T | null {
-    if (rows.length === 0) return null;
-
+  >(rows: T[], lemma: string, surface: string): T[] {
     const scoreRow = (row: T): number => {
       if (row.lemma === lemma) return 0;
       if (row.lemma === surface) return 1;
@@ -474,14 +873,46 @@ export class DictionaryService {
     return [...rows].sort((a, b) => {
       const diff = scoreRow(a) - scoreRow(b);
       if (diff !== 0) return diff;
+      const viDiff =
+        (hasNonEmptyMeanings(a.meaningsVi) ? 0 : 1) -
+        (hasNonEmptyMeanings(b.meaningsVi) ? 0 : 1);
+      if (viDiff !== 0) return viDiff;
+      const enDiff =
+        (hasNonEmptyMeanings(a.meaningsEn) ? 0 : 1) -
+        (hasNonEmptyMeanings(b.meaningsEn) ? 0 : 1);
+      if (enDiff !== 0) return enDiff;
       const freqA = a.frequencyRank ?? Number.MAX_SAFE_INTEGER;
       const freqB = b.frequencyRank ?? Number.MAX_SAFE_INTEGER;
       return freqA - freqB;
-    })[0];
+    });
   }
 
-  async getKanjiDetail(rawChar: string) {
-    const decoded = decodeURIComponent(rawChar ?? '').trim();
+  private pickBestExactDictEntry<
+    T extends {
+      lemma: string;
+      reading: string;
+      kanjiForms: string[];
+      kanaForms: string[];
+      meaningsVi: unknown;
+      meaningsEn: unknown;
+      frequencyRank: number | null;
+    },
+  >(rows: T[], lemma: string, surface: string): T | null {
+    if (rows.length === 0) return null;
+    return this.sortExactDictRows(rows, lemma, surface)[0];
+  }
+
+  async getKanjiDetail(rawChar: string): Promise<KanjiDetailDto> {
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(rawChar ?? '').trim();
+    } catch {
+      throw new ApiException(
+        'KANJI_NOT_FOUND',
+        'Ký tự Kanji không hợp lệ',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
     const character = Array.from(decoded)[0];
 
     if (!character) {
@@ -504,26 +935,73 @@ export class DictionaryService {
       );
     }
 
-    const exampleRows = await this.prisma.dictEntry.findMany({
-      where: {
-        lemma: { contains: character },
-      },
-      orderBy: [{ frequencyRank: 'asc' }, { lemma: 'asc' }],
-      take: 10,
-    });
+    const likePattern = `%${escapeLikeDefault(character)}%`;
+    const relatedRows = await this.prisma.$queryRaw<RawDictRow[]>`
+      SELECT
+        id,
+        jmdict_seq,
+        lemma,
+        reading,
+        romaji,
+        kanji_forms,
+        kana_forms,
+        part_of_speech,
+        meanings_vi,
+        meanings_en,
+        jlpt_level,
+        frequency_rank
+      FROM dict_entries
+      WHERE lemma LIKE ${likePattern}
+      ORDER BY
+        CASE
+          WHEN jsonb_typeof(meanings_vi) = 'array'
+            AND jsonb_array_length(meanings_vi) > 0
+            AND length(trim(meanings_vi->>0)) > 0
+          THEN 0
+          ELSE 1
+        END ASC,
+        frequency_rank ASC NULLS LAST,
+        length(lemma) ASC,
+        lemma ASC
+      LIMIT 8
+    `;
+
+    const strokePaths = parseStringArray(kanji.strokePathsJson);
+    const relatedWords = relatedRows.map((r) => this.mapRawEntry(r));
 
     return {
       character: kanji.character.trim(),
       hanViet: kanji.hanViet,
       meaningVi: kanji.meaningVi,
+      meaningEn: kanji.meaningEn,
       onyomi: kanji.onyomi,
       kunyomi: kanji.kunyomi,
       strokeCount: kanji.strokeCount,
       radicals: kanji.radicals,
+      radical: kanji.radicals[0] ?? null,
       jlptLevel: kanji.jlptLevel,
+      grade: kanji.grade,
       svgPathKey: kanji.svgPathKey,
-      exampleWords: exampleRows.map((r) => this.mapPrismaEntry(r)),
+      svgUrl: this.buildKanjiSvgUrl(kanji.svgPathKey),
+      strokePaths,
+      strokePathsCount: strokePaths.length,
+      hasStrokePaths: strokePaths.length > 0,
+      relatedWords,
+      exampleWords: relatedWords,
     };
+  }
+
+  private buildKanjiSvgUrl(svgPathKey: string | null | undefined): string | null {
+    const trimmed = (svgPathKey ?? '').trim();
+    if (!trimmed) return null;
+    if (
+      trimmed.startsWith('http://') ||
+      trimmed.startsWith('https://') ||
+      trimmed.startsWith('/')
+    ) {
+      return trimmed;
+    }
+    return `/media/${trimmed}`;
   }
 
   private extractKanjiChars(text: string): string[] {
@@ -532,26 +1010,57 @@ export class DictionaryService {
     return Array.from(new Set(found));
   }
 
-  private async loadKanjiEntries(chars: string[]) {
+  private async loadKanjiEntries(chars: string[]): Promise<KanjiSummaryDto[]> {
     if (chars.length === 0) return [];
-    const rows = await this.prisma.kanjiEntry.findMany({
-      where: { character: { in: chars } },
-    });
+    const rows = await this.prisma.$queryRaw<RawKanjiSummaryRow[]>`
+      SELECT
+        "character",
+        han_viet,
+        meaning_vi,
+        meaning_en,
+        onyomi,
+        kunyomi,
+        stroke_count,
+        radicals,
+        jlpt_level,
+        grade,
+        svg_path_key,
+        CASE
+          WHEN jsonb_typeof(stroke_paths_json) = 'array'
+          THEN jsonb_array_length(stroke_paths_json)
+          ELSE 0
+        END::int AS stroke_paths_count
+      FROM kanji_entries
+      WHERE "character" IN (${Prisma.join(chars)})
+    `;
+
     const map = new Map(rows.map((r) => [r.character.trim(), r]));
     return chars
       .map((ch) => map.get(ch))
       .filter((k): k is NonNullable<typeof k> => Boolean(k))
-      .map((k) => ({
-        character: k.character.trim(),
-        hanViet: k.hanViet,
-        meaningVi: k.meaningVi,
-        onyomi: k.onyomi,
-        kunyomi: k.kunyomi,
-        strokeCount: k.strokeCount,
-        radicals: k.radicals,
-        jlptLevel: k.jlptLevel,
-        svgPathKey: k.svgPathKey,
-      }));
+      .map((k) => this.mapRawKanjiSummary(k));
+  }
+
+  private mapRawKanjiSummary(k: RawKanjiSummaryRow): KanjiSummaryDto {
+    const strokePathsCount = Number(k.stroke_paths_count ?? 0);
+    const radicals = k.radicals ?? [];
+    return {
+      character: k.character.trim(),
+      hanViet: k.han_viet,
+      meaningVi: k.meaning_vi ?? '',
+      meaningEn: k.meaning_en ?? null,
+      onyomi: k.onyomi ?? [],
+      kunyomi: k.kunyomi ?? [],
+      strokeCount: k.stroke_count,
+      radicals,
+      radical: radicals[0] ?? null,
+      jlptLevel: k.jlpt_level ?? null,
+      grade: k.grade ?? null,
+      svgPathKey: k.svg_path_key ?? '',
+      svgUrl: this.buildKanjiSvgUrl(k.svg_path_key),
+      strokePathsCount,
+      hasStrokePaths: strokePathsCount > 0,
+    };
   }
 
   private mapRawEntry(r: RawDictRow): DictEntryView {
@@ -564,12 +1073,8 @@ export class DictionaryService {
       kanjiForms: r.kanji_forms ?? [],
       kanaForms: r.kana_forms ?? [],
       partOfSpeech: r.part_of_speech ?? [],
-      meaningsVi: Array.isArray(r.meanings_vi)
-        ? r.meanings_vi.map(String)
-        : [],
-      meaningsEn: Array.isArray(r.meanings_en)
-        ? r.meanings_en.map(String)
-        : [],
+      meaningsVi: parseStringArray(r.meanings_vi),
+      meaningsEn: parseStringArray(r.meanings_en),
       jlptLevel: r.jlpt_level,
       frequencyRank: r.frequency_rank,
     };
@@ -598,8 +1103,8 @@ export class DictionaryService {
       kanjiForms: r.kanjiForms,
       kanaForms: r.kanaForms,
       partOfSpeech: r.partOfSpeech,
-      meaningsVi: Array.isArray(r.meaningsVi) ? r.meaningsVi.map(String) : [],
-      meaningsEn: Array.isArray(r.meaningsEn) ? r.meaningsEn.map(String) : [],
+      meaningsVi: parseStringArray(r.meaningsVi),
+      meaningsEn: parseStringArray(r.meaningsEn),
       jlptLevel: r.jlptLevel,
       frequencyRank: r.frequencyRank,
     };

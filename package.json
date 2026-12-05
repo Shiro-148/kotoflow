@@ -14,6 +14,7 @@
     "db:seed": "pnpm --filter @kotoflow/api prisma:seed",
     "db:import-exams": "pnpm --filter @kotoflow/api exec tsx scripts/import-exams.ts",
     "db:import-curriculum": "pnpm --filter @kotoflow/api exec tsx scripts/import-curriculum.ts",
+    "db:import-open-dict": "pnpm --filter @kotoflow/api exec tsx scripts/import-open-dict.ts",
     "db:studio": "pnpm --filter @kotoflow/api prisma:studio",
     "docs:build": "node docs/build-reader.mjs"
   },

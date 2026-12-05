@@ -4,10 +4,11 @@ import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import cookieParser = require('cookie-parser');
-import type { Response } from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { AppModule } from './app.module';
+import { validateAuthSecretsOrThrow } from './auth/auth-secrets';
 import { GlobalExceptionFilter } from './common/http-exception.filter';
 
 function resolveMediaDir(): string {
@@ -29,25 +30,170 @@ function resolveMediaDir(): string {
   return candidates[0];
 }
 
+function parseAllowedOrigins(raw: string | undefined): string[] {
+  const origins = (raw || 'http://localhost:3000')
+    .split(',')
+    .map((entry) => entry.trim().replace(/\/+$/, ''))
+    .filter((entry) => entry.length > 0 && entry !== '*');
+  return origins.length > 0 ? origins : ['http://localhost:3000'];
+}
+
 async function bootstrap() {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
-  app.setGlobalPrefix('api/v1');
+  // Fail fast in production if JWT secrets are missing, short, or dev defaults
+  validateAuthSecretsOrThrow();
 
-  app.use(cookieParser());
-
-  const corsOrigin = process.env.CORS_ORIGIN || 'http://localhost:3000';
-  app.enableCors({
-    origin: corsOrigin,
-    credentials: true,
+  const isProduction = process.env.NODE_ENV === 'production';
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    bodyParser: false,
   });
 
-  const mediaDir = resolveMediaDir();
+  const expressApp = app.getHttpAdapter().getInstance();
+  expressApp.disable('x-powered-by');
+
+  if (process.env.TRUST_PROXY === 'true' || process.env.TRUST_PROXY === '1') {
+    expressApp.set('trust proxy', 1);
+  }
+
+  // Global HTTP security headers
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader(
+      'Permissions-Policy',
+      'camera=(), geolocation=(), microphone=(self)',
+    );
+    res.setHeader('X-DNS-Prefetch-Control', 'off');
+    if (isProduction) {
+      res.setHeader(
+        'Strict-Transport-Security',
+        'max-age=31536000; includeSubDomains',
+      );
+    }
+    next();
+  });
+
+  // Explicit body size limits to mitigate large-payload DoS
+  app.useBodyParser('json', { limit: '1mb' });
+  app.useBodyParser('urlencoded', { extended: true, limit: '1mb' });
+  app.use(cookieParser());
+
+  app.setGlobalPrefix('api/v1');
+
+  // Strict origin allowlist CORS (never reflect arbitrary origins with credentials)
+  const allowedOrigins = parseAllowedOrigins(process.env.CORS_ORIGIN);
+  const allowedOriginSet = new Set(allowedOrigins);
+  app.enableCors({
+    origin: (origin, callback) => {
+      if (!origin) {
+        return callback(null, true);
+      }
+      const normalized = origin.replace(/\/+$/, '');
+      if (allowedOriginSet.has(normalized)) {
+        return callback(null, true);
+      }
+      return callback(null, false);
+    },
+    credentials: true,
+    methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS'],
+    allowedHeaders: [
+      'Content-Type',
+      'Accept',
+      'Authorization',
+      'Cache-Control',
+      'Idempotency-Key',
+      'X-Requested-With',
+    ],
+    exposedHeaders: [
+      'X-RateLimit-Limit',
+      'X-RateLimit-Remaining',
+      'X-RateLimit-Reset',
+      'Retry-After',
+    ],
+  });
+
+  // Hardened static /media serving (blocks path traversal, dotfiles, and directory listing)
+  const mediaDir = path.resolve(resolveMediaDir());
   fs.mkdirSync(mediaDir, { recursive: true });
+  const mediaDirPrefix = mediaDir.endsWith(path.sep)
+    ? mediaDir
+    : `${mediaDir}${path.sep}`;
+
+  app.use('/media', (req: Request, res: Response, next: NextFunction) => {
+    const rawPathname = (req.originalUrl || req.url || '').split('?')[0];
+    let decodedPathname: string;
+    try {
+      decodedPathname = decodeURIComponent(rawPathname);
+    } catch {
+      res.status(400).json({
+        success: false,
+        data: null,
+        meta: { timestamp: new Date().toISOString() },
+        error: { code: 'BAD_REQUEST', message: 'Đường dẫn tài nguyên không hợp lệ' },
+      });
+      return;
+    }
+
+    const hasTraversalOrDotfile =
+      rawPathname.includes('\0') ||
+      decodedPathname.includes('\0') ||
+      rawPathname.includes('\\') ||
+      decodedPathname.includes('\\') ||
+      /(?:^|\/)\.\.(?:\/|$)/.test(rawPathname) ||
+      /(?:^|\/)\.\.(?:\/|$)/.test(decodedPathname) ||
+      /(?:^|\/)\.[^/]+/.test(decodedPathname);
+
+    if (hasTraversalOrDotfile) {
+      res.status(403).json({
+        success: false,
+        data: null,
+        meta: { timestamp: new Date().toISOString() },
+        error: { code: 'FORBIDDEN', message: 'Truy cập tài nguyên bị từ chối' },
+      });
+      return;
+    }
+
+    const relativeSubPath = decodedPathname.replace(/^\/media\/?/, '');
+    const resolvedTarget = path.resolve(mediaDir, relativeSubPath);
+    if (
+      relativeSubPath.length > 0 &&
+      !resolvedTarget.startsWith(mediaDirPrefix)
+    ) {
+      res.status(403).json({
+        success: false,
+        data: null,
+        meta: { timestamp: new Date().toISOString() },
+        error: { code: 'FORBIDDEN', message: 'Truy cập tài nguyên bị từ chối' },
+      });
+      return;
+    }
+
+    const reqOrigin = req.headers.origin?.replace(/\/+$/, '');
+    if (reqOrigin && allowedOriginSet.has(reqOrigin)) {
+      res.setHeader('Access-Control-Allow-Origin', reqOrigin);
+      res.setHeader('Vary', 'Origin');
+    } else if (!reqOrigin && allowedOrigins[0]) {
+      res.setHeader('Access-Control-Allow-Origin', allowedOrigins[0]);
+    }
+    res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    res.setHeader('Accept-Ranges', 'bytes');
+
+    next();
+  });
+
   app.useStaticAssets(mediaDir, {
     prefix: '/media/',
-    setHeaders: (res: Response) => {
-      res.setHeader('Access-Control-Allow-Origin', corsOrigin);
-      res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+    dotfiles: 'deny',
+    index: false,
+    redirect: false,
+    maxAge: '1d',
+    setHeaders: (res: Response, filePath: string) => {
+      if (filePath.toLowerCase().endsWith('.m4a')) {
+        res.setHeader('Content-Type', 'audio/mp4');
+      }
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
       res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
       res.setHeader('Accept-Ranges', 'bytes');
     },
@@ -63,21 +209,25 @@ async function bootstrap() {
 
   app.useGlobalFilters(new GlobalExceptionFilter());
 
-  const swaggerConfig = new DocumentBuilder()
-    .setTitle('KotoFlow Core API')
-    .setDescription(
-      'JLPT N5–N2 Japanese Learning Platform (FSRS-5, Shadowing, AI Tutor)',
-    )
-    .setVersion('0.1.0')
-    .addBearerAuth()
-    .build();
-  const document = SwaggerModule.createDocument(app, swaggerConfig);
-  SwaggerModule.setup('api/docs', app, document);
+  if (!isProduction || process.env.ENABLE_SWAGGER === 'true') {
+    const swaggerConfig = new DocumentBuilder()
+      .setTitle('KotoFlow Core API')
+      .setDescription(
+        'JLPT N5–N2 Japanese Learning Platform (FSRS-5, Shadowing, AI Tutor)',
+      )
+      .setVersion('0.1.0')
+      .addBearerAuth()
+      .build();
+    const document = SwaggerModule.createDocument(app, swaggerConfig);
+    SwaggerModule.setup('api/docs', app, document);
+  }
 
   const port = Number(process.env.API_PORT || 4000);
   await app.listen(port);
   console.log(`KotoFlow API listening on http://localhost:${port}/api/v1`);
-  console.log(`Swagger Docs available at http://localhost:${port}/api/docs`);
+  if (!isProduction || process.env.ENABLE_SWAGGER === 'true') {
+    console.log(`Swagger Docs available at http://localhost:${port}/api/docs`);
+  }
 }
 
 bootstrap();

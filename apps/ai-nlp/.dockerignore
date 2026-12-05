@@ -1,0 +1,12 @@
+# Exclusions for apps/ai-nlp standalone Docker build context
+.venv
+__pycache__
+**/*.pyc
+.pytest_cache
+tests
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+Thumbs.db

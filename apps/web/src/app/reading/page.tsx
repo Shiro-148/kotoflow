@@ -1,21 +1,26 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
   ArrowRight,
   BookOpenText,
   CheckCircle2,
+  ChevronDown,
   Clock,
   FileText,
   Headphones,
   Loader2,
   MessageCircle,
+  MessageSquareText,
   Mic,
+  Search,
   Sparkles,
   Volume2,
   Wand2,
+  X,
 } from 'lucide-react';
 import { AppNavbar } from '@/components/app-navbar';
 import { useAuth } from '@/components/auth-provider';
@@ -24,6 +29,7 @@ import {
   ReadingWordLookupPanel,
   type SelectedReadingWord,
 } from '@/components/furigana-token';
+import { RoleplayShadowingPanel } from '@/components/roleplay-shadowing-panel';
 import { JlptBadge } from '@/components/ui-helpers';
 import { useImeGuard } from '@/hooks/use-ime-guard';
 import { ApiError, readingApi } from '@/lib/api';
@@ -34,12 +40,48 @@ import type {
   ReadingArticleSummaryDto,
 } from '@/lib/types';
 
+type StudioTab = 'passages' | 'roleplay';
+type PassagesSubTab = 'library' | 'analyzer';
+
 const JLPT_FILTERS = ['ALL', 'N5', 'N4', 'N3', 'N2'] as const;
 const FORMAT_FILTERS = [
   { key: 'ALL', label: 'Tất cả' },
+  { key: 'dialogue', label: 'Hội thoại (Kaiwa)' },
   { key: 'article', label: 'Bài đọc' },
-  { key: 'dialogue', label: 'Hội thoại' },
 ] as const;
+
+const PASSAGES_PAGE_SIZE = 24;
+
+const TOPIC_LABELS_VI: Record<string, string> = {
+  daily_life: 'Đời sống',
+  shopping: 'Mua sắm',
+  travel: 'Du lịch',
+  food: 'Ẩm thực',
+  school_work: 'Học tập & Công việc',
+  health: 'Sức khỏe',
+  social: 'Giao tiếp xã hội',
+  culture: 'Văn hóa',
+  business: 'Kinh doanh',
+  business_office: 'Công sở Nhật',
+  job_interview: 'Phỏng vấn (就活)',
+  business_phone: 'Điện thoại công việc',
+  client_service: 'Khách hàng',
+  business_meeting: 'Cuộc họp & Đàm phán',
+};
+
+function formatTopicLabel(topic: string): string {
+  return TOPIC_LABELS_VI[topic] ?? topic;
+}
+
+function normalizeSearchQuery(input: string): string {
+  return input
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'd')
+    .toLowerCase()
+    .trim();
+}
 
 const FURIGANA_OPTIONS: { value: FuriganaMode; label: string }[] = [
   { value: 'above_level', label: 'Thông minh' },
@@ -88,13 +130,42 @@ function formatDurationMinutes(totalSeconds: number): string {
   return `${Math.round(mins)} phút`;
 }
 
-export default function ReadingLibraryPage() {
+function ReadingStudioFallback() {
+  return (
+    <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
+      <div className="mb-6 h-36 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-[#FBF2D5]" />
+      <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="h-16 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white" />
+        <div className="h-16 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white" />
+      </div>
+      <div className="grid grid-cols-1 gap-4 sm:gap-6 md:grid-cols-2">
+        <div className="h-64 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white" />
+        <div className="h-64 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white" />
+      </div>
+    </main>
+  );
+}
+
+function ReadingStudioContent() {
   const { user, isAuthenticated } = useAuth();
   const { imeProps, isEventComposing } = useImeGuard();
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
 
-  const [activeTab, setActiveTab] = useState<'library' | 'analyzer'>('library');
+  const tabParam = searchParams.get('tab');
+
+  const [studioTab, setStudioTab] = useState<StudioTab>(() =>
+    tabParam === 'roleplay' ? 'roleplay' : 'passages',
+  );
+  const [passagesSubTab, setPassagesSubTab] = useState<PassagesSubTab>(() =>
+    tabParam === 'analyzer' ? 'analyzer' : 'library',
+  );
   const [levelFilter, setLevelFilter] = useState<(typeof JLPT_FILTERS)[number]>('ALL');
   const [formatFilter, setFormatFilter] = useState<'ALL' | 'article' | 'dialogue'>('ALL');
+  const [hasAudioOnly, setHasAudioOnly] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [visibleCount, setVisibleCount] = useState(PASSAGES_PAGE_SIZE);
 
   // Custom Text Analyzer state
   const [customText, setCustomText] = useState('');
@@ -103,6 +174,18 @@ export default function ReadingLibraryPage() {
   const [analyzedResult, setAnalyzedResult] = useState<ReadingAnalyzeResultDto | null>(null);
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
   const [selectedWord, setSelectedWord] = useState<SelectedReadingWord | null>(null);
+
+  // Sync studio tab with ?tab= URL parameter (e.g. ?tab=roleplay)
+  useEffect(() => {
+    if (tabParam === 'roleplay') {
+      setStudioTab('roleplay');
+    } else if (tabParam === 'analyzer') {
+      setStudioTab('passages');
+      setPassagesSubTab('analyzer');
+    } else {
+      setStudioTab('passages');
+    }
+  }, [tabParam]);
 
   useEffect(() => {
     if (user?.currentLevel) {
@@ -113,6 +196,12 @@ export default function ReadingLibraryPage() {
     }
   }, [user?.currentLevel, user?.furiganaMode]);
 
+  function handleSelectStudioTab(nextTab: StudioTab) {
+    setStudioTab(nextTab);
+    const targetUrl = nextTab === 'roleplay' ? `${pathname}?tab=roleplay` : pathname;
+    router.replace(targetUrl, { scroll: false });
+  }
+
   const articlesQuery = useQuery({
     queryKey: ['reading', 'articles', levelFilter, formatFilter],
     queryFn: () =>
@@ -120,6 +209,7 @@ export default function ReadingLibraryPage() {
         level: levelFilter === 'ALL' ? undefined : levelFilter,
         format: formatFilter === 'ALL' ? undefined : formatFilter,
       }),
+    enabled: studioTab === 'passages',
   });
 
   const statsQuery = useQuery({
@@ -162,466 +252,712 @@ export default function ReadingLibraryPage() {
     analyzeMutation.mutate();
   }
 
-  const articles: ReadingArticleSummaryDto[] = articlesQuery.data ?? [];
+  const articles = useMemo<ReadingArticleSummaryDto[]>(
+    () => articlesQuery.data ?? [],
+    [articlesQuery.data],
+  );
   const stats = statsQuery.data;
 
+  // Reset pagination when filters/search change
+  useEffect(() => {
+    setVisibleCount(PASSAGES_PAGE_SIZE);
+  }, [levelFilter, formatFilter, hasAudioOnly, searchQuery]);
+
+  const audioCount = useMemo(
+    () => articles.filter((a) => Boolean(a.audioUrl)).length,
+    [articles],
+  );
+
+  const filteredArticles = useMemo(() => {
+    const q = normalizeSearchQuery(searchQuery);
+    return articles.filter((article) => {
+      if (hasAudioOnly && !article.audioUrl) return false;
+      if (!q) return true;
+      const haystack = normalizeSearchQuery(
+        `${article.title} ${article.titleVi} ${article.topic} ${formatTopicLabel(article.topic)} ${article.jlptLevel}`,
+      );
+      return haystack.includes(q);
+    });
+  }, [articles, hasAudioOnly, searchQuery]);
+
+  const displayedArticles = useMemo(
+    () => filteredArticles.slice(0, visibleCount),
+    [filteredArticles, visibleCount],
+  );
+  const remainingCount = Math.max(0, filteredArticles.length - displayedArticles.length);
+
   return (
-    <div className="min-h-screen bg-[#FCF9F0] text-[#1E293B]">
-      <AppNavbar />
+    <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
+      {/* Hero Header */}
+      <section className="kf-card kf-shadow mb-6 bg-[#FBF2D5] p-4 sm:p-6">
+        <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
+          <div className="min-w-0">
+            <span className="inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-full border-[1.25px] border-[#1E293B] bg-[#FACC15] px-3 py-0.5 text-xs font-extrabold text-[#1E293B]">
+              <Headphones className="h-3.5 w-3.5 shrink-0" />
+              <span>Smart Reading &amp; Roleplay Shadowing Studio</span>
+            </span>
+            <h1 className="mt-2.5 break-words text-xl font-extrabold leading-snug tracking-tight text-[#1E293B] sm:text-3xl">
+              Đọc Hiểu Thông Minh, Nhại Giọng &amp; Hội Thoại Nhập Vai (N5–N2)
+            </h1>
+            <p className="mt-1 max-w-3xl text-sm text-[#57534E]">
+              Luyện đọc có Furigana thông minh (SudachiPy) kèm 3 chế độ Shadowing đồng bộ câu, hoặc nhập vai hội thoại AI trực tiếp có Nghe mẫu TTS, ghi âm nhại giọng đối chiếu và lưu thẻ FSRS-5.
+            </p>
+          </div>
+        </div>
+      </section>
 
-      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-        {/* Hero Header */}
-        <section className="kf-card kf-shadow mb-6 bg-[#FBF2D5] p-6">
-          <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
-            <div>
-              <span className="inline-flex items-center gap-1.5 rounded-full border-[1.25px] border-[#1E293B] bg-[#FACC15] px-3 py-0.5 text-xs font-extrabold text-[#1E293B]">
-                <Headphones className="h-3.5 w-3.5" />
-                Smart Reading &amp; Shadowing Studio
+      {/* Top-Level Segmented Studio Tabs */}
+      <div
+        role="tablist"
+        aria-label="Chế độ luyện Đọc và Shadowing"
+        className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2"
+      >
+        {(
+          [
+            {
+              id: 'passages' as const,
+              label: 'Đọc hiểu & Nhại giọng',
+              desc: 'Thư viện bài đọc N5–N2 · 3 chế độ Shadowing · Phân tích tự dán',
+              icon: BookOpenText,
+            },
+            {
+              id: 'roleplay' as const,
+              label: 'Hội thoại nhập vai (Roleplay)',
+              desc: 'Kịch bản N5–N2 · SSE trực tiếp · Nghe mẫu TTS & Nhại giọng',
+              icon: MessageSquareText,
+            },
+          ] as const
+        ).map((tab) => {
+          const Icon = tab.icon;
+          const active = studioTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => handleSelectStudioTab(tab.id)}
+              className={`flex min-h-[60px] w-full min-w-0 items-center gap-3 rounded-2xl border-[1.5px] border-[#1E293B] px-3.5 py-3 text-left transition sm:px-4 sm:py-3.5 ${
+                active
+                  ? 'bg-[#1E293B] text-white shadow-[4px_4px_0_#FACC15]'
+                  : 'bg-white text-[#1E293B] hover:bg-[#FEF9E7] hover:shadow-[2px_2px_0_#1E293B]'
+              }`}
+            >
+              <span
+                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-[1.25px] ${
+                  active
+                    ? 'border-[#FACC15] bg-[#FACC15] text-[#1E293B]'
+                    : 'border-[#1E293B] bg-[#FBF2D5] text-[#1E293B]'
+                }`}
+              >
+                <Icon className="h-5 w-5" />
               </span>
-              <h1 className="mt-2.5 text-2xl font-extrabold tracking-tight text-[#1E293B] sm:text-3xl">
-                Luyện Đọc Thông Minh &amp; Nhại Giọng (N5–N2)
-              </h1>
-              <p className="mt-1 max-w-2xl text-sm text-[#57534E]">
-                Tự động gắn Furigana theo trình độ JLPT bằng SudachiPy, nghe đồng bộ từng câu ở 3 chế độ Shadowing, ghi âm đối chiếu A/B và lưu từ kèm câu ngữ cảnh vào FSRS-5.
-              </p>
-            </div>
-
-            {/* Tab Switcher */}
-            <div className="inline-flex self-start rounded-xl border-[1.5px] border-[#1E293B] bg-white p-1 shadow-[2px_2px_0_#1E293B]">
-              <button
-                type="button"
-                onClick={() => setActiveTab('library')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-extrabold transition ${
-                  activeTab === 'library'
-                    ? 'bg-[#1E293B] text-white'
-                    : 'text-[#57534E] hover:bg-[#FCF9F0] hover:text-[#1E293B]'
-                }`}
-              >
-                <BookOpenText className="h-3.5 w-3.5" />
-                Thư viện N5–N2
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('analyzer')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-extrabold transition ${
-                  activeTab === 'analyzer'
-                    ? 'bg-[#1E293B] text-white'
-                    : 'text-[#57534E] hover:bg-[#FCF9F0] hover:text-[#1E293B]'
-                }`}
-              >
-                <Wand2 className="h-3.5 w-3.5" />
-                Phân tích văn bản tự dán
-              </button>
-            </div>
-          </div>
-        </section>
-
-        {/* Washi & Ink Shadowing Stats Strip */}
-        <section className="kf-card kf-shadow-bottom mb-7 grid divide-y-[1.5px] divide-[#E7E0CC] sm:grid-cols-3 sm:divide-x-[1.5px] sm:divide-y-0">
-          <div className="flex items-center gap-4 p-4 sm:p-5">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border-[1.5px] border-[#1E293B] bg-[#FEF6D8]">
-              <Headphones className="h-5 w-5 text-[#1E293B]" />
-            </div>
-            <div>
-              <div className="text-xs font-bold text-[#57534E]">Tổng phiên Shadowing</div>
-              <div className="text-2xl font-extrabold text-[#1E293B]">
-                {isAuthenticated ? (stats?.totalSessions ?? 0) : '—'}
-                <span className="ml-1 text-xs font-bold text-[#57534E]">phiên</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-4 p-4 sm:p-5">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border-[1.5px] border-[#1E293B] bg-[#E0F2FE]">
-              <Clock className="h-5 w-5 text-[#075985]" />
-            </div>
-            <div>
-              <div className="text-xs font-bold text-[#57534E]">Tổng phút luyện</div>
-              <div className="text-2xl font-extrabold text-[#1E293B]">
-                {isAuthenticated
-                  ? formatDurationMinutes(stats?.totalDurationSeconds ?? 0)
-                  : '—'}
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-4 p-4 sm:p-5">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border-[1.5px] border-[#1E293B] bg-[#D1FAE5]">
-              <Mic className="h-5 w-5 text-[#065F46]" />
-            </div>
-            <div>
-              <div className="text-xs font-bold text-[#57534E]">Số câu đã nhại</div>
-              <div className="text-2xl font-extrabold text-[#1E293B]">
-                {isAuthenticated ? (stats?.totalSentencesPracticed ?? 0) : '—'}
-                <span className="ml-1 text-xs font-bold text-[#57534E]">câu</span>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* TAB 1: READING & SHADOWING LIBRARY */}
-        {activeTab === 'library' && (
-          <section>
-            {/* Filter Bar */}
-            <div className="mb-6 flex flex-col justify-between gap-3 rounded-2xl border-[1.5px] border-[#1E293B] bg-white p-4 sm:flex-row sm:items-center">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="mr-1 text-xs font-extrabold uppercase tracking-wider text-[#57534E]">
-                  Cấp JLPT:
-                </span>
-                {JLPT_FILTERS.map((lvl) => (
-                  <button
-                    key={lvl}
-                    type="button"
-                    onClick={() => setLevelFilter(lvl)}
-                    className={`rounded-xl border-[1.5px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition ${
-                      levelFilter === lvl
-                        ? 'bg-[#1E293B] text-white shadow-[2px_2px_0_#FACC15]'
-                        : 'bg-[#FCF9F0] text-[#1E293B] hover:bg-[#FBF2D5]'
-                    }`}
-                  >
-                    {lvl === 'ALL' ? 'Tất cả' : lvl}
-                  </button>
-                ))}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="mr-1 text-xs font-extrabold uppercase tracking-wider text-[#57534E]">
-                  Định dạng:
-                </span>
-                {FORMAT_FILTERS.map((fmt) => (
-                  <button
-                    key={fmt.key}
-                    type="button"
-                    onClick={() => setFormatFilter(fmt.key)}
-                    className={`rounded-xl border-[1.5px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition ${
-                      formatFilter === fmt.key
-                        ? 'bg-[#FACC15] text-[#1E293B] shadow-[2px_2px_0_#1E293B]'
-                        : 'bg-white text-[#57534E] hover:bg-[#FCF9F0] hover:text-[#1E293B]'
-                    }`}
-                  >
-                    {fmt.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Article Cards Grid */}
-            {articlesQuery.isLoading ? (
-              <div className="grid gap-6 md:grid-cols-2">
-                {[1, 2, 3, 4].map((i) => (
-                  <div
-                    key={i}
-                    className="h-64 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white"
-                  />
-                ))}
-              </div>
-            ) : articlesQuery.error ? (
-              <div className="kf-card p-8 text-center">
-                <p className="text-base font-extrabold text-[#DC2626]">
-                  Không thể tải danh sách bài đọc
-                </p>
-                <p className="mt-1 text-xs text-[#57534E]">
-                  Hãy kiểm tra API NestJS đang chạy ở cổng 4000 và thử tải lại trang.
-                </p>
-              </div>
-            ) : articles.length === 0 ? (
-              <div className="kf-card p-10 text-center">
-                <p className="text-base font-extrabold text-[#1E293B]">
-                  Chưa có bài đọc phù hợp với bộ lọc hiện tại
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLevelFilter('ALL');
-                    setFormatFilter('ALL');
-                  }}
-                  className="kf-btn-outline mt-4 px-4 py-2 text-xs font-extrabold"
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-extrabold leading-snug sm:truncate sm:text-base">
+                  {tab.label}
+                </div>
+                <div
+                  className={`mt-0.5 line-clamp-2 text-xs font-semibold sm:mt-0 sm:truncate ${
+                    active ? 'text-[#CBD5E1]' : 'text-[#57534E]'
+                  }`}
                 >
-                  Đặt lại bộ lọc
-                </button>
-              </div>
-            ) : (
-              <div className="grid gap-6 md:grid-cols-2">
-                {articles.map((article) => {
-                  const banner = levelBannerStyle(article.jlptLevel);
-                  const isDialogue = article.contentFormat === 'dialogue';
-                  const isCompleted = article.userProgress?.status === 'completed';
-                  const shadowingCount = article.userProgress?.shadowingCount ?? 0;
-
-                  return (
-                    <article
-                      key={article.id}
-                      className="kf-card flex flex-col justify-between p-5 transition-transform duration-150 hover:-translate-y-1 hover:shadow-[4px_4px_0_#1E293B]"
-                    >
-                      <div>
-                        {/* Editorial Top Banner */}
-                        <div
-                          className={`flex items-center justify-between rounded-xl border-[1.5px] border-[#1E293B] px-4 py-3 ${banner.bg}`}
-                        >
-                          <div className="flex flex-wrap items-center gap-2">
-                            <JlptBadge level={article.jlptLevel} prefix="JLPT " />
-                            <span className="inline-flex items-center gap-1 rounded-full border border-[#1E293B] bg-white px-2.5 py-0.5 text-[11px] font-extrabold text-[#1E293B]">
-                              {isDialogue ? (
-                                <MessageCircle className="h-3 w-3 text-[#0369A1]" />
-                              ) : (
-                                <FileText className="h-3 w-3 text-[#92400E]" />
-                              )}
-                              {isDialogue ? 'Hội thoại' : 'Bài đọc'}
-                            </span>
-                            {isCompleted && (
-                              <span className="inline-flex items-center gap-1 rounded-full border border-[#065F46] bg-[#D1FAE5] px-2 py-0.5 text-[11px] font-extrabold text-[#065F46]">
-                                <CheckCircle2 className="h-3 w-3" />
-                                Đã hoàn thành
-                              </span>
-                            )}
-                          </div>
-                          <span className="text-3xl font-extrabold opacity-80">{banner.kanji}</span>
-                        </div>
-
-                        {/* Title & Metadata */}
-                        <div className="mt-4">
-                          <h2 className="text-xl font-extrabold leading-snug text-[#1E293B]">
-                            {article.title}
-                          </h2>
-                          <p className="mt-1 text-sm font-semibold text-[#57534E]">
-                            {article.titleVi}
-                          </p>
-                        </div>
-
-                        {/* Indicators Row */}
-                        <div className="mt-4 flex flex-wrap items-center gap-2 text-xs font-bold text-[#57534E]">
-                          <span className="rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] px-2.5 py-1">
-                            Chủ đề: <strong className="text-[#1E293B]">{article.topic}</strong>
-                          </span>
-                          <span className="rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] px-2.5 py-1">
-                            {article.wordCount} từ
-                          </span>
-                          {article.audioUrl && (
-                            <span className="inline-flex items-center gap-1 rounded-lg border border-[#1E293B]/30 bg-[#FEF6D8] px-2.5 py-1 text-[#92400E]">
-                              <Volume2 className="h-3.5 w-3.5" />
-                              Audio Shadowing
-                            </span>
-                          )}
-                          <span className="inline-flex items-center gap-1 rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] px-2.5 py-1">
-                            <Mic className="h-3.5 w-3.5 text-[#065F46]" />
-                            {shadowingCount} phiên nhại
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Card Footer CTA */}
-                      <div className="mt-5 flex items-center justify-between border-t border-[#EFE8D5] pt-4">
-                        <Link
-                          href={`/reading/${encodeURIComponent(article.id)}`}
-                          className="kf-btn-ink inline-flex items-center gap-2 px-4 py-2 text-xs font-extrabold shadow-[2px_2px_0_#FACC15]"
-                        >
-                          <Headphones className="h-3.5 w-3.5" />
-                          Đọc &amp; Shadowing
-                          <ArrowRight className="h-3.5 w-3.5" />
-                        </Link>
-                        {article.userProgress && article.userProgress.savedWordsCount > 0 && (
-                          <span className="text-xs font-bold text-[#065F46]">
-                            Đã lưu {article.userProgress.savedWordsCount} từ
-                          </span>
-                        )}
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-        )}
-
-        {/* TAB 2: CUSTOM JAPANESE TEXT ANALYZER */}
-        {activeTab === 'analyzer' && (
-          <section className="space-y-6">
-            <div className="kf-card kf-shadow p-6">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="flex items-center gap-2 text-lg font-extrabold text-[#1E293B]">
-                    <Sparkles className="h-5 w-5 text-[#B45309]" />
-                    Phân tích văn bản tiếng Nhật tự dán (SudachiPy)
-                  </h2>
-                  <p className="mt-0.5 text-xs text-[#57534E]">
-                    Dán đoạn báo NHK, hội thoại hoặc bài tập tiếng Nhật (tối đa 2.000 ký tự) để tự động gắn Furigana và tra từ 1-click.
-                  </p>
-                </div>
-
-                {/* Quick sample fill buttons */}
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11px] font-bold text-[#57534E]">Điền nhanh:</span>
-                  {SAMPLE_TEXTS.map((sample) => (
-                    <button
-                      key={sample.label}
-                      type="button"
-                      onClick={() => {
-                        setCustomText(sample.text);
-                        setTargetLevel(sample.level);
-                        setAnalyzeError(null);
-                      }}
-                      className="rounded-lg border border-[#1E293B]/40 bg-[#FEF6D8] px-2.5 py-1 text-[11px] font-extrabold text-[#1E293B] hover:bg-[#FACC15]"
-                    >
-                      {sample.label}
-                    </button>
-                  ))}
+                  {tab.desc}
                 </div>
               </div>
+            </button>
+          );
+        })}
+      </div>
 
-              {/* IME-Safe Textarea */}
-              <div className="mt-4">
-                <textarea
-                  value={customText}
-                  onChange={(e) => setCustomText(e.target.value.slice(0, 2000))}
-                  maxLength={2000}
-                  rows={5}
-                  {...imeProps}
-                  onKeyDown={(e) => {
-                    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !isEventComposing(e)) {
-                      e.preventDefault();
-                      handleAnalyzeSubmit();
-                    }
-                  }}
-                  placeholder="Nhập hoặc dán đoạn văn tiếng Nhật vào đây... (Hỗ trợ bộ gõ IME tiếng Nhật; bấm Ctrl+Enter để phân tích)"
-                  className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] p-4 text-base leading-relaxed font-medium text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:bg-white focus:ring-2 focus:ring-[#FACC15]"
-                />
-                <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-3">
-                    <div className="flex items-center gap-1.5 text-xs">
-                      <span className="font-bold text-[#57534E]">Cấp độ của bạn:</span>
-                      {(['N5', 'N4', 'N3', 'N2'] as JlptLevel[]).map((lvl) => (
-                        <button
-                          key={lvl}
-                          type="button"
-                          onClick={() => setTargetLevel(lvl)}
-                          className={`rounded-lg border border-[#1E293B] px-2.5 py-1 text-xs font-extrabold ${
-                            targetLevel === lvl
-                              ? 'bg-[#1E293B] text-white'
-                              : 'bg-white text-[#1E293B] hover:bg-[#FBF2D5]'
-                          }`}
-                        >
-                          {lvl}
-                        </button>
-                      ))}
-                    </div>
-                    <span className="text-xs font-bold text-[#57534E]">
-                      {customText.length} / 2.000 ký tự
-                    </span>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={handleAnalyzeSubmit}
-                    disabled={analyzeMutation.isPending || !customText.trim()}
-                    className="kf-btn-ink inline-flex items-center gap-2 px-5 py-2.5 text-xs font-extrabold shadow-[2px_2px_0_#FACC15] disabled:opacity-50"
-                  >
-                    {analyzeMutation.isPending ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Wand2 className="h-4 w-4" />
-                    )}
-                    Phân tích Furigana &amp; Từ vựng
-                  </button>
+      {/* ======================================================
+          TOP-LEVEL TAB 1: ĐỌC HIỂU & NHẠI GIỌNG (PASSAGES + ANALYZER)
+         ====================================================== */}
+      {studioTab === 'passages' && (
+        <>
+          {/* Washi & Ink Shadowing Stats Strip */}
+          <section className="kf-card kf-shadow-bottom mb-6 grid grid-cols-1 divide-y-[1.5px] divide-[#E7E0CC] sm:grid-cols-3 sm:divide-x-[1.5px] sm:divide-y-0">
+            <div className="flex min-w-0 items-center gap-3.5 p-3.5 sm:gap-4 sm:p-5">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-[1.5px] border-[#1E293B] bg-[#FEF6D8] sm:h-11 sm:w-11">
+                <Headphones className="h-5 w-5 text-[#1E293B]" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-[#57534E]">Tổng phiên Shadowing</div>
+                <div className="text-xl font-extrabold text-[#1E293B] lg:text-2xl">
+                  {isAuthenticated ? (stats?.totalSessions ?? 0) : '—'}
+                  <span className="ml-1 text-xs font-bold text-[#57534E]">phiên</span>
                 </div>
               </div>
-
-              {analyzeError && (
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border-[1.5px] border-[#DC2626] bg-[#FEE2E2] px-4 py-2.5 text-xs font-bold text-[#991B1B]">
-                  <span>{analyzeError}</span>
-                  {!isAuthenticated && (
-                    <Link
-                      href="/login?next=/reading"
-                      className="rounded-lg border border-[#1E293B] bg-white px-3 py-1 text-[#1E293B]"
-                    >
-                      Đăng nhập ngay
-                    </Link>
-                  )}
-                </div>
-              )}
             </div>
 
-            {/* Interactive Analyzed Result + Lookup Panel */}
-            {analyzedResult && (
-              <div className="grid gap-6 lg:grid-cols-[1.45fr_1fr]">
-                <div className="rounded-2xl border-[1.5px] border-[#1E293B] bg-white p-6 shadow-[2px_2px_0_#1E293B]">
-                  <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-[#EFE8D5] pb-3">
-                    <div>
-                      <h3 className="text-sm font-extrabold uppercase tracking-wider text-[#1E293B]">
-                        Kết quả phân tích tương tác
-                      </h3>
-                      <p className="text-xs text-[#57534E]">
-                        {analyzedResult.sentences.length} câu ·{' '}
-                        {analyzedResult.wordCount ?? analyzedResult.word_count ?? 0} từ · Bấm vào bất kỳ từ nào để tra từ điển &amp; lưu SRS.
-                      </p>
-                    </div>
+            <div className="flex min-w-0 items-center gap-3.5 p-3.5 sm:gap-4 sm:p-5">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-[1.5px] border-[#1E293B] bg-[#E0F2FE] sm:h-11 sm:w-11">
+                <Clock className="h-5 w-5 text-[#075985]" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-[#57534E]">Tổng phút luyện</div>
+                <div className="text-xl font-extrabold text-[#1E293B] lg:text-2xl">
+                  {isAuthenticated
+                    ? formatDurationMinutes(stats?.totalDurationSeconds ?? 0)
+                    : '—'}
+                </div>
+              </div>
+            </div>
 
-                    <div className="inline-flex rounded-xl border border-[#1E293B] bg-[#FCF9F0] p-0.5">
-                      {FURIGANA_OPTIONS.map((opt) => (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          onClick={() => setFuriganaMode(opt.value)}
-                          className={`rounded-lg px-2.5 py-1 text-xs font-extrabold transition ${
-                            furiganaMode === opt.value
-                              ? 'bg-[#1E293B] text-white'
-                              : 'text-[#57534E] hover:text-[#1E293B]'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
+            <div className="flex min-w-0 items-center gap-3.5 p-3.5 sm:gap-4 sm:p-5">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-[1.5px] border-[#1E293B] bg-[#D1FAE5] sm:h-11 sm:w-11">
+                <Mic className="h-5 w-5 text-[#065F46]" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-[#57534E]">Số câu đã nhại</div>
+                <div className="text-xl font-extrabold text-[#1E293B] lg:text-2xl">
+                  {isAuthenticated ? (stats?.totalSentencesPracticed ?? 0) : '—'}
+                  <span className="ml-1 text-xs font-bold text-[#57534E]">câu</span>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Sub-Tab Switcher inside Passages: Thư viện N5-N2 vs Phân tích tự dán */}
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+            <div className="grid w-full grid-cols-2 gap-1 rounded-xl border-[1.5px] border-[#1E293B] bg-white p-1 shadow-[2px_2px_0_#1E293B] sm:inline-flex sm:w-auto sm:gap-0">
+              <button
+                type="button"
+                onClick={() => setPassagesSubTab('library')}
+                className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-center text-xs font-extrabold leading-tight transition sm:min-h-0 sm:px-3.5 ${
+                  passagesSubTab === 'library'
+                    ? 'bg-[#1E293B] text-white'
+                    : 'text-[#57534E] hover:bg-[#FCF9F0] hover:text-[#1E293B]'
+                }`}
+              >
+                <BookOpenText className="h-3.5 w-3.5 shrink-0" />
+                <span>Thư viện N5–N2</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPassagesSubTab('analyzer')}
+                className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-center text-xs font-extrabold leading-tight transition sm:min-h-0 sm:px-3.5 ${
+                  passagesSubTab === 'analyzer'
+                    ? 'bg-[#1E293B] text-white'
+                    : 'text-[#57534E] hover:bg-[#FCF9F0] hover:text-[#1E293B]'
+                }`}
+              >
+                <Wand2 className="h-3.5 w-3.5 shrink-0" />
+                <span>Phân tích văn bản tự dán</span>
+              </button>
+            </div>
+
+            {passagesSubTab === 'library' && (
+              <span className="text-xs font-bold text-[#57534E]">
+                {articlesQuery.isLoading
+                  ? 'Đang tải...'
+                  : filteredArticles.length === articles.length
+                    ? `${articles.length} bài đọc & hội thoại`
+                    : `${filteredArticles.length} / ${articles.length} bài đọc & hội thoại`}
+              </span>
+            )}
+          </div>
+
+          {/* SUB-TAB A: READING & SHADOWING LIBRARY */}
+          {passagesSubTab === 'library' && (
+            <section>
+              {/* Filter Bar: JLPT + Format + Native Audio + Search */}
+              <div className="mb-6 space-y-3 rounded-2xl border-[1.5px] border-[#1E293B] bg-white p-3.5 sm:p-4">
+                <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="mr-1 text-xs font-extrabold uppercase tracking-wider text-[#57534E]">
+                      Cấp JLPT:
+                    </span>
+                    {JLPT_FILTERS.map((lvl) => (
+                      <button
+                        key={lvl}
+                        type="button"
+                        onClick={() => setLevelFilter(lvl)}
+                        className={`min-h-[38px] rounded-xl border-[1.5px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition sm:min-h-0 ${
+                          levelFilter === lvl
+                            ? 'bg-[#1E293B] text-white shadow-[2px_2px_0_#FACC15]'
+                            : 'bg-[#FCF9F0] text-[#1E293B] hover:bg-[#FBF2D5]'
+                        }`}
+                      >
+                        {lvl === 'ALL' ? 'Tất cả' : lvl}
+                      </button>
+                    ))}
                   </div>
 
-                  <div className="space-y-4">
-                    {analyzedResult.sentences.map((sentence, sIdx) => (
-                      <div
-                        key={sentence.index ?? sIdx}
-                        className="jp-furigana rounded-xl border border-[#EFE8D5] bg-[#FCF9F0]/60 px-4 py-3 text-lg font-medium text-[#1E293B]"
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="mr-1 text-xs font-extrabold uppercase tracking-wider text-[#57534E]">
+                      Định dạng:
+                    </span>
+                    {FORMAT_FILTERS.map((fmt) => (
+                      <button
+                        key={fmt.key}
+                        type="button"
+                        onClick={() => setFormatFilter(fmt.key)}
+                        className={`min-h-[38px] rounded-xl border-[1.5px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition sm:min-h-0 ${
+                          formatFilter === fmt.key
+                            ? 'bg-[#FACC15] text-[#1E293B] shadow-[2px_2px_0_#1E293B]'
+                            : 'bg-white text-[#57534E] hover:bg-[#FCF9F0] hover:text-[#1E293B]'
+                        }`}
                       >
-                        {sentence.speaker && (
-                          <span className="mr-2 rounded-md border border-[#1E293B]/40 bg-[#FBF2D5] px-2 py-0.5 text-xs font-extrabold text-[#92400E]">
-                            {sentence.speaker}
-                          </span>
-                        )}
-                        {sentence.tokens.map((tok, tIdx) => {
-                          const isSelected =
-                            selectedWord?.sentenceIndex === sIdx &&
-                            selectedWord?.token.surface === tok.surface &&
-                            selectedWord?.token.lemma === tok.lemma;
-                          return (
-                            <FuriganaToken
-                              key={`${sIdx}-${tIdx}`}
-                              token={tok}
-                              furiganaMode={furiganaMode}
-                              userLevel={targetLevel}
-                              isSelected={isSelected}
-                              onSelect={(clicked) =>
-                                setSelectedWord({
-                                  token: clicked,
-                                  sentenceText: sentence.text,
-                                  sentenceIndex: sIdx,
-                                })
-                              }
-                            />
-                          );
-                        })}
-                      </div>
+                        {fmt.label}
+                      </button>
                     ))}
                   </div>
                 </div>
 
-                <aside className="lg:sticky lg:top-22 lg:self-start">
-                  <ReadingWordLookupPanel
-                    selected={selectedWord}
-                    onClose={() => setSelectedWord(null)}
-                  />
-                </aside>
+                <div className="flex flex-col justify-between gap-3 border-t border-[#EFE8D5] pt-3 sm:flex-row sm:items-center">
+                  <div className="relative min-w-0 flex-1 sm:max-w-md">
+                    <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#78716C]" />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Tìm theo tiêu đề tiếng Nhật, tiếng Việt hoặc chủ đề..."
+                      aria-label="Tìm kiếm bài đọc và hội thoại Kaiwa"
+                      className="min-h-[44px] w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] py-2 pr-10 pl-9 text-base font-semibold text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:bg-white focus:ring-2 focus:ring-[#FACC15] sm:min-h-[38px] sm:text-sm"
+                    />
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery('')}
+                        aria-label="Xóa từ khóa tìm kiếm"
+                        className="absolute top-1/2 right-1.5 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-[#78716C] hover:bg-[#FBF2D5] hover:text-[#1E293B]"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setHasAudioOnly((v) => !v)}
+                      aria-pressed={hasAudioOnly}
+                      className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition sm:min-h-0 ${
+                        hasAudioOnly
+                          ? 'bg-[#D1FAE5] text-[#065F46] shadow-[2px_2px_0_#1E293B]'
+                          : 'bg-white text-[#57534E] hover:bg-[#FEF6D8] hover:text-[#1E293B]'
+                      }`}
+                    >
+                      <Volume2 className="h-3.5 w-3.5 shrink-0" />
+                      <span>Có audio bản xứ</span>
+                      <span className="rounded-md bg-black/5 px-1.5 py-0.5 text-[10px]">
+                        {audioCount}
+                      </span>
+                    </button>
+
+                    {(levelFilter !== 'ALL' ||
+                      formatFilter !== 'ALL' ||
+                      hasAudioOnly ||
+                      searchQuery.trim().length > 0) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLevelFilter('ALL');
+                          setFormatFilter('ALL');
+                          setHasAudioOnly(false);
+                          setSearchQuery('');
+                        }}
+                        className="min-h-[40px] rounded-xl border border-[#1E293B]/30 bg-[#FCF9F0] px-3 py-1.5 text-xs font-bold text-[#57534E] hover:border-[#1E293B] hover:text-[#1E293B] sm:min-h-0 sm:px-2.5"
+                      >
+                        Xóa lọc
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
-            )}
-          </section>
-        )}
-      </main>
+
+              {/* Article Cards Grid */}
+              {articlesQuery.isLoading ? (
+                <div className="grid grid-cols-1 gap-4 sm:gap-6 md:grid-cols-2">
+                  {[1, 2, 3, 4].map((i) => (
+                    <div
+                      key={i}
+                      className="h-64 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white"
+                    />
+                  ))}
+                </div>
+              ) : articlesQuery.error ? (
+                <div className="kf-card p-6 text-center sm:p-8">
+                  <p className="text-base font-extrabold text-[#DC2626]">
+                    Không thể tải danh sách bài đọc
+                  </p>
+                  <p className="mt-1 text-xs text-[#57534E]">
+                    Hãy kiểm tra API NestJS đang chạy ở cổng 4000 và thử tải lại trang.
+                  </p>
+                </div>
+              ) : filteredArticles.length === 0 ? (
+                <div className="kf-card p-8 text-center sm:p-10">
+                  <p className="text-base font-extrabold text-[#1E293B]">
+                    Chưa có bài đọc phù hợp với bộ lọc hiện tại
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLevelFilter('ALL');
+                      setFormatFilter('ALL');
+                      setHasAudioOnly(false);
+                      setSearchQuery('');
+                    }}
+                    className="kf-btn-outline mt-4 min-h-[40px] px-4 py-2 text-xs font-extrabold"
+                  >
+                    Đặt lại bộ lọc
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-1 gap-4 sm:gap-6 md:grid-cols-2">
+                    {displayedArticles.map((article) => {
+                      const banner = levelBannerStyle(article.jlptLevel);
+                      const isDialogue = article.contentFormat === 'dialogue';
+                      const isCompleted = article.userProgress?.status === 'completed';
+                      const shadowingCount = article.userProgress?.shadowingCount ?? 0;
+                      const isNativeAudio = Boolean(
+                        article.audioUrl && article.audioUrl.includes('/media/readings/'),
+                      );
+
+                      return (
+                        <article
+                          key={article.id}
+                          className="kf-card flex min-w-0 flex-col justify-between p-4 transition-transform duration-150 hover:-translate-y-1 hover:shadow-[4px_4px_0_#1E293B] sm:p-5"
+                        >
+                          <div className="min-w-0">
+                            {/* Editorial Top Banner */}
+                            <div
+                              className={`flex items-center justify-between gap-2 rounded-xl border-[1.5px] border-[#1E293B] px-3 py-2.5 sm:px-4 sm:py-3 ${banner.bg}`}
+                            >
+                              <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
+                                <JlptBadge level={article.jlptLevel} prefix="JLPT " />
+                                <span className="inline-flex items-center gap-1 rounded-full border border-[#1E293B] bg-white px-2.5 py-0.5 text-[11px] font-extrabold text-[#1E293B]">
+                                  {isDialogue ? (
+                                    <MessageCircle className="h-3 w-3 shrink-0 text-[#0369A1]" />
+                                  ) : (
+                                    <FileText className="h-3 w-3 shrink-0 text-[#92400E]" />
+                                  )}
+                                  {isDialogue ? 'Hội thoại (Kaiwa)' : 'Bài đọc'}
+                                </span>
+                                {article.audioUrl && (
+                                  <span
+                                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-extrabold ${
+                                      isNativeAudio
+                                        ? 'border-[#065F46] bg-[#D1FAE5] text-[#065F46]'
+                                        : 'border-[#92400E]/60 bg-[#FEF6D8] text-[#92400E]'
+                                    }`}
+                                  >
+                                    <Volume2 className="h-3 w-3 shrink-0" />
+                                    {isNativeAudio ? 'Có audio bản xứ' : 'Có audio'}
+                                  </span>
+                                )}
+                                {isCompleted && (
+                                  <span className="inline-flex items-center gap-1 rounded-full border border-[#065F46] bg-[#D1FAE5] px-2 py-0.5 text-[11px] font-extrabold text-[#065F46]">
+                                    <CheckCircle2 className="h-3 w-3 shrink-0" />
+                                    Đã hoàn thành
+                                  </span>
+                                )}
+                              </div>
+                              <span className="shrink-0 text-2xl font-extrabold opacity-80 sm:text-3xl">
+                                {banner.kanji}
+                              </span>
+                            </div>
+
+                            {/* Title & Metadata */}
+                            <div className="mt-3.5 min-w-0 sm:mt-4">
+                              <h2 className="break-words text-lg font-extrabold leading-snug text-[#1E293B] sm:text-xl">
+                                {article.title}
+                              </h2>
+                              <p className="mt-1 break-words text-sm font-semibold text-[#57534E]">
+                                {article.titleVi}
+                              </p>
+                            </div>
+
+                            {/* Indicators Row */}
+                            <div className="mt-3.5 flex flex-wrap items-center gap-1.5 text-xs font-bold text-[#57534E] sm:mt-4 sm:gap-2">
+                              <span className="rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] px-2.5 py-1">
+                                Chủ đề:{' '}
+                                <strong className="text-[#1E293B]">
+                                  {formatTopicLabel(article.topic)}
+                                </strong>
+                              </span>
+                              {typeof article.sentenceCount === 'number' &&
+                                article.sentenceCount > 0 && (
+                                  <span className="rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] px-2.5 py-1">
+                                    {article.sentenceCount} câu thoại
+                                  </span>
+                                )}
+                              <span className="rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] px-2.5 py-1">
+                                {article.wordCount} từ
+                              </span>
+                              <span className="inline-flex items-center gap-1 rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] px-2.5 py-1">
+                                <Mic className="h-3.5 w-3.5 shrink-0 text-[#065F46]" />
+                                {shadowingCount} phiên nhại
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Card Footer CTA */}
+                          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#EFE8D5] pt-3.5 sm:mt-5 sm:pt-4">
+                            <Link
+                              href={`/reading/${encodeURIComponent(article.id)}`}
+                              className="kf-btn-ink inline-flex min-h-[40px] items-center gap-2 px-4 py-2 text-xs font-extrabold shadow-[2px_2px_0_#FACC15]"
+                            >
+                              <Headphones className="h-3.5 w-3.5 shrink-0" />
+                              Đọc &amp; Shadowing
+                              <ArrowRight className="h-3.5 w-3.5 shrink-0" />
+                            </Link>
+                            {article.userProgress && article.userProgress.savedWordsCount > 0 && (
+                              <span className="text-xs font-bold text-[#065F46]">
+                                Đã lưu {article.userProgress.savedWordsCount} từ
+                              </span>
+                            )}
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+
+                  {/* Clean "Xem thêm" Pagination when > 24 passages */}
+                  {remainingCount > 0 && (
+                    <div className="mt-6 flex flex-col items-center justify-center gap-2.5 rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white p-4 text-center">
+                      <p className="text-xs font-bold text-[#57534E]">
+                        Đang hiển thị{' '}
+                        <strong className="text-[#1E293B]">{displayedArticles.length}</strong> /{' '}
+                        <strong className="text-[#1E293B]">{filteredArticles.length}</strong> bài đọc &amp; hội thoại
+                      </p>
+                      <div className="flex flex-wrap items-center justify-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setVisibleCount((prev) =>
+                              Math.min(filteredArticles.length, prev + PASSAGES_PAGE_SIZE),
+                            )
+                          }
+                          className="kf-btn-ink inline-flex min-h-[40px] items-center gap-1.5 px-5 py-2 text-xs font-extrabold shadow-[2px_2px_0_#FACC15]"
+                        >
+                          <ChevronDown className="h-4 w-4" />
+                          Xem thêm {Math.min(PASSAGES_PAGE_SIZE, remainingCount)} bài
+                        </button>
+                        {remainingCount > PASSAGES_PAGE_SIZE && (
+                          <button
+                            type="button"
+                            onClick={() => setVisibleCount(filteredArticles.length)}
+                            className="kf-btn-outline min-h-[40px] px-4 py-2 text-xs font-extrabold"
+                          >
+                            Hiện tất cả ({filteredArticles.length})
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </section>
+          )}
+
+          {/* SUB-TAB B: CUSTOM JAPANESE TEXT ANALYZER */}
+          {passagesSubTab === 'analyzer' && (
+            <section className="space-y-6">
+              <div className="kf-card kf-shadow p-4 sm:p-6">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <h2 className="flex items-center gap-2 text-base font-extrabold text-[#1E293B] sm:text-lg">
+                      <Sparkles className="h-5 w-5 shrink-0 text-[#B45309]" />
+                      <span>Phân tích văn bản tiếng Nhật tự dán (SudachiPy)</span>
+                    </h2>
+                    <p className="mt-0.5 text-xs text-[#57534E]">
+                      Dán đoạn báo NHK, hội thoại hoặc bài tập tiếng Nhật (tối đa 2.000 ký tự) để tự động gắn Furigana và tra từ 1-click.
+                    </p>
+                  </div>
+
+                  {/* Quick sample fill buttons */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-bold text-[#57534E]">Điền nhanh:</span>
+                    {SAMPLE_TEXTS.map((sample) => (
+                      <button
+                        key={sample.label}
+                        type="button"
+                        onClick={() => {
+                          setCustomText(sample.text);
+                          setTargetLevel(sample.level);
+                          setAnalyzeError(null);
+                        }}
+                        className="min-h-[34px] rounded-lg border border-[#1E293B]/40 bg-[#FEF6D8] px-2.5 py-1 text-[11px] font-extrabold text-[#1E293B] hover:bg-[#FACC15] sm:min-h-0"
+                      >
+                        {sample.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* IME-Safe Textarea */}
+                <div className="mt-4">
+                  <textarea
+                    value={customText}
+                    onChange={(e) => setCustomText(e.target.value.slice(0, 2000))}
+                    maxLength={2000}
+                    rows={5}
+                    {...imeProps}
+                    onKeyDown={(e) => {
+                      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !isEventComposing(e)) {
+                        e.preventDefault();
+                        handleAnalyzeSubmit();
+                      }
+                    }}
+                    placeholder="Nhập hoặc dán đoạn văn tiếng Nhật vào đây... (Hỗ trợ bộ gõ IME tiếng Nhật; bấm Ctrl+Enter để phân tích)"
+                    className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] p-3.5 text-base leading-relaxed font-medium text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:bg-white focus:ring-2 focus:ring-[#FACC15] sm:p-4 sm:text-sm"
+                  />
+                  <div className="mt-3 flex flex-col gap-3 sm:mt-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+                    <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                        <span className="font-bold text-[#57534E]">Cấp độ của bạn:</span>
+                        {(['N5', 'N4', 'N3', 'N2'] as JlptLevel[]).map((lvl) => (
+                          <button
+                            key={lvl}
+                            type="button"
+                            onClick={() => setTargetLevel(lvl)}
+                            className={`min-h-[36px] min-w-[38px] rounded-lg border border-[#1E293B] px-2.5 py-1 text-xs font-extrabold sm:min-h-0 sm:min-w-0 ${
+                              targetLevel === lvl
+                                ? 'bg-[#1E293B] text-white'
+                                : 'bg-white text-[#1E293B] hover:bg-[#FBF2D5]'
+                            }`}
+                          >
+                            {lvl}
+                          </button>
+                        ))}
+                      </div>
+                      <span className="text-xs font-bold text-[#57534E]">
+                        {customText.length} / 2.000 ký tự
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleAnalyzeSubmit}
+                      disabled={analyzeMutation.isPending || !customText.trim()}
+                      className="kf-btn-ink inline-flex min-h-[44px] w-full items-center justify-center gap-2 px-5 py-2.5 text-xs font-extrabold shadow-[2px_2px_0_#FACC15] disabled:opacity-50 sm:min-h-[40px] sm:w-auto"
+                    >
+                      {analyzeMutation.isPending ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Wand2 className="h-4 w-4" />
+                      )}
+                      Phân tích Furigana &amp; Từ vựng
+                    </button>
+                  </div>
+                </div>
+
+                {analyzeError && (
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border-[1.5px] border-[#DC2626] bg-[#FEE2E2] px-4 py-2.5 text-xs font-bold text-[#991B1B]">
+                    <span className="min-w-0 break-words">{analyzeError}</span>
+                    {!isAuthenticated && (
+                      <Link
+                        href="/login?next=/reading"
+                        className="rounded-lg border border-[#1E293B] bg-white px-3 py-1 text-[#1E293B]"
+                      >
+                        Đăng nhập ngay
+                      </Link>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Interactive Analyzed Result + Lookup Panel */}
+              {analyzedResult && (
+                <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.45fr_1fr]">
+                  <div className="min-w-0 rounded-2xl border-[1.5px] border-[#1E293B] bg-white p-4 shadow-[2px_2px_0_#1E293B] sm:p-6">
+                    <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-[#EFE8D5] pb-3">
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-extrabold uppercase tracking-wider text-[#1E293B]">
+                          Kết quả phân tích tương tác
+                        </h3>
+                        <p className="text-xs text-[#57534E]">
+                          {analyzedResult.sentences.length} câu ·{' '}
+                          {analyzedResult.wordCount ?? analyzedResult.word_count ?? 0} từ · Bấm vào bất kỳ từ nào để tra từ điển &amp; lưu SRS.
+                        </p>
+                      </div>
+
+                      <div className="inline-flex max-w-full flex-wrap rounded-xl border border-[#1E293B] bg-[#FCF9F0] p-0.5">
+                        {FURIGANA_OPTIONS.map((opt) => (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            onClick={() => setFuriganaMode(opt.value)}
+                            className={`min-h-[36px] rounded-lg px-2.5 py-1 text-xs font-extrabold transition sm:min-h-0 ${
+                              furiganaMode === opt.value
+                                ? 'bg-[#1E293B] text-white'
+                                : 'text-[#57534E] hover:text-[#1E293B]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-3 sm:space-y-4">
+                      {analyzedResult.sentences.map((sentence, sIdx) => (
+                        <div
+                          key={sentence.index ?? sIdx}
+                          className="jp-furigana break-words rounded-xl border border-[#EFE8D5] bg-[#FCF9F0]/60 px-3 py-2.5 text-base font-medium text-[#1E293B] sm:px-4 sm:py-3 sm:text-lg"
+                        >
+                          {sentence.speaker && (
+                            <span className="mr-2 rounded-md border border-[#1E293B]/40 bg-[#FBF2D5] px-2 py-0.5 text-xs font-extrabold text-[#92400E]">
+                              {sentence.speaker}
+                            </span>
+                          )}
+                          {sentence.tokens.map((tok, tIdx) => {
+                            const isSelected =
+                              selectedWord?.sentenceIndex === sIdx &&
+                              selectedWord?.token.surface === tok.surface &&
+                              selectedWord?.token.lemma === tok.lemma;
+                            return (
+                              <FuriganaToken
+                                key={`${sIdx}-${tIdx}`}
+                                token={tok}
+                                furiganaMode={furiganaMode}
+                                userLevel={targetLevel}
+                                isSelected={isSelected}
+                                onSelect={(clicked) =>
+                                  setSelectedWord({
+                                    token: clicked,
+                                    sentenceText: sentence.text,
+                                    sentenceIndex: sIdx,
+                                  })
+                                }
+                              />
+                            );
+                          })}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <aside className="min-w-0 lg:sticky lg:top-22 lg:self-start">
+                    <ReadingWordLookupPanel
+                      selected={selectedWord}
+                      onClose={() => setSelectedWord(null)}
+                    />
+                  </aside>
+                </div>
+              )}
+            </section>
+          )}
+        </>
+      )}
+
+      {/* ======================================================
+          TOP-LEVEL TAB 2: HỘI THOẠI NHẬP VAI (ROLEPLAY SHADOWING)
+         ====================================================== */}
+      {studioTab === 'roleplay' && <RoleplayShadowingPanel />}
+    </main>
+  );
+}
+
+export default function ReadingLibraryPage() {
+  return (
+    <div className="min-h-screen bg-[#FCF9F0] text-[#1E293B]">
+      <AppNavbar />
+      <Suspense fallback={<ReadingStudioFallback />}>
+        <ReadingStudioContent />
+      </Suspense>
     </div>
   );
 }

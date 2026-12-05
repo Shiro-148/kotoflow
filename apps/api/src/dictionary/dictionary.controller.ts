@@ -12,6 +12,7 @@ import {
 import { ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { OptionalJwtAuthGuard } from '../auth/optional-jwt-auth.guard';
 import { ok } from '../common/api-response';
+import { RateLimit, RateLimitGuard } from '../common/rate-limit.guard';
 import { DictionaryService } from './dictionary.service';
 import { EnrichTermDto } from './dto/dictionary.dto';
 
@@ -20,9 +21,21 @@ import { EnrichTermDto } from './dto/dictionary.dto';
 export class DictionaryController {
   constructor(private readonly dictionaryService: DictionaryService) {}
 
+  @Get('dictionary/stats')
+  @UseGuards(OptionalJwtAuthGuard)
+  @ApiOperation({
+    summary:
+      'Thống kê độ phủ dữ liệu từ điển mở & Kanji (tổng mục từ, nghĩa Việt, Kanji, thứ tự nét KanjiVG)',
+  })
+  async getStats() {
+    const data = await this.dictionaryService.getStats();
+    return ok(data);
+  }
+
   @Get('dictionary/search')
   @ApiOperation({
-    summary: 'Tra cứu đa năng từ điển (Kanji, Kana, Romaji, nghĩa tiếng Việt/Anh)',
+    summary:
+      'Tra cứu đa năng từ điển (Kanji, Kana, Romaji, nghĩa tiếng Việt/Anh) kèm gợi ý Hán tự',
   })
   @ApiQuery({ name: 'q', required: false, example: 'taberu' })
   @ApiQuery({ name: 'level', required: false, example: 'N5' })
@@ -37,15 +50,17 @@ export class DictionaryController {
       level,
       limit: limit ? Number(limit) : undefined,
     });
-    return ok(result.items, {
+    return ok(result, {
       total: result.total,
       limit: result.limit,
+      kanjiTotal: result.kanji.length,
     });
   }
 
   @Get('dictionary/lookup')
   @ApiOperation({
-    summary: 'Tra cứu nhanh theo dạng nguyên thể (lemma) kèm danh sách Kanji thành phần',
+    summary:
+      'Tra cứu nhanh theo dạng nguyên thể (lemma) kèm danh sách Kanji thành phần',
   })
   @ApiQuery({ name: 'lemma', required: true, example: '食べる' })
   async lookup(@Query('lemma') lemma: string) {
@@ -55,7 +70,8 @@ export class DictionaryController {
 
   @Post('dictionary/enrich')
   @HttpCode(HttpStatus.OK)
-  @UseGuards(OptionalJwtAuthGuard)
+  @UseGuards(OptionalJwtAuthGuard, RateLimitGuard)
+  @RateLimit({ windowSec: 60, max: 60, keyPrefix: 'dict:enrich' })
   @ApiOperation({
     summary:
       'Chuẩn hóa từ/cụm từ tiếng Nhật, phân tích lemma & Hiragana qua SudachiPy và tra cứu chính xác từ điển',
@@ -65,9 +81,10 @@ export class DictionaryController {
     return ok(data);
   }
 
-  @Get('kanji/:character')
+  @Get(['dictionary/kanji/:character', 'kanji/:character'])
   @ApiOperation({
-    summary: 'Chi tiết Hán tự (Hán Việt, âm On/Kun, bộ thủ, số nét, SVG KanjiVG & từ ghép ví dụ)',
+    summary:
+      'Chi tiết Hán tự (Hán Việt, âm On/Kun, bộ thủ, số nét, cấp học, SVG KanjiVG strokePaths & từ ghép liên quan)',
   })
   async getKanji(@Param('character') character: string) {
     const data = await this.dictionaryService.getKanjiDetail(character);

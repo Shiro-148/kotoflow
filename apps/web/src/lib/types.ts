@@ -174,14 +174,22 @@ export interface KanjiEntryDto {
   character: string;
   hanViet?: string | null;
   meaningVi: string;
+  meaningEn?: string | null;
   onyomi: string[];
   kunyomi: string[];
   strokeCount: number;
   radicals: string[];
+  radical?: string | null;
   jlptLevel?: string | null;
+  grade?: number | null;
   svgPathKey?: string;
+  svgUrl?: string | null;
+  strokePathsCount?: number;
+  hasStrokePaths?: boolean;
   inSrs?: boolean;
 }
+
+export type KanjiSummaryDto = KanjiEntryDto;
 
 export interface GrammarExampleDto {
   jp: string;
@@ -330,6 +338,21 @@ export interface DictEntryDto {
   frequencyRank?: number | null;
 }
 
+export interface DictStatsDto {
+  dictCount: number;
+  kanjiCount: number;
+  withViCount: number;
+  withStrokePathsCount: number;
+  withHanVietCount?: number;
+}
+
+export interface DictSearchResponseDto {
+  items: DictEntryDto[];
+  kanji?: KanjiEntryDto[];
+  total?: number;
+  limit?: number;
+}
+
 export interface DictLookupResponseDto {
   lemma: string;
   entry: DictEntryDto | null;
@@ -338,6 +361,8 @@ export interface DictLookupResponseDto {
 }
 
 export interface KanjiDetailDto extends KanjiEntryDto {
+  strokePaths?: string[];
+  relatedWords?: DictEntryDto[];
   exampleWords?: DictEntryDto[];
 }
 
@@ -376,6 +401,47 @@ export interface SrsDeckDto {
   sourceRefId?: string | null;
   cardCount?: number;
   dueCount?: number;
+  newCount?: number;
+  learningCount?: number;
+  reviewCount?: number;
+  leechCount?: number;
+  createdAt?: string;
+}
+
+export interface CreateSrsDeckPayload {
+  name: string;
+  requestRetention?: number;
+}
+
+export interface UpdateSrsDeckPayload {
+  name?: string;
+  requestRetention?: number;
+}
+
+export type DeleteSrsDeckMode = 'move' | 'delete_cards';
+
+export interface DeleteSrsDeckOptions {
+  mode?: DeleteSrsDeckMode;
+  targetDeckId?: string;
+}
+
+export interface DeleteSrsDeckResponseDto {
+  deleted: boolean;
+  id: string;
+  movedCardsCount?: number;
+  deletedCardsCount?: number;
+  targetDeckId?: string | null;
+}
+
+export interface MoveSrsCardsPayload {
+  cardIds: string[];
+  targetDeckId: string;
+}
+
+export interface MoveSrsCardsResponseDto {
+  movedCount: number;
+  targetDeckId: string;
+  targetDeckName?: string;
 }
 
 export interface IntervalPreviewOption {
@@ -680,6 +746,7 @@ export interface ExamDiagnosticSectionDto {
   sortOrder?: number;
   score: number;
   maxScore: number;
+  minScore?: number;
   correctCount: number;
   totalCount: number;
   passedMin: boolean;
@@ -940,4 +1007,253 @@ export interface ExportExamNotesSrsResponseDto {
   skippedCount: number;
   missingMeaningIds: string[];
   cardIds: string[];
+}
+
+// ======================================================
+// Sprint 6: AI Tutor (Roleplay SSE, Writing Lab, Explain)
+// ======================================================
+
+export type AiServiceMode = 'live' | 'demo_mock';
+
+export interface AiScenarioDto {
+  id?: string;
+  code: string;
+  title: string;
+  descriptionVi: string;
+  jlptLevel: JlptLevel | string;
+  persona: string;
+  starterJp: string;
+  starterVi: string;
+}
+
+export interface AiQuotaDto {
+  dailyLimit: number;
+  usedToday: number;
+  remaining: number;
+  aiMode: AiServiceMode;
+}
+
+export interface AiSuggestedReplyDto {
+  tone: 'basic' | 'polite' | 'advanced' | string;
+  toneLabelVi?: string;
+  tone_label_vi?: string;
+  jp: string;
+  reading?: string;
+  vi: string;
+}
+
+export interface AiSessionDto {
+  id: string;
+  scenarioId?: string | null;
+  scenarioCode?: string | null;
+  scenarioTitle?: string | null;
+  persona?: string | null;
+  jlptLevel: JlptLevel | string;
+  status: string;
+  turnCount: number;
+  createdAt: string;
+  endedAt?: string | null;
+  scenario?: {
+    id?: string;
+    slug?: string;
+    code?: string;
+    titleVi?: string;
+    title?: string;
+    aiRoleName?: string;
+    persona?: string;
+  } | null;
+}
+
+export interface AiMessageDto {
+  id: string;
+  sessionId?: string;
+  sender?: 'user' | 'assistant' | string;
+  role?: 'user' | 'assistant' | string;
+  contentJp?: string;
+  content?: string;
+  replyVi?: string | null;
+  translationVi?: string | null;
+  tokensJson?: ReadingTokenDto[] | null;
+  suggestedReplies?: AiSuggestedReplyDto[] | null;
+  suggestionsJson?: AiSuggestedReplyDto[] | null;
+  usedSuggestionStyle?: string | null;
+  tokenUsage?: number;
+  createdAt: string;
+}
+
+export interface AiSessionDetailDto {
+  session: AiSessionDto;
+  messages: AiMessageDto[];
+}
+
+export interface AiSendMessageResponseDto {
+  userMessage: AiMessageDto;
+  assistantMessage: AiMessageDto;
+  quota: AiQuotaDto;
+}
+
+export type AiWritingDiffCategory =
+  | 'particle'
+  | 'conjugation'
+  | 'vocab'
+  | 'keigo'
+  | 'naturalness'
+  | 'orthography'
+  | string;
+
+export interface AiWritingDiffDto {
+  original: string;
+  corrected: string;
+  reasonVi: string;
+  category: AiWritingDiffCategory;
+}
+
+export interface AiWritingGradeResponseDto {
+  originalText: string;
+  correctedText: string;
+  score: number;
+  diffs: AiWritingDiffDto[];
+  overallFeedbackVi: string;
+  tokensJson?: ReadingTokenDto[] | null;
+  mode: AiServiceMode | string;
+  cached: boolean;
+  quota?: AiQuotaDto;
+}
+
+export interface AiExplainGrammarPointDto {
+  pattern: string;
+  meaningVi: string;
+  roleVi: string;
+}
+
+export interface AiExplainResponseDto {
+  sentence: string;
+  translationVi: string;
+  grammarPoints: AiExplainGrammarPointDto[];
+  nuanceVi: string;
+  tokensJson?: ReadingTokenDto[] | null;
+  mode: AiServiceMode | string;
+  cached: boolean;
+  quota?: AiQuotaDto;
+}
+
+// ======================================================
+// Sprint 6: Gamification (Leaderboard, Badges, Heatmap)
+// ======================================================
+
+export interface LeaderboardEntryDto {
+  rank: number;
+  userId: string;
+  displayName: string;
+  jlptTarget: JlptLevel | string;
+  weeklyXp: number;
+  isCurrentUser: boolean;
+}
+
+export interface LeaderboardResponseDto {
+  isoWeek: string;
+  entries: LeaderboardEntryDto[];
+  currentUserRank: number | null;
+  currentUserXp: number;
+}
+
+export interface BadgeItemDto {
+  id: string;
+  code: string;
+  titleVi: string;
+  descriptionVi: string;
+  iconKey: string;
+  earned: boolean;
+  earnedAt?: string | null;
+}
+
+export interface BadgesResponseDto {
+  earnedCount: number;
+  totalCount: number;
+  badges: BadgeItemDto[];
+}
+
+export interface HeatmapEntryDto {
+  date: string;
+  count: number;
+  xpEarned: number;
+  srsReviews: number;
+  minutesStudied: number;
+  level: 0 | 1 | 2 | 3 | 4;
+}
+
+export interface HeatmapResponseDto {
+  days: number;
+  totalActiveDays: number;
+  currentStreak: number;
+  longestStreak: number;
+  entries: HeatmapEntryDto[];
+}
+
+// ======================================================
+// Sprint 6: Admin CMS
+// ======================================================
+
+export interface AdminOverviewDto {
+  users: number;
+  activeUsers: number;
+  courses: number;
+  units: number;
+  lessons: number;
+  vocabItems: number;
+  grammarPoints: number;
+  dictEntries: number;
+  readingArticles: number;
+  exams: number;
+  publishedExams: number;
+  examAttempts: number;
+  srsCards: number;
+  aiSessions: number;
+}
+
+export interface AdminUserDto {
+  id: string;
+  email: string;
+  displayName: string;
+  role: string;
+  jlptTarget?: JlptLevel | string | null;
+  targetLevel?: JlptLevel | string | null;
+  isActive: boolean;
+  streakDays?: number;
+  currentStreak?: number;
+  totalXp: number;
+  createdAt: string;
+}
+
+export interface AdminUsersResponseDto {
+  items: AdminUserDto[];
+  total: number;
+  page: number;
+  limit: number;
+}
+
+export interface AdminExamDto {
+  id: string;
+  slug?: string | null;
+  title: string;
+  jlptLevel: JlptLevel | string;
+  isPublished: boolean;
+  sectionCount: number;
+  questionCount: number;
+  attemptCount: number;
+  createdAt?: string;
+}
+
+export interface AdminReadingDto {
+  id: string;
+  title: string;
+  titleVi?: string | null;
+  jlptLevel: JlptLevel | string;
+  topic?: string | null;
+  contentFormat?: string | null;
+  sourceType?: string | null;
+  sentenceCount: number;
+  wordCount?: number;
+  isPublished?: boolean;
+  createdAt: string;
 }

@@ -17,6 +17,8 @@ out/
 .env
 .env.local
 .env.*.local
+.env.prod
+.env.production
 
 # Logs & OS
 *.log
@@ -43,6 +45,16 @@ data/seeds/curriculum/**/*.json
 !data/seeds/curriculum/_template.curriculum.json
 data/media/vocab/**
 !data/media/vocab/.gitkeep
+
+# Private Kaiwa reading dialogues, AI roleplay scenarios & reading audio media (keep local only)
+data/seeds/readings/**/*.json
+!data/seeds/readings/_template.reading.json
+data/seeds/ai-scenarios/**/*.json
+data/media/readings/**
+!data/media/readings/.gitkeep
+
+# Local one-off ETL converter scripts referencing private local datasets (keep local only)
+scripts/convert-*.py
 
 
 

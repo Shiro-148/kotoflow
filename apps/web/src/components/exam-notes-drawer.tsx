@@ -275,7 +275,7 @@ function NoteCardItem({
               onClick={() => speakJapanese(primaryTerm)}
               title="Phát âm"
               aria-label={`Phát âm ${primaryTerm}`}
-              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] text-[#57534E] hover:border-[#1E293B] hover:text-[#1E293B]"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] text-[#57534E] hover:border-[#1E293B] hover:text-[#1E293B] sm:h-7 sm:w-7"
             >
               <Volume2 className="h-3.5 w-3.5" />
             </button>
@@ -285,7 +285,7 @@ function NoteCardItem({
             onClick={() => void handleCopy()}
             title="Sao chép từ"
             aria-label={`Sao chép ${primaryTerm}`}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] text-[#57534E] hover:border-[#1E293B] hover:text-[#1E293B]"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] text-[#57534E] hover:border-[#1E293B] hover:text-[#1E293B] sm:h-7 sm:w-7"
           >
             {copied ? <Check className="h-3.5 w-3.5 text-[#059669]" /> : <Copy className="h-3.5 w-3.5" />}
           </button>
@@ -294,7 +294,7 @@ function NoteCardItem({
             onClick={() => void onDeleteNote(note.id)}
             title="Xóa khỏi sổ từ"
             aria-label={`Xóa ${primaryTerm} khỏi sổ từ`}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] text-[#57534E] hover:border-[#DC2626] hover:bg-[#FEE2E2] hover:text-[#DC2626]"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] text-[#57534E] hover:border-[#DC2626] hover:bg-[#FEE2E2] hover:text-[#DC2626] sm:h-7 sm:w-7"
           >
             <Trash2 className="h-3.5 w-3.5" />
           </button>
@@ -354,7 +354,7 @@ function NoteCardItem({
             }}
             placeholder="Nhập nghĩa tiếng Việt (dùng cho mặt sau Flashcard)..."
             {...imeProps}
-            className={`w-full rounded-xl border px-2.5 py-1.5 text-xs font-semibold text-[#1E293B] placeholder:font-normal placeholder:text-[#A8A29E] focus:border-[#1E293B] focus:outline-none ${
+            className={`w-full rounded-xl border px-2.5 py-2 text-base font-semibold text-[#1E293B] placeholder:font-normal placeholder:text-[#A8A29E] focus:border-[#1E293B] focus:outline-none sm:py-1.5 sm:text-xs ${
               !meaningDraft.trim()
                 ? 'border-[#F59E0B]/70 bg-[#FFFBEB]'
                 : 'border-[#D6CEB8] bg-[#FCF9F0]/60'
@@ -388,7 +388,7 @@ function NoteCardItem({
           }}
           placeholder="Ghi chú mẹo nhớ, cấu trúc câu hoặc điểm cần xem lại..."
           {...imeProps}
-          className="w-full resize-none rounded-xl border border-[#D6CEB8] bg-[#FCF9F0]/60 px-2.5 py-1.5 text-xs text-[#1E293B] placeholder:text-[#A8A29E] focus:border-[#1E293B] focus:bg-white focus:outline-none"
+          className="w-full resize-none rounded-xl border border-[#D6CEB8] bg-[#FCF9F0]/60 px-2.5 py-2 text-base text-[#1E293B] placeholder:text-[#A8A29E] focus:border-[#1E293B] focus:bg-white focus:outline-none sm:py-1.5 sm:text-xs"
         />
       </div>
     </div>
@@ -663,9 +663,9 @@ export function ExamNotesDrawer({
   );
 
   const drawerBody = (
-    <div className="flex h-full flex-col bg-[#FCF9F0] text-[#1E293B]">
+    <div className="flex h-[100dvh] max-h-[100dvh] min-h-0 w-full max-w-md flex-col bg-[#FCF9F0] text-[#1E293B]">
       {/* Drawer Header */}
-      <div className="flex items-start justify-between gap-3 border-b-[1.5px] border-[#1E293B] bg-[#FBF2D5] px-4 py-3.5">
+      <div className="flex shrink-0 items-start justify-between gap-3 border-b-[1.5px] border-[#1E293B] bg-[#FBF2D5] px-4 py-3.5">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <Bookmark className="h-4 w-4 shrink-0 text-[#92400E]" />
@@ -687,7 +687,7 @@ export function ExamNotesDrawer({
           type="button"
           onClick={onClose}
           aria-label="Đóng Sổ từ đề này"
-          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#1E293B] bg-white text-[#1E293B] hover:bg-[#FCF9F0]"
+          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#1E293B] bg-white text-[#1E293B] hover:bg-[#FCF9F0] sm:h-8 sm:w-8"
         >
           <X className="h-4 w-4" />
         </button>
@@ -695,14 +695,14 @@ export function ExamNotesDrawer({
 
       {/* Mode Banner / Linked Deck Strip */}
       {isStrict ? (
-        <div className="flex items-start gap-2 border-b border-[#D6CEB8] bg-[#FEF3C7] px-4 py-2.5 text-xs font-semibold text-[#92400E]">
+        <div className="flex shrink-0 items-start gap-2 border-b border-[#D6CEB8] bg-[#FEF3C7] px-4 py-2.5 text-xs font-semibold text-[#92400E]">
           <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <span>
             Chế độ Strict: Tra từ &amp; tự điền cách đọc/nghĩa sẽ mở khóa sau khi nộp bài.
           </span>
         </div>
       ) : (
-        <div className="space-y-2 border-b border-[#E7E0CC] bg-white/80 px-4 py-2.5">
+        <div className="shrink-0 space-y-2 border-b border-[#E7E0CC] bg-white/80 px-4 py-2.5">
           {linkedDeck && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#059669]/40 bg-[#D1FAE5]/55 px-3 py-2 text-xs">
               <div className="min-w-0">
@@ -748,14 +748,14 @@ export function ExamNotesDrawer({
 
       {/* Error Banner */}
       {error && (
-        <div className="mx-4 mt-3 flex items-start gap-2 rounded-xl border border-[#FCA5A5] bg-[#FEE2E2] px-3 py-2 text-xs font-semibold text-[#991B1B]">
+        <div className="mx-4 mt-3 flex shrink-0 items-start gap-2 rounded-xl border border-[#FCA5A5] bg-[#FEE2E2] px-3 py-2 text-xs font-semibold text-[#991B1B]">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <span>{error}</span>
         </div>
       )}
 
       {/* Scrollable Notes List */}
-      <div className="flex-1 overflow-y-auto px-4 py-3.5">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3.5">
         {isLoading && notes.length === 0 ? (
           <div className="flex items-center justify-center gap-2 py-12 text-xs font-bold text-[#57534E]">
             <Loader2 className="h-4 w-4 animate-spin" />
@@ -802,12 +802,12 @@ export function ExamNotesDrawer({
 
       {/* Sticky Footer CTA (Practice & Review ONLY) */}
       {!isStrict && notes.length > 0 && (
-        <div className="border-t-[1.5px] border-[#1E293B] bg-white px-4 py-3">
+        <div className="shrink-0 border-t-[1.5px] border-[#1E293B] bg-white px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
           <button
             type="button"
             onClick={() => void openExportModal()}
             disabled={isExporting}
-            className="kf-btn-ink inline-flex w-full items-center justify-center gap-2 px-4 py-2.5 text-xs font-extrabold shadow-[3px_3px_0_#FACC15] disabled:opacity-60"
+            className="kf-btn-ink inline-flex min-h-[44px] w-full items-center justify-center gap-2 px-4 py-2.5 text-xs font-extrabold shadow-[3px_3px_0_#FACC15] disabled:opacity-60"
           >
             <Brain className="h-4 w-4 text-[#FACC15]" />
             <span>Xuất {notes.length} từ vào Flashcard (FSRS-5)</span>
@@ -824,7 +824,7 @@ export function ExamNotesDrawer({
         ref={desktopDialogRef}
         popover="manual"
         aria-labelledby="exam-notes-drawer-title"
-        className="kf-notes-drawer-popover"
+        className="kf-notes-drawer-popover h-[100dvh] w-full max-w-md"
       >
         {isDesktop && open ? drawerBody : null}
       </dialog>
@@ -838,7 +838,7 @@ export function ExamNotesDrawer({
           if (!isDesktop && open) onClose();
         }}
         onClick={(e) => handleDialogBackdropClick(e, onClose)}
-        className="kf-notes-drawer-modal"
+        className="kf-notes-drawer-modal h-[100dvh] w-full max-w-md"
       >
         {!isDesktop && open ? drawerBody : null}
       </dialog>
@@ -850,18 +850,18 @@ export function ExamNotesDrawer({
         aria-labelledby="export-notes-modal-title"
         onClose={() => setExportModalOpen(false)}
         onClick={(e) => handleDialogBackdropClick(e, closeExportModal)}
-        className="m-auto w-[calc(100%-1.5rem)] max-w-2xl rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] p-0 text-[#1E293B] shadow-[5px_5px_0_#1E293B] backdrop:bg-black/50"
+        className="m-auto max-h-[88dvh] w-[calc(100vw-2rem)] max-w-xl overflow-y-auto rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] p-0 text-[#1E293B] shadow-[5px_5px_0_#1E293B] backdrop:bg-black/50"
       >
         {exportModalOpen && (
-          <div className="flex max-h-[86dvh] flex-col">
+          <div className="flex max-h-[88dvh] min-h-0 flex-col">
             {/* Modal Header */}
-            <div className="flex items-start justify-between gap-3 border-b-[1.5px] border-[#1E293B] bg-[#FBF2D5] px-5 py-4">
-              <div>
+            <div className="flex shrink-0 items-start justify-between gap-3 border-b-[1.5px] border-[#1E293B] bg-[#FBF2D5] px-4 py-3.5 sm:px-5 sm:py-4">
+              <div className="min-w-0">
                 <h2
                   id="export-notes-modal-title"
-                  className="flex items-center gap-2 text-base font-extrabold text-[#1E293B]"
+                  className="flex items-center gap-2 text-sm font-extrabold text-[#1E293B] sm:text-base"
                 >
-                  <Brain className="h-5 w-5 text-[#92400E]" />
+                  <Brain className="h-5 w-5 shrink-0 text-[#92400E]" />
                   <span>Xuất Sổ từ vào bộ Flashcard (FSRS-5)</span>
                 </h2>
                 <p className="mt-0.5 text-xs font-medium text-[#57534E]">
@@ -872,14 +872,14 @@ export function ExamNotesDrawer({
                 type="button"
                 onClick={closeExportModal}
                 aria-label="Đóng hộp thoại xuất Flashcard"
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#1E293B] bg-white text-[#1E293B] hover:bg-[#FCF9F0]"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#1E293B] bg-white text-[#1E293B] hover:bg-[#FCF9F0] sm:h-8 sm:w-8"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             {/* Modal Body */}
-            <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-3.5 sm:px-5 sm:py-4">
               {/* Post-Export Success Banner */}
               {exportResult && (
                 <div className="rounded-2xl border-[1.5px] border-[#059669] bg-[#D1FAE5] p-4 text-[#065F46]">
@@ -944,7 +944,7 @@ export function ExamNotesDrawer({
                   }}
                   placeholder="Ví dụ: Sổ từ: JLPT N2 — Tháng 12/2025"
                   {...imeProps}
-                  className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3.5 py-2 text-sm font-bold text-[#1E293B] focus:outline-none focus:ring-2 focus:ring-[#FACC15]"
+                  className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3.5 py-2 text-base font-bold text-[#1E293B] focus:outline-none focus:ring-2 focus:ring-[#FACC15] sm:text-sm"
                 />
                 {linkedDeck && (
                   <p className="mt-1 text-[11px] font-semibold text-[#57534E]">
@@ -1022,7 +1022,7 @@ export function ExamNotesDrawer({
                                     updateDraftRow(row.noteId, { frontText: e.target.value })
                                   }
                                   {...imeProps}
-                                  className="w-full rounded-lg border border-[#D6CEB8] bg-white px-2.5 py-1 text-xs font-extrabold text-[#1E293B] focus:border-[#1E293B] focus:outline-none"
+                                  className="w-full rounded-lg border border-[#D6CEB8] bg-white px-2.5 py-1.5 text-base font-extrabold text-[#1E293B] focus:border-[#1E293B] focus:outline-none sm:py-1 sm:text-xs"
                                 />
                               </div>
 
@@ -1038,13 +1038,13 @@ export function ExamNotesDrawer({
                                   }
                                   placeholder="Tự điền hoặc nhập cách đọc..."
                                   {...imeProps}
-                                  className="w-full rounded-lg border border-[#D6CEB8] bg-white px-2.5 py-1 text-xs font-semibold text-[#92400E] focus:border-[#1E293B] focus:outline-none"
+                                  className="w-full rounded-lg border border-[#D6CEB8] bg-white px-2.5 py-1.5 text-base font-semibold text-[#92400E] focus:border-[#1E293B] focus:outline-none sm:py-1 sm:text-xs"
                                 />
                               </div>
                             </div>
 
                             <div>
-                              <div className="mb-0.5 flex items-center justify-between">
+                              <div className="mb-0.5 flex flex-wrap items-center justify-between gap-1">
                                 <label className="text-[10px] font-extrabold text-[#57534E] uppercase">
                                   Nghĩa tiếng Việt (Mặt sau)
                                 </label>
@@ -1066,7 +1066,7 @@ export function ExamNotesDrawer({
                                     : 'Nhập nghĩa tiếng Việt (hoặc để trống để sửa sau trong SRS)...'
                                 }
                                 {...imeProps}
-                                className={`w-full rounded-lg border px-2.5 py-1.5 text-xs font-semibold text-[#1E293B] placeholder:font-normal placeholder:text-[#A8A29E] focus:border-[#1E293B] focus:outline-none ${
+                                className={`w-full rounded-lg border px-2.5 py-1.5 text-base font-semibold text-[#1E293B] placeholder:font-normal placeholder:text-[#A8A29E] focus:border-[#1E293B] focus:outline-none sm:text-xs ${
                                   missingMeaning
                                     ? 'border-[#F59E0B] bg-white'
                                     : 'border-[#D6CEB8] bg-white'
@@ -1089,12 +1089,12 @@ export function ExamNotesDrawer({
             </div>
 
             {/* Modal Footer */}
-            <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-[#E7E0CC] bg-white px-5 py-3.5">
+            <div className="flex shrink-0 flex-wrap items-center justify-end gap-2.5 border-t border-[#E7E0CC] bg-white px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-5 sm:py-3.5">
               <button
                 type="button"
                 onClick={closeExportModal}
                 disabled={isExporting}
-                className="kf-btn-outline px-4 py-2 text-xs font-extrabold"
+                className="kf-btn-outline inline-flex min-h-[44px] flex-1 items-center justify-center px-4 py-2 text-xs font-extrabold sm:min-h-0 sm:flex-none"
               >
                 Đóng
               </button>
@@ -1102,7 +1102,7 @@ export function ExamNotesDrawer({
                 type="button"
                 onClick={() => void handleConfirmExport()}
                 disabled={isExporting || selectedRows.length === 0}
-                className="kf-btn-ink inline-flex items-center gap-1.5 px-5 py-2 text-xs font-extrabold disabled:opacity-50"
+                className="kf-btn-ink inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 px-5 py-2 text-xs font-extrabold disabled:opacity-50 sm:min-h-0 sm:flex-none"
               >
                 {isExporting ? (
                   <>

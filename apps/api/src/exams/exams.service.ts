@@ -279,6 +279,22 @@ export class ExamsService {
           include: {
             questions: {
               orderBy: { sortOrder: 'asc' },
+              select: {
+                id: true,
+                sectionId: true,
+                sortOrder: true,
+                skillTag: true,
+                mondai: true,
+                mondaiInstruction: true,
+                promptText: true,
+                passageText: true,
+                imageUrl: true,
+                audioUrl: true,
+                audioStartMs: true,
+                audioEndMs: true,
+                optionsJson: true,
+                weight: true,
+              },
             },
           },
         },
@@ -561,6 +577,7 @@ export class ExamsService {
 
     const scoring = gradeJlptExam({
       exam: {
+        jlptLevel: attempt.exam.jlptLevel,
         passTotalScore: attempt.exam.passTotalScore,
         passSectionMinScore: attempt.exam.passSectionMinScore,
       },
@@ -782,6 +799,7 @@ export class ExamsService {
       this.parseDiagnosticJson(attempt.diagnosticJson) ??
       gradeJlptExam({
         exam: {
+          jlptLevel: attempt.exam.jlptLevel,
           passTotalScore: attempt.exam.passTotalScore,
           passSectionMinScore: attempt.exam.passSectionMinScore,
         },
@@ -1015,11 +1033,44 @@ export class ExamsService {
       ? missedQuestions.filter((q) => requestedIds.has(q.id))
       : missedQuestions;
 
-    const deck = await this.srsService.ensureDefaultDeck(userId);
+    let deck: { id: string; name: string };
+    if (dto.deckId) {
+      const explicitDeck = await this.prisma.srsDeck.findFirst({
+        where: { id: dto.deckId, userId },
+        select: { id: true, name: true },
+      });
+      if (!explicitDeck) {
+        throw new ApiException(
+          'SRS_001',
+          'Không tìm thấy bộ thẻ hoặc bộ thẻ không thuộc người dùng',
+          HttpStatus.NOT_FOUND,
+        );
+      }
+      deck = explicitDeck;
+    } else if (targetQuestions.length === 0) {
+      const existingWrongDeck = await this.prisma.srsDeck.findFirst({
+        where: {
+          userId,
+          sourceType: 'exam_wrong',
+          sourceRefId: attempt.exam.id,
+        },
+        orderBy: { createdAt: 'asc' },
+        select: { id: true, name: true },
+      });
+      deck = existingWrongDeck ?? (await this.srsService.ensureDefaultDeck(userId));
+    } else {
+      const resolved = await this.srsService.findOrCreateTypedDeck(userId, {
+        sourceType: 'exam_wrong',
+        sourceRefId: attempt.exam.id,
+        defaultName: `Câu sai: ${attempt.exam.title}`.slice(0, 120),
+      });
+      deck = resolved.deck;
+    }
 
     if (targetQuestions.length === 0) {
       return {
         deckId: deck.id,
+        deckName: deck.name,
         addedCount: 0,
         skippedCount: 0,
         totalMissed: missedQuestions.length,
@@ -1092,6 +1143,7 @@ export class ExamsService {
 
     return {
       deckId: deck.id,
+      deckName: deck.name,
       addedCount,
       skippedCount,
       totalMissed: missedQuestions.length,
@@ -1155,10 +1207,11 @@ export class ExamsService {
       normalizeJapaneseTerm(surfaceText) || surfaceText
     ).slice(0, 200);
 
+    let isActiveStrictAttempt = false;
     if (dto.attemptId) {
       const attempt = await this.prisma.examAttempt.findFirst({
         where: { id: dto.attemptId, userId, examId: exam.id },
-        select: { id: true },
+        select: { id: true, mode: true, status: true },
       });
       if (!attempt) {
         throw new ApiException(
@@ -1167,6 +1220,8 @@ export class ExamsService {
           HttpStatus.NOT_FOUND,
         );
       }
+      isActiveStrictAttempt =
+        attempt.mode === 'strict' && attempt.status === 'in_progress';
     }
 
     if (dto.questionId) {
@@ -1183,10 +1238,12 @@ export class ExamsService {
       }
     }
 
-    const shouldAutoEnrich = dto.autoEnrich !== false;
-    const canExposeExplanationHint = shouldAutoEnrich
-      ? await this.canExposeExplanationHints(userId, exam.id, dto.attemptId)
-      : false;
+    // Server-side Strict Mode enforcement: never auto-enrich or expose explanation hints during an active strict attempt
+    const shouldAutoEnrich = !isActiveStrictAttempt && dto.autoEnrich !== false;
+    const canExposeExplanationHint =
+      !isActiveStrictAttempt && shouldAutoEnrich
+        ? await this.canExposeExplanationHints(userId, exam.id, dto.attemptId)
+        : false;
 
     const existing = await this.prisma.examNote.findUnique({
       where: {
@@ -1208,13 +1265,13 @@ export class ExamsService {
       if (typeof dto.contextSentence === 'string' && dto.contextSentence.trim()) {
         updateData.contextSentence = dto.contextSentence.trim();
       }
-      if (typeof dto.lemma === 'string' && dto.lemma.trim()) {
+      if (!isActiveStrictAttempt && typeof dto.lemma === 'string' && dto.lemma.trim()) {
         updateData.lemma = dto.lemma.trim().slice(0, 200);
       }
-      if (typeof dto.reading === 'string' && dto.reading.trim()) {
+      if (!isActiveStrictAttempt && typeof dto.reading === 'string' && dto.reading.trim()) {
         updateData.reading = dto.reading.trim().slice(0, 255);
       }
-      if (typeof dto.meaningVi === 'string' && dto.meaningVi.trim()) {
+      if (!isActiveStrictAttempt && typeof dto.meaningVi === 'string' && dto.meaningVi.trim()) {
         updateData.meaningVi = dto.meaningVi.trim();
       }
       if (!existing.questionId && dto.questionId) {
@@ -1263,13 +1320,17 @@ export class ExamsService {
       };
     }
 
-    let lemma: string | null = dto.lemma?.trim()
-      ? dto.lemma.trim().slice(0, 200)
+    let lemma: string | null =
+      !isActiveStrictAttempt && dto.lemma?.trim()
+        ? dto.lemma.trim().slice(0, 200)
+        : null;
+    let reading: string | null =
+      !isActiveStrictAttempt && dto.reading?.trim()
+        ? dto.reading.trim().slice(0, 255)
+        : null;
+    let meaningVi: string | null = !isActiveStrictAttempt
+      ? dto.meaningVi?.trim() || null
       : null;
-    let reading: string | null = dto.reading?.trim()
-      ? dto.reading.trim().slice(0, 255)
-      : null;
-    let meaningVi: string | null = dto.meaningVi?.trim() || null;
     let pos: string | null = null;
     let jlptLevel: string | null = null;
 
@@ -1345,6 +1406,25 @@ export class ExamsService {
     userId: string,
   ): Promise<EnrichExamNotesResponseDto> {
     const exam = await this.resolveExamOrThrow(examIdOrSlug);
+
+    const [activeStrictAttempt, submittedAttempt] = await Promise.all([
+      this.prisma.examAttempt.findFirst({
+        where: { userId, examId: exam.id, mode: 'strict', status: 'in_progress' },
+        select: { id: true },
+      }),
+      this.prisma.examAttempt.findFirst({
+        where: { userId, examId: exam.id, status: 'submitted' },
+        select: { id: true },
+      }),
+    ]);
+
+    if (activeStrictAttempt && !submittedAttempt) {
+      throw new ApiException(
+        'EXAM_STRICT_MODE_ACTIVE',
+        'Không thể tự động tra từ khi đang làm bài thi ở chế độ Nghiêm túc (Strict)',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
 
     const [notes, canExposeExplanationHint] = await Promise.all([
       this.prisma.examNote.findMany({
@@ -1882,11 +1962,17 @@ export class ExamsService {
       return attempt?.status === 'submitted';
     }
 
-    const submittedAttempt = await this.prisma.examAttempt.findFirst({
-      where: { userId, examId, status: 'submitted' },
-      select: { id: true },
-    });
-    return Boolean(submittedAttempt);
+    const [submittedAttempt, activeStrictAttempt] = await Promise.all([
+      this.prisma.examAttempt.findFirst({
+        where: { userId, examId, status: 'submitted' },
+        select: { id: true },
+      }),
+      this.prisma.examAttempt.findFirst({
+        where: { userId, examId, mode: 'strict', status: 'in_progress' },
+        select: { id: true },
+      }),
+    ]);
+    return Boolean(submittedAttempt) && !activeStrictAttempt;
   }
 
   private serializeExamNote(
@@ -1941,6 +2027,7 @@ export class ExamsService {
       isPassed: boolean | null;
       diagnosticJson: Prisma.JsonValue;
       exam: {
+        jlptLevel: string;
         passTotalScore: number;
         passSectionMinScore: number;
         sections: Array<{
@@ -1975,6 +2062,7 @@ export class ExamsService {
       this.parseDiagnosticJson(attempt.diagnosticJson) ??
       gradeJlptExam({
         exam: {
+          jlptLevel: attempt.exam.jlptLevel,
           passTotalScore: attempt.exam.passTotalScore,
           passSectionMinScore: attempt.exam.passSectionMinScore,
         },

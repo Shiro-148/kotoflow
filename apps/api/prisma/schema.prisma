@@ -102,22 +102,28 @@ model DictEntry {
 
   @@index([lemma])
   @@index([reading])
+  @@index([romaji])
   @@index([jlptLevel])
+  @@index([frequencyRank])
   @@map("dict_entries")
 }
 
 model KanjiEntry {
-  character   String   @id @db.Char(1)
-  hanViet     String?  @map("han_viet") @db.VarChar(80)
-  meaningVi   String   @map("meaning_vi")
-  onyomi      String[] @default([])
-  kunyomi     String[] @default([])
-  strokeCount Int      @map("stroke_count") @db.SmallInt
-  radicals    String[] @default([])
-  jlptLevel   String?  @map("jlpt_level") @db.VarChar(5)
-  svgPathKey  String   @map("svg_path_key") @db.VarChar(255)
+  character       String   @id @db.Char(1)
+  hanViet         String?  @map("han_viet") @db.VarChar(80)
+  meaningVi       String   @default("") @map("meaning_vi")
+  meaningEn       String?  @map("meaning_en")
+  onyomi          String[] @default([])
+  kunyomi         String[] @default([])
+  strokeCount     Int      @map("stroke_count") @db.SmallInt
+  radicals        String[] @default([])
+  jlptLevel       String?  @map("jlpt_level") @db.VarChar(5)
+  grade           Int?     @db.SmallInt
+  svgPathKey      String   @default("") @map("svg_path_key") @db.VarChar(255)
+  strokePathsJson Json?    @map("stroke_paths_json")
 
   @@index([jlptLevel])
+  @@index([grade])
   @@map("kanji_entries")
 }
 

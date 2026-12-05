@@ -243,4 +243,98 @@ runTest('Weighted scoring & empty sections handled properly', () => {
   assert.equal(result.isPassed, true);
 });
 
+// 7. JLPT N4 combined Language Knowledge + Reading cutoff (38/120) + Listening (19/60), passTotal >= 90
+runTest('N4 pass: combined Sec1+Sec2 >= 38/120 (15+36=51) and Listening >= 19/60, total >= 90', () => {
+  const sections = makeStandard3Sections();
+  // Sec 1: 5/20 = 15, Sec 2: 12/20 = 36 (combined 51 >= 38), Sec 3: 13/20 = 39 => total = 90
+  const answers = [
+    ...answerCorrectCount(sections[0], 5),
+    ...answerCorrectCount(sections[1], 12),
+    ...answerCorrectCount(sections[2], 13),
+  ];
+
+  const result = gradeJlptExam({
+    exam: { jlptLevel: 'N4', passTotalScore: 90, passSectionMinScore: 19 },
+    sections,
+    answers,
+  });
+
+  assert.equal(result.totalScore, 90);
+  assert.equal(result.isPassed, true);
+  assert.equal(result.failedSectionMin, false);
+  assert.deepEqual(result.failedSections, []);
+  assert.equal(result.diagnosticJson.sections[0].passedMin, true);
+  assert.equal(result.diagnosticJson.sections[1].passedMin, true);
+  assert.equal(result.diagnosticJson.sections[2].passedMin, true);
+});
+
+// 8. JLPT N4 fail when combined Language Knowledge + Reading < 38/120 even if total >= 90
+runTest('N4 fail: combined Sec1+Sec2 < 38/120 (18+18=36) despite total = 96', () => {
+  const sections = makeStandard3Sections();
+  // Sec 1: 6/20 = 18, Sec 2: 6/20 = 18 (combined 36 < 38), Sec 3: 20/20 = 60 => total = 96
+  const answers = [
+    ...answerCorrectCount(sections[0], 6),
+    ...answerCorrectCount(sections[1], 6),
+    ...answerCorrectCount(sections[2], 20),
+  ];
+
+  const result = gradeJlptExam({
+    exam: { jlptLevel: 'N4', passTotalScore: 90, passSectionMinScore: 19 },
+    sections,
+    answers,
+  });
+
+  assert.equal(result.totalScore, 96);
+  assert.equal(result.isPassed, false);
+  assert.equal(result.failedSectionMin, true);
+  assert.deepEqual(result.failedSections, [1, 2]);
+  assert.equal(result.diagnosticJson.sections[2].passedMin, true);
+});
+
+// 9. JLPT N5 2-section format (120 + 60) with proportional cutoff 38/120 & 19/60 and 3-option listening
+runTest('N5 2-section format (120+60) & 3-option listening questions', () => {
+  const sections: ScoringSectionInput[] = [
+    makeSection(
+      'sec-1',
+      'grammar_reading',
+      'Kiến thức ngôn ngữ & Đọc hiểu',
+      1,
+      [...Array(10).fill('vocab'), ...Array(10).fill('grammar')],
+      120,
+    ),
+    {
+      id: 'sec-2',
+      sectionType: 'listening',
+      title: 'Nghe hiểu',
+      sortOrder: 2,
+      maxScore: 60,
+      questions: [
+        { id: 'l1', skillTag: 'listening', correctOptionIndex: 0, weight: 1.0 },
+        { id: 'l2', skillTag: 'listening', correctOptionIndex: 1, weight: 1.0 },
+        { id: 'l3', skillTag: 'listening', correctOptionIndex: 2, weight: 1.0 },
+      ],
+    },
+  ];
+
+  // Sec 1: 10/20 -> 60/120 (>= 38), Sec 2: 1/3 -> 20/60 (>= 19) => total 80 >= 80
+  const result = gradeJlptExam({
+    exam: { jlptLevel: 'N5', passTotalScore: 80, passSectionMinScore: 19 },
+    sections,
+    answers: [
+      ...answerCorrectCount(sections[0], 10),
+      { questionId: 'l1', selectedOptionIndex: 0 },
+      { questionId: 'l2', selectedOptionIndex: 0 },
+      { questionId: 'l3', selectedOptionIndex: 0 },
+    ],
+  });
+
+  assert.equal(result.scoreSection1, 60);
+  assert.equal(result.scoreSection2, 20);
+  assert.equal(result.totalScore, 80);
+  assert.equal(result.isPassed, true);
+  assert.equal(result.failedSectionMin, false);
+  assert.equal(result.diagnosticJson.sections[0].minScore, 38);
+  assert.equal(result.diagnosticJson.sections[1].minScore, 19);
+});
+
 console.log(`\nAll ${passedTests} JLPT scoring unit tests passed!`);

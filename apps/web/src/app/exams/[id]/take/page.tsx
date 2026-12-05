@@ -112,7 +112,10 @@ function ExamRunnerInner() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [notesDrawerOpen, setNotesDrawerOpen] = useState(false);
   const [drawerFocusRequest, setDrawerFocusRequest] = useState<DrawerFocusRequest | null>(null);
+  const [headerHeight, setHeaderHeight] = useState(112);
 
+  // Sticky exam header ref for responsive selection toolbar offset
+  const headerRef = useRef<HTMLElement | null>(null);
   // Pointer drag start position to distinguish click vs text-drag selection on radio options
   const optionPointerDownRef = useRef<{ x: number; y: number } | null>(null);
 
@@ -180,8 +183,38 @@ function ExamRunnerInner() {
   const { selection, isFinePointer, pointerInToolbarRef, clearSelection } = useTextSelection({
     disabled: loading || !currentQuestion,
     resetKey: `${activeSectionIdx}-${activeQuestionIdx}`,
-    stickyHeaderHeight: 112,
+    stickyHeaderHeight: headerHeight,
   });
+
+  // Measure sticky header height dynamically so floating selection toolbar clears wrapped mobile headers
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el || typeof window === 'undefined') return;
+    const update = () => {
+      const h = Math.ceil(el.getBoundingClientRect().height);
+      if (h > 0) setHeaderHeight(h);
+    };
+    update();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', update, { passive: true });
+      return () => window.removeEventListener('resize', update);
+    }
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [loading]);
+
+  // Close mobile Question Navigator drawer on Escape
+  useEffect(() => {
+    if (!mobileNavOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMobileNavOpen(false);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [mobileNavOpen]);
 
   const handleOpenNoteInDrawer = useCallback(
     (opts: { noteId: string; focusField?: 'userNote' | 'meaningVi' | 'card' }) => {
@@ -240,10 +273,13 @@ function ExamRunnerInner() {
     [sections],
   );
 
-  const listeningAudioSrc = useMemo(
-    () => resolveMediaUrl(listeningSection?.sectionAudioUrl),
-    [listeningSection?.sectionAudioUrl],
-  );
+  const listeningAudioSrc = useMemo(() => {
+    const rawUrl =
+      listeningSection?.sectionAudioUrl ??
+      listeningSection?.questions?.find((q) => Boolean(q.audioUrl))?.audioUrl ??
+      null;
+    return resolveMediaUrl(rawUrl);
+  }, [listeningSection]);
 
   const firstListeningQuestionId = listeningSection?.questions?.[0]?.id ?? null;
 
@@ -646,11 +682,14 @@ function ExamRunnerInner() {
       )}
 
       {/* Sticky Calm Exam Header */}
-      <header className="sticky top-0 z-30 border-b border-[#D6CEB8] bg-[#FCF9F0]/95 backdrop-blur">
-        <div className="mx-auto max-w-6xl px-4 py-2.5 sm:px-6">
+      <header
+        ref={headerRef}
+        className="sticky top-0 z-30 border-b border-[#D6CEB8] bg-[#FCF9F0]/95 backdrop-blur"
+      >
+        <div className="mx-auto max-w-6xl px-3 py-2.5 sm:px-6">
           {/* Top Row: Title + Timer + Save Pill + Submit CTA */}
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-2.5">
+            <div className="flex w-full min-w-0 items-center gap-2 sm:gap-2.5 lg:w-auto lg:flex-1">
               <Link
                 href="/exams"
                 className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#D6CEB8] bg-white text-[#57534E] hover:border-[#1E293B] hover:text-[#1E293B]"
@@ -658,10 +697,10 @@ function ExamRunnerInner() {
               >
                 <ArrowLeft className="h-4 w-4" />
               </Link>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <JlptBadge level={session.exam.jlptLevel} />
-                  <h1 className="truncate text-sm font-extrabold text-[#1E293B] sm:text-base">
+              <div className="min-w-0 flex-1">
+                <div className="flex min-w-0 items-center gap-2">
+                  <JlptBadge level={session.exam.jlptLevel} className="shrink-0" />
+                  <h1 className="min-w-0 flex-1 truncate text-sm font-extrabold text-[#1E293B] sm:text-base">
                     {session.exam.title}
                   </h1>
                   <span
@@ -677,109 +716,119 @@ function ExamRunnerInner() {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              {/* Quick Pause button if audio is playing while user is on Section 1 or 2 */}
-              {audioPlaying && activeSection?.sectionType !== 'listening' && (
-                <button
-                  type="button"
-                  onClick={() => void handleAudioPlayToggle()}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-[#0284C7] bg-[#E0F2FE] px-2.5 py-1 text-[11px] font-extrabold text-[#075985] transition hover:bg-[#BAE6FD]"
-                  title="Tạm dừng băng nghe đang phát"
-                >
-                  <Volume2 className="h-3 w-3 animate-pulse" />
-                  <span>Tạm dừng nghe</span>
-                </button>
-              )}
-
-              {/* Auto-save status pill */}
-              <div
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold ${
-                  saveStatus === 'error'
-                    ? 'border-[#DC2626] bg-[#FEE2E2] text-[#991B1B]'
-                    : saveStatus === 'saving' || saveStatus === 'dirty'
-                      ? 'border-[#D97706] bg-[#FEF3C7] text-[#92400E]'
-                      : 'border-[#D6CEB8] bg-white text-[#065F46]'
-                }`}
-              >
-                {saveStatus === 'saving' ? (
-                  <>
-                    <Loader2 className="h-3 w-3 animate-spin" />
-                    <span>Đang lưu...</span>
-                  </>
-                ) : saveStatus === 'dirty' ? (
-                  <>
-                    <Cloud className="h-3 w-3" />
-                    <span>Chờ lưu nháp</span>
-                  </>
-                ) : saveStatus === 'error' ? (
+            <div className="flex w-full flex-wrap items-center justify-between gap-1.5 sm:gap-2 lg:w-auto lg:justify-end">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                {/* Quick Pause button if audio is playing while user is on Section 1 or 2 */}
+                {audioPlaying && activeSection?.sectionType !== 'listening' && (
                   <button
                     type="button"
-                    onClick={() => void flushSaveAnswers()}
-                    className="inline-flex items-center gap-1 underline"
+                    onClick={() => void handleAudioPlayToggle()}
+                    className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#0284C7] bg-[#E0F2FE] px-2.5 py-1 text-[11px] font-extrabold text-[#075985] transition hover:bg-[#BAE6FD]"
+                    title="Tạm dừng băng nghe đang phát"
                   >
-                    <CloudOff className="h-3 w-3" />
-                    <span>Lỗi lưu · Thử lại</span>
+                    <Volume2 className="h-3 w-3 shrink-0 animate-pulse" />
+                    <span className="sm:hidden">Dừng nghe</span>
+                    <span className="hidden sm:inline">Tạm dừng nghe</span>
                   </button>
-                ) : (
-                  <>
-                    <Check className="h-3 w-3" />
-                    <span>Đã lưu nháp</span>
-                  </>
                 )}
+
+                {/* Auto-save status pill */}
+                <div
+                  className={`inline-flex min-h-[34px] shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2 py-1 text-[11px] font-bold sm:gap-1.5 sm:px-2.5 ${
+                    saveStatus === 'error'
+                      ? 'border-[#DC2626] bg-[#FEE2E2] text-[#991B1B]'
+                      : saveStatus === 'saving' || saveStatus === 'dirty'
+                        ? 'border-[#D97706] bg-[#FEF3C7] text-[#92400E]'
+                        : 'border-[#D6CEB8] bg-white text-[#065F46]'
+                  }`}
+                >
+                  {saveStatus === 'saving' ? (
+                    <>
+                      <Loader2 className="h-3 w-3 shrink-0 animate-spin" />
+                      <span>Đang lưu...</span>
+                    </>
+                  ) : saveStatus === 'dirty' ? (
+                    <>
+                      <Cloud className="h-3 w-3 shrink-0" />
+                      <span className="sm:hidden">Chờ lưu</span>
+                      <span className="hidden sm:inline">Chờ lưu nháp</span>
+                    </>
+                  ) : saveStatus === 'error' ? (
+                    <button
+                      type="button"
+                      onClick={() => void flushSaveAnswers()}
+                      className="inline-flex items-center gap-1 underline"
+                    >
+                      <CloudOff className="h-3 w-3 shrink-0" />
+                      <span className="sm:hidden">Thử lại</span>
+                      <span className="hidden sm:inline">Lỗi lưu · Thử lại</span>
+                    </button>
+                  ) : (
+                    <>
+                      <Check className="h-3 w-3 shrink-0" />
+                      <span className="sm:hidden">Đã lưu</span>
+                      <span className="hidden sm:inline">Đã lưu nháp</span>
+                    </>
+                  )}
+                </div>
+
+                {/* Countdown Timer */}
+                <div
+                  className={`inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-2.5 py-1.5 font-mono text-xs font-extrabold tabular-nums sm:px-3 sm:text-sm ${timerTone}`}
+                  title="Thời gian còn lại"
+                >
+                  <Clock className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+                  <span>{remainingSeconds !== null ? formatCountdown(remainingSeconds) : '--:--'}</span>
+                </div>
               </div>
 
-              {/* Countdown Timer */}
-              <div
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 font-mono text-sm font-extrabold tabular-nums ${timerTone}`}
-                title="Thời gian còn lại"
-              >
-                <Clock className="h-4 w-4" />
-                <span>{remainingSeconds !== null ? formatCountdown(remainingSeconds) : '--:--'}</span>
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                {/* Exam Word Notes Drawer Trigger */}
+                <button
+                  type="button"
+                  onClick={() => setNotesDrawerOpen((v) => !v)}
+                  aria-expanded={notesDrawerOpen}
+                  className={`inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border px-2 py-1.5 text-xs font-extrabold transition sm:gap-1.5 sm:px-2.5 ${
+                    notesDrawerOpen
+                      ? 'border-[#1E293B] bg-[#FACC15] text-[#1E293B]'
+                      : 'border-[#D6CEB8] bg-white text-[#1E293B] hover:border-[#1E293B] hover:bg-[#FBF2D5]'
+                  }`}
+                  title="Mở Sổ từ đề này"
+                >
+                  <Bookmark className="h-3.5 w-3.5 shrink-0 text-[#92400E]" />
+                  <span>Sổ từ ({examNotes.notes.length})</span>
+                </button>
+
+                {/* Mobile & Portrait Tablet Question Navigator Trigger */}
+                <button
+                  type="button"
+                  onClick={() => setMobileNavOpen(true)}
+                  aria-expanded={mobileNavOpen}
+                  aria-label={`Mở phiếu câu hỏi (${totalAnswered}/${totalQuestions})`}
+                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-[#1E293B] bg-[#FBF2D5] px-2 py-1.5 text-xs font-extrabold text-[#1E293B] transition hover:bg-[#FACC15] sm:gap-1.5 sm:px-2.5 lg:hidden"
+                >
+                  <Grid2x2 className="h-3.5 w-3.5 shrink-0" />
+                  <span>
+                    Phiếu câu hỏi ({totalAnswered}/{totalQuestions})
+                  </span>
+                </button>
+
+                {/* Submit CTA */}
+                <button
+                  type="button"
+                  onClick={openSubmitDialog}
+                  disabled={submitting}
+                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-[#1E293B] bg-[#1E293B] px-2.5 py-1.5 text-xs font-extrabold text-white transition hover:bg-[#0F172A] disabled:opacity-60 sm:gap-1.5 sm:px-3.5 sm:text-sm"
+                >
+                  <Send className="h-3.5 w-3.5 shrink-0" />
+                  <span>Nộp bài</span>
+                </button>
               </div>
-
-              {/* Exam Word Notes Drawer Trigger */}
-              <button
-                type="button"
-                onClick={() => setNotesDrawerOpen((v) => !v)}
-                aria-expanded={notesDrawerOpen}
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-extrabold transition ${
-                  notesDrawerOpen
-                    ? 'border-[#1E293B] bg-[#FACC15] text-[#1E293B]'
-                    : 'border-[#D6CEB8] bg-white text-[#1E293B] hover:border-[#1E293B] hover:bg-[#FBF2D5]'
-                }`}
-                title="Mở Sổ từ đề này"
-              >
-                <Bookmark className="h-3.5 w-3.5 text-[#92400E]" />
-                <span>Sổ từ ({examNotes.notes.length})</span>
-              </button>
-
-              {/* Mobile Navigator Trigger */}
-              <button
-                type="button"
-                onClick={() => setMobileNavOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#D6CEB8] bg-white px-2.5 py-1.5 text-xs font-extrabold text-[#1E293B] lg:hidden"
-              >
-                <Grid2x2 className="h-3.5 w-3.5" />
-                <span>
-                  {totalAnswered}/{totalQuestions}
-                </span>
-              </button>
-
-              {/* Submit CTA */}
-              <button
-                type="button"
-                onClick={openSubmitDialog}
-                disabled={submitting}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#1E293B] bg-[#1E293B] px-3.5 py-1.5 text-xs font-extrabold text-white transition hover:bg-[#0F172A] disabled:opacity-60 sm:text-sm"
-              >
-                <Send className="h-3.5 w-3.5" />
-                <span>Nộp bài</span>
-              </button>
             </div>
           </div>
 
           {/* 3 Section Tabs */}
-          <div className="mt-2.5 flex items-center gap-2 overflow-x-auto pb-0.5">
+          <div className="mt-2.5 flex min-w-0 max-w-full items-center gap-2 overflow-x-auto pb-0.5 touch-pan-x">
             {sections.map((sec, idx) => {
               const active = idx === activeSectionIdx;
               const counts = sectionCounts[idx] ?? { answered: 0, total: 0, flagged: 0 };
@@ -788,7 +837,7 @@ function ExamRunnerInner() {
                   key={sec.id}
                   type="button"
                   onClick={() => setActiveSectionIdx(idx)}
-                  className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-extrabold transition ${
+                  className={`inline-flex min-h-[36px] shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-extrabold transition ${
                     active
                       ? 'border-[#1E293B] bg-[#FBF2D5] text-[#1E293B]'
                       : 'border-[#E7E0CC] bg-white text-[#57534E] hover:border-[#D6CEB8] hover:text-[#1E293B]'
@@ -812,23 +861,23 @@ function ExamRunnerInner() {
       </header>
 
       {/* Main Exam Workspace */}
-      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
-        <div className="grid items-start gap-6 lg:grid-cols-[1fr_290px]">
+      <main className="mx-auto max-w-6xl px-3 py-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-6">
+        <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_290px]">
           {/* Left: Listening Player (Section 3) + Active Question Card */}
           <div className="min-w-0 space-y-5">
             {/* Listening Audio Player on Section 3 */}
             {activeSection?.sectionType === 'listening' && listeningAudioSrc && (
-              <section className="rounded-2xl border border-[#D6CEB8] bg-white p-4 sm:p-5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#1E293B] bg-[#E0F2FE] text-[#075985]">
+              <section className="w-full min-w-0 rounded-2xl border border-[#D6CEB8] bg-white p-4 sm:p-5">
+                <div className="flex flex-wrap items-start justify-between gap-2.5 sm:items-center">
+                  <div className="flex min-w-0 flex-1 items-start gap-2.5 sm:items-center">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#1E293B] bg-[#E0F2FE] text-[#075985]">
                       <Headphones className="h-4 w-4" />
                     </span>
-                    <div>
+                    <div className="min-w-0">
                       <div className="text-sm font-extrabold text-[#1E293B]">
                         Băng Nghe Hiểu (Choukai)
                       </div>
-                      <div className="text-xs font-medium text-[#57534E]">
+                      <div className="break-words text-xs font-medium text-[#57534E]">
                         {attemptMode === 'strict'
                           ? 'Chế độ Strict: băng nghe phát 1 lần (có thể tạm dừng / tiếp tục, không tua lại)'
                           : 'Chế độ Practice: có thể tạm dừng, tua và đổi tốc độ'}
@@ -837,18 +886,18 @@ function ExamRunnerInner() {
                   </div>
 
                   {attemptMode === 'strict' ? (
-                    <span className="inline-flex items-center gap-1 rounded-full border border-[#DC2626]/40 bg-[#FEE2E2] px-2.5 py-1 text-[11px] font-extrabold text-[#991B1B]">
+                    <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-[#DC2626]/40 bg-[#FEE2E2] px-2.5 py-1 text-[11px] font-extrabold text-[#991B1B]">
                       <Lock className="h-3 w-3" />
                       Phát 1 lần
                     </span>
                   ) : (
-                    <div className="flex items-center gap-1 rounded-xl border border-[#D6CEB8] bg-[#FCF9F0] p-1">
+                    <div className="flex shrink-0 items-center gap-1 rounded-xl border border-[#D6CEB8] bg-[#FCF9F0] p-1">
                       {([0.85, 1, 1.25] as const).map((rate) => (
                         <button
                           key={rate}
                           type="button"
                           onClick={() => setPlaybackRate(rate)}
-                          className={`rounded-lg px-2 py-1 text-xs font-extrabold transition ${
+                          className={`min-h-[34px] rounded-lg px-2.5 py-1 text-xs font-extrabold transition sm:min-h-0 sm:px-2 ${
                             playbackRate === rate
                               ? 'bg-[#1E293B] text-white'
                               : 'text-[#57534E] hover:bg-[#FBF2D5]'
@@ -868,7 +917,7 @@ function ExamRunnerInner() {
                       type="button"
                       onClick={() => void handleAudioPlayToggle()}
                       disabled={strictAudioState === 'ended'}
-                      className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-xs font-extrabold transition ${
+                      className={`inline-flex min-h-[40px] items-center gap-2 rounded-xl border px-4 py-2 text-xs font-extrabold transition ${
                         strictAudioState === 'idle'
                           ? 'border-[#1E293B] bg-[#1E293B] text-white hover:bg-[#0F172A]'
                           : strictAudioState === 'playing'
@@ -905,7 +954,7 @@ function ExamRunnerInner() {
                       <button
                         type="button"
                         onClick={() => void handleAudioPlayToggle()}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#1E293B] bg-[#1E293B] px-3.5 py-2 text-xs font-extrabold text-white hover:bg-[#0F172A]"
+                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#1E293B] bg-[#1E293B] px-3.5 py-2 text-xs font-extrabold text-white hover:bg-[#0F172A]"
                       >
                         {audioPlaying ? (
                           <>
@@ -922,7 +971,7 @@ function ExamRunnerInner() {
                       <button
                         type="button"
                         onClick={() => handlePracticeSeek(audioCurrentTime - 5)}
-                        className="inline-flex items-center gap-1 rounded-xl border border-[#D6CEB8] bg-[#FCF9F0] px-2.5 py-2 text-xs font-bold text-[#1E293B] hover:border-[#1E293B]"
+                        className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border border-[#D6CEB8] bg-[#FCF9F0] px-3 py-2 text-xs font-bold text-[#1E293B] hover:border-[#1E293B]"
                         title="Tua lùi 5 giây"
                       >
                         <RotateCcw className="h-3.5 w-3.5" />
@@ -932,8 +981,8 @@ function ExamRunnerInner() {
                   )}
 
                   {/* Progress bar */}
-                  <div className="flex min-w-[200px] flex-1 items-center gap-2.5">
-                    <span className="font-mono text-xs font-bold text-[#57534E] tabular-nums">
+                  <div className="flex w-full min-w-0 basis-full items-center gap-2.5 sm:w-auto sm:min-w-[200px] sm:basis-auto sm:flex-1">
+                    <span className="shrink-0 font-mono text-xs font-bold text-[#57534E] tabular-nums">
                       {formatAudioTime(audioCurrentTime)}
                     </span>
 
@@ -946,10 +995,10 @@ function ExamRunnerInner() {
                         value={Math.min(audioCurrentTime, audioDuration || 0)}
                         onChange={(e) => handlePracticeSeek(Number(e.target.value))}
                         aria-label="Thanh tua audio nghe hiểu"
-                        className="h-2 flex-1 cursor-pointer accent-[#1E293B]"
+                        className="h-2 min-w-0 flex-1 cursor-pointer accent-[#1E293B]"
                       />
                     ) : (
-                      <div className="h-2 flex-1 overflow-hidden rounded-full border border-[#D6CEB8] bg-[#FCF9F0]">
+                      <div className="h-2 min-w-0 flex-1 overflow-hidden rounded-full border border-[#D6CEB8] bg-[#FCF9F0]">
                         <div
                           className="h-full bg-[#0284C7] transition-all"
                           style={{
@@ -963,12 +1012,22 @@ function ExamRunnerInner() {
                       </div>
                     )}
 
-                    <span className="font-mono text-xs font-bold text-[#57534E] tabular-nums">
+                    <span className="shrink-0 font-mono text-xs font-bold text-[#57534E] tabular-nums">
                       {formatAudioTime(audioDuration)}
                     </span>
                   </div>
                 </div>
               </section>
+            )}
+
+            {/* Subtle notice when Listening section has no bundled audio file */}
+            {activeSection?.sectionType === 'listening' && !listeningAudioSrc && (
+              <div className="flex items-center gap-2.5 rounded-2xl border border-[#E7E0CC] bg-[#FEF9E7] px-4 py-3 text-xs font-semibold text-[#92400E]">
+                <Headphones className="h-4 w-4 shrink-0" />
+                <span>
+                  Đề thi này hiện chưa có tệp âm thanh Nghe hiểu. Bạn vẫn có thể luyện câu hỏi và xem đầy đủ Script nghe sau khi nộp bài.
+                </span>
+              </div>
             )}
 
             {/* Question Card — Calm & Distraction-Free */}
@@ -977,25 +1036,25 @@ function ExamRunnerInner() {
                 data-question-card="true"
                 data-question-id={currentQuestion.id}
                 data-question-label={currentQuestionLabel ?? undefined}
-                className="rounded-2xl border border-[#D6CEB8] bg-white p-5 sm:p-7"
+                className="min-w-0 rounded-2xl border border-[#D6CEB8] bg-white p-4 sm:p-7"
               >
                 {/* Mondai Header Strip */}
                 {(currentQuestion.mondai || currentQuestion.mondaiInstruction) && (
-                  <div className="mb-5 rounded-xl border border-[#E7E0CC] bg-[#FCF9F0] px-4 py-3">
+                  <div className="mb-4 min-w-0 rounded-xl border border-[#E7E0CC] bg-[#FCF9F0] px-3.5 py-3 sm:mb-5 sm:px-4">
                     <div className="flex select-none flex-wrap items-center gap-2">
                       {currentQuestion.mondai && (
                         <span className="rounded-md border border-[#1E293B] bg-[#FBF2D5] px-2 py-0.5 text-xs font-extrabold text-[#1E293B]">
                           {currentQuestion.mondai}
                         </span>
                       )}
-                      <span className="text-xs font-bold text-[#57534E]">
+                      <span className="min-w-0 break-words text-xs font-bold text-[#57534E]">
                         {activeSection?.title}
                       </span>
                     </div>
                     {currentQuestion.mondaiInstruction && (
                       <p
                         data-exam-selectable="true"
-                        className="mt-1.5 text-sm leading-relaxed text-[#334155]"
+                        className="mt-1.5 break-words text-sm leading-relaxed text-[#334155]"
                       >
                         {currentQuestion.mondaiInstruction}
                       </p>
@@ -1005,7 +1064,7 @@ function ExamRunnerInner() {
 
                 {/* Question Number + Flag Action */}
                 <div className="mb-4 flex select-none flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="inline-flex h-8 items-center rounded-lg border border-[#1E293B] bg-[#1E293B] px-3 text-xs font-extrabold text-white">
                       Câu {activeQuestionIdx + 1} / {activeQuestions.length}
                     </span>
@@ -1017,14 +1076,14 @@ function ExamRunnerInner() {
                   <button
                     type="button"
                     onClick={() => handleToggleFlag(currentQuestion.id)}
-                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-extrabold transition ${
+                    className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-extrabold transition ${
                       flaggedMap[currentQuestion.id]
                         ? 'border-[#D97706] bg-[#FEF3C7] text-[#92400E]'
                         : 'border-[#D6CEB8] bg-white text-[#57534E] hover:border-[#1E293B] hover:text-[#1E293B]'
                     }`}
                   >
                     <Flag
-                      className={`h-3.5 w-3.5 ${
+                      className={`h-3.5 w-3.5 shrink-0 ${
                         flaggedMap[currentQuestion.id] ? 'fill-[#D97706] text-[#D97706]' : ''
                       }`}
                     />
@@ -1036,19 +1095,19 @@ function ExamRunnerInner() {
 
                 {/* Reading Passage (with Markdown Table & 【...】 support) */}
                 {currentQuestion.passageText && (
-                  <div data-exam-selectable="true" className="mb-5">
+                  <div data-exam-selectable="true" className="mb-5 min-w-0 max-w-full">
                     <ExamPassageBox passageText={currentQuestion.passageText} />
                   </div>
                 )}
 
                 {/* Illustration Image if present */}
                 {questionImageSrc && (
-                  <figure className="mb-5 overflow-hidden rounded-2xl border border-[#D6CEB8] bg-[#FFFDF7] p-3 text-center">
+                  <figure className="mb-5 overflow-hidden rounded-2xl border border-[#D6CEB8] bg-[#FFFDF7] p-2.5 text-center sm:p-3">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={questionImageSrc}
                       alt={`Hình minh họa câu ${activeQuestionIdx + 1}`}
-                      className="mx-auto max-h-[380px] w-auto rounded-lg object-contain"
+                      className="mx-auto h-auto max-h-[380px] max-w-full rounded-lg object-contain"
                     />
                   </figure>
                 )}
@@ -1056,7 +1115,7 @@ function ExamRunnerInner() {
                 {/* Prompt Text with 【...】 Underlined Highlight */}
                 <div
                   data-exam-selectable="true"
-                  className="mb-6 rounded-xl border border-[#EFE8D5] bg-[#FFFDF7] px-4 py-4"
+                  className="mb-5 min-w-0 rounded-xl border border-[#EFE8D5] bg-[#FFFDF7] px-3.5 py-3.5 sm:mb-6 sm:px-4 sm:py-4"
                 >
                   <ExamPromptText text={currentQuestion.promptText} />
                 </div>
@@ -1095,7 +1154,7 @@ function ExamRunnerInner() {
                             handleSelectOption(currentQuestion.id, optIdx);
                           }
                         }}
-                        className={`flex w-full cursor-pointer items-start gap-3 rounded-xl border px-4 py-3.5 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1E293B] ${
+                        className={`flex min-h-[52px] w-full min-w-0 cursor-pointer items-start gap-3 rounded-xl border px-3.5 py-3 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1E293B] sm:px-4 sm:py-3.5 ${
                           selected
                             ? 'border-[#1E293B] bg-[#FBF2D5] text-[#1E293B] ring-1 ring-[#1E293B]'
                             : 'border-[#D6CEB8] bg-white text-[#1E293B] hover:border-[#1E293B]/60 hover:bg-[#FCF9F0]'
@@ -1112,7 +1171,7 @@ function ExamRunnerInner() {
                         </span>
                         <span
                           data-exam-selectable="true"
-                          className="flex-1 cursor-text select-text whitespace-pre-line pt-0.5 text-[15px] font-medium leading-relaxed"
+                          className="min-w-0 flex-1 cursor-text select-text break-words whitespace-pre-line pt-0.5 text-[15px] font-medium leading-relaxed [overflow-wrap:anywhere]"
                         >
                           {optText}
                         </span>
@@ -1125,14 +1184,14 @@ function ExamRunnerInner() {
                 </div>
 
                 {/* Prev / Next Navigation Footer */}
-                <div className="mt-6 flex items-center justify-between gap-3 border-t border-[#EFE8D5] pt-5">
+                <div className="mt-6 flex flex-wrap items-center justify-between gap-2.5 border-t border-[#EFE8D5] pt-5 pb-[env(safe-area-inset-bottom)]">
                   <button
                     type="button"
                     onClick={handlePrevQuestion}
                     disabled={isFirstOverall}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#D6CEB8] bg-white px-4 py-2 text-sm font-bold text-[#1E293B] hover:border-[#1E293B] disabled:cursor-not-allowed disabled:opacity-40"
+                    className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#D6CEB8] bg-white px-3.5 py-2.5 text-sm font-bold text-[#1E293B] hover:border-[#1E293B] disabled:cursor-not-allowed disabled:opacity-40 sm:flex-none sm:px-4 sm:py-2"
                   >
-                    <ChevronLeft className="h-4 w-4" />
+                    <ChevronLeft className="h-4 w-4 shrink-0" />
                     <span>Câu trước</span>
                   </button>
 
@@ -1140,23 +1199,23 @@ function ExamRunnerInner() {
                     <button
                       type="button"
                       onClick={openSubmitDialog}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#1E293B] bg-[#FACC15] px-5 py-2 text-sm font-extrabold text-[#1E293B] hover:bg-[#FDE047]"
+                      className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#1E293B] bg-[#FACC15] px-4 py-2.5 text-sm font-extrabold text-[#1E293B] hover:bg-[#FDE047] sm:flex-none sm:px-5 sm:py-2"
                     >
-                      <Send className="h-4 w-4" />
+                      <Send className="h-4 w-4 shrink-0" />
                       <span>Hoàn tất &amp; Nộp bài</span>
                     </button>
                   ) : (
                     <button
                       type="button"
                       onClick={handleNextQuestion}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#1E293B] bg-[#1E293B] px-5 py-2 text-sm font-extrabold text-white hover:bg-[#0F172A]"
+                      className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#1E293B] bg-[#1E293B] px-4 py-2.5 text-sm font-extrabold text-white hover:bg-[#0F172A] sm:flex-none sm:px-5 sm:py-2"
                     >
-                      <span>
+                      <span className="truncate">
                         {activeQuestionIdx >= activeQuestions.length - 1
                           ? 'Sang Phần tiếp theo'
                           : 'Câu tiếp theo'}
                       </span>
-                      <ChevronRight className="h-4 w-4" />
+                      <ChevronRight className="h-4 w-4 shrink-0" />
                     </button>
                   )}
                 </div>
@@ -1272,13 +1331,24 @@ function ExamRunnerInner() {
         </div>
       </main>
 
-      {/* Mobile Collapsible Question Navigator Drawer */}
+      {/* Mobile & Tablet Slide-Over Question Navigator Drawer */}
       {mobileNavOpen && (
-        <div className="fixed inset-0 z-40 flex items-end bg-black/40 lg:hidden">
-          <div className="max-h-[80vh] w-full overflow-y-auto rounded-t-3xl border-t-2 border-[#1E293B] bg-[#FCF9F0] p-5">
-            <div className="flex items-center justify-between border-b border-[#E7E0CC] pb-3">
-              <div>
-                <h2 className="text-base font-extrabold text-[#1E293B]">Bảng điều hướng câu hỏi</h2>
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Phiếu tô đáp án"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setMobileNavOpen(false);
+            }
+          }}
+          className="fixed inset-0 z-40 flex items-end bg-black/45 backdrop-blur-[1px] lg:hidden"
+        >
+          <div className="flex max-h-[85dvh] w-full flex-col rounded-t-3xl border-t-2 border-[#1E293B] bg-[#FCF9F0] shadow-[0_-6px_24px_rgba(30,41,59,0.2)]">
+            {/* Drawer Header */}
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[#E7E0CC] px-4 py-3.5 sm:px-5">
+              <div className="min-w-0">
+                <h2 className="text-base font-extrabold text-[#1E293B]">Phiếu câu hỏi</h2>
                 <p className="text-xs font-semibold text-[#57534E]">
                   Đã làm {totalAnswered}/{totalQuestions} câu · Đánh dấu {totalFlagged} câu
                 </p>
@@ -1286,20 +1356,42 @@ function ExamRunnerInner() {
               <button
                 type="button"
                 onClick={() => setMobileNavOpen(false)}
-                className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#1E293B] bg-white"
+                aria-label="Đóng phiếu câu hỏi"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#1E293B] bg-white text-[#1E293B] hover:bg-[#FBF2D5]"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="mt-4 space-y-4">
+            {/* Color Legend */}
+            <div className="grid shrink-0 grid-cols-2 gap-x-3 gap-y-1.5 border-b border-[#EFE8D5] bg-white/70 px-4 py-2.5 text-[11px] font-semibold text-[#57534E] sm:grid-cols-4 sm:px-5">
+              <span className="flex items-center gap-1.5">
+                <span className="h-3 w-3 shrink-0 rounded border border-[#059669] bg-[#D1FAE5]" />
+                Đã chọn
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="h-3 w-3 shrink-0 rounded border border-[#D97706] bg-[#FEF3C7]" />
+                Đánh dấu ({totalFlagged})
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="h-3 w-3 shrink-0 rounded border-2 border-[#1E293B] bg-white" />
+                Đang xem
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="h-3 w-3 shrink-0 rounded border border-[#D6CEB8] bg-white" />
+                Chưa chọn
+              </span>
+            </div>
+
+            {/* Scrollable Question Matrix */}
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">
               {sections.map((sec, sIdx) => (
                 <div key={sec.id}>
                   <div className="mb-2 text-xs font-extrabold text-[#1E293B]">
                     {shortSectionLabel(sec, sIdx)} ({sectionCounts[sIdx]?.answered ?? 0}/
                     {sec.questions.length})
                   </div>
-                  <div className="grid grid-cols-7 gap-1.5">
+                  <div className="grid grid-cols-6 gap-1.5 sm:grid-cols-8 md:grid-cols-10">
                     {sec.questions.map((q, qIdx) => {
                       const isCurrent = sIdx === activeSectionIdx && qIdx === activeQuestionIdx;
                       const isAnswered =
@@ -1318,17 +1410,35 @@ function ExamRunnerInner() {
                             setCurrentQuestionIndex(sIdx, qIdx);
                             setMobileNavOpen(false);
                           }}
-                          className={`flex h-9 items-center justify-center rounded-lg border text-xs font-extrabold ${cellStyle} ${
-                            isCurrent ? 'ring-2 ring-[#1E293B]' : ''
+                          className={`relative flex h-10 items-center justify-center rounded-lg border text-xs font-extrabold transition ${cellStyle} ${
+                            isCurrent ? 'ring-2 ring-[#1E293B] ring-offset-1' : ''
                           }`}
                         >
                           {qIdx + 1}
+                          {isFlagged && (
+                            <span className="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-[#D97706]" />
+                          )}
                         </button>
                       );
                     })}
                   </div>
                 </div>
               ))}
+            </div>
+
+            {/* Sticky Drawer Footer Submit CTA */}
+            <div className="shrink-0 border-t border-[#E7E0CC] bg-white px-4 pt-3 pb-[calc(0.875rem+env(safe-area-inset-bottom))] sm:px-5">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileNavOpen(false);
+                  openSubmitDialog();
+                }}
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-[#1E293B] bg-[#1E293B] px-4 py-2.5 text-sm font-extrabold text-white hover:bg-[#0F172A]"
+              >
+                <Send className="h-4 w-4" />
+                <span>Nộp bài ({totalAnswered}/{totalQuestions})</span>
+              </button>
             </div>
           </div>
         </div>
@@ -1340,7 +1450,7 @@ function ExamRunnerInner() {
         selection={selection}
         isFinePointer={isFinePointer}
         pointerInToolbarRef={pointerInToolbarRef}
-        stickyHeaderHeight={112}
+        stickyHeaderHeight={headerHeight}
         findDuplicateNote={examNotes.findDuplicateNote}
         onPinNote={examNotes.pinNote}
         onOpenNoteInDrawer={handleOpenNoteInDrawer}
@@ -1383,15 +1493,16 @@ function ExamRunnerInner() {
             submitDialogRef.current?.close();
           }
         }}
-        className="m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] p-0 text-[#1E293B] shadow-[4px_4px_0_#1E293B] backdrop:bg-black/45"
+        className="m-auto max-h-[90dvh] w-[calc(100vw-2rem)] max-w-md overflow-y-auto rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] p-0 text-[#1E293B] shadow-[4px_4px_0_#1E293B] backdrop:bg-black/45"
       >
-        <div className="p-6">
+        <div className="p-4 sm:p-6">
           <div className="flex items-start justify-between gap-3">
             <div>
               <h2 className="text-lg font-extrabold text-[#1E293B]">Xác nhận nộp bài thi?</h2>
               <p className="mt-1 text-xs font-medium text-[#57534E]">
-                Sau khi nộp bài, hệ thống sẽ chấm điểm 3 phần và kiểm tra mốc điểm liệt{' '}
-                {session.exam.passSectionMinScore}/60.
+                {session.exam.jlptLevel === 'N4' || session.exam.jlptLevel === 'N5'
+                  ? `Sau khi nộp bài, hệ thống sẽ chấm thang 180 điểm (đỗ >= ${session.exam.passTotalScore}/180, điểm liệt Ngôn ngữ+Đọc >= ${session.exam.passSectionMinScore * 2}/120 và Nghe >= ${session.exam.passSectionMinScore}/60).`
+                  : `Sau khi nộp bài, hệ thống sẽ chấm điểm các phần và kiểm tra mốc điểm liệt ${session.exam.passSectionMinScore}/60.`}
               </p>
             </div>
             <button
@@ -1439,12 +1550,12 @@ function ExamRunnerInner() {
             </div>
           )}
 
-          <div className="mt-5 flex items-center justify-end gap-2.5">
+          <div className="mt-5 flex flex-wrap items-center justify-end gap-2.5">
             <button
               type="button"
               onClick={() => submitDialogRef.current?.close()}
               disabled={submitting}
-              className="kf-btn-outline px-4 py-2 text-xs font-extrabold"
+              className="kf-btn-outline inline-flex min-h-[44px] flex-1 items-center justify-center px-4 py-2 text-xs font-extrabold sm:min-h-0 sm:flex-none"
             >
               Quay lại làm bài
             </button>
@@ -1452,7 +1563,7 @@ function ExamRunnerInner() {
               type="button"
               onClick={() => void handleConfirmSubmit()}
               disabled={submitting}
-              className="kf-btn-ink inline-flex items-center gap-1.5 px-5 py-2 text-xs font-extrabold disabled:opacity-60"
+              className="kf-btn-ink inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 px-5 py-2 text-xs font-extrabold disabled:opacity-60 sm:min-h-0 sm:flex-none"
             >
               {submitting ? (
                 <>

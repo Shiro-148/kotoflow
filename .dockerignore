@@ -1,0 +1,55 @@
+# ==============================================
+# KotoFlow — Docker Build Context Exclusions
+# Keeps images small and prevents private datasets or secrets from being baked in
+# ==============================================
+
+# Version control & IDE
+.git
+.gitignore
+.vscode
+.idea
+
+# Dependencies & virtualenvs
+**/node_modules
+.pnpm-store
+**/.venv
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+
+# Build caches & outputs
+**/.next
+**/dist
+**/build
+**/out
+**/*.tsbuildinfo
+coverage
+playwright-report
+test-results
+
+# Local environment files & secrets (NEVER bake into images)
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!**/.env.example
+
+# Logs & OS junk
+*.log
+**/*.log
+.DS_Store
+Thumbs.db
+
+# Documentation & thesis experiment scripts
+docs
+scripts/experiments
+
+# Private JLPT datasets, raw source docs & local media (import/upload separately)
+data/raw
+data/seeds/exams/**/*.json
+data/seeds/courses/**/*.json
+data/seeds/curriculum/**/*.json
+data/media/exams/**
+data/media/vocab/**
+data/media/reading/**

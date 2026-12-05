@@ -14,6 +14,7 @@ import { CurrentUser } from '../auth/current-user.decorator';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { OptionalJwtAuthGuard } from '../auth/optional-jwt-auth.guard';
 import { ok } from '../common/api-response';
+import { RateLimit, RateLimitGuard } from '../common/rate-limit.guard';
 import {
   AnalyzeTextDto,
   ListArticlesQueryDto,
@@ -57,7 +58,8 @@ export class ReadingController {
   @Post('analyze')
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RateLimitGuard)
+  @RateLimit({ windowSec: 60, max: 15, keyPrefix: 'reading:analyze', byUser: true })
   @ApiOperation({
     summary:
       'Phân tích đoạn văn tiếng Nhật tự dán (≤ 2.000 ký tự) qua SudachiPy & gán nhãn JLPT/từ điển',

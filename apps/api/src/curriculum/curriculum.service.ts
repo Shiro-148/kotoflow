@@ -585,7 +585,13 @@ export class CurriculumService {
         unit: {
           include: {
             course: {
-              select: { id: true, code: true, title: true, jlptLevel: true },
+              select: {
+                id: true,
+                code: true,
+                title: true,
+                jlptLevel: true,
+                isPublished: true,
+              },
             },
           },
         },
@@ -595,7 +601,7 @@ export class CurriculumService {
       },
     });
 
-    if (!lesson) {
+    if (!lesson || !lesson.unit.course.isPublished) {
       throw new ApiException(
         'LESSON_NOT_FOUND',
         'Không tìm thấy bài học',
@@ -750,7 +756,12 @@ export class CurriculumService {
             unitTitle: nextRow.unit.title,
           }
         : null,
-      course: lesson.unit.course,
+      course: {
+        id: lesson.unit.course.id,
+        code: lesson.unit.course.code,
+        title: lesson.unit.course.title,
+        jlptLevel: lesson.unit.course.jlptLevel,
+      },
       unit: {
         id: lesson.unit.id,
         slug: lesson.unit.slug ?? null,
@@ -989,7 +1000,13 @@ export class CurriculumService {
         unit: {
           include: {
             course: {
-              select: { id: true, code: true, title: true, jlptLevel: true },
+              select: {
+                id: true,
+                code: true,
+                title: true,
+                jlptLevel: true,
+                isPublished: true,
+              },
             },
           },
         },
@@ -997,7 +1014,7 @@ export class CurriculumService {
       },
     });
 
-    if (!lesson) {
+    if (!lesson || !lesson.unit.course.isPublished) {
       throw new ApiException(
         'LESSON_NOT_FOUND',
         'Không tìm thấy bài học',
@@ -1122,7 +1139,13 @@ export class CurriculumService {
         unit: {
           include: {
             course: {
-              select: { id: true, code: true, title: true, jlptLevel: true },
+              select: {
+                id: true,
+                code: true,
+                title: true,
+                jlptLevel: true,
+                isPublished: true,
+              },
             },
           },
         },
@@ -1130,7 +1153,7 @@ export class CurriculumService {
       },
     });
 
-    if (!lesson) {
+    if (!lesson || !lesson.unit.course.isPublished) {
       throw new ApiException(
         'LESSON_NOT_FOUND',
         'Không tìm thấy bài học',

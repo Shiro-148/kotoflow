@@ -3,14 +3,19 @@ import { Prisma, SrsCard, SrsDeck } from '@prisma/client';
 import type { SrsCardState } from '@kotoflow/shared-types';
 import { computeNextStreak, getDateStringInTimezone, getLocalDateForDb } from '../common/date.util';
 import { ApiException } from '../common/http-exception.filter';
+import { GamificationService } from '../gamification/gamification.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   CreateCardDto,
   CreateDeckDto,
+  DeleteDeckMode,
+  DeleteDeckQueryDto,
   GetDueCardsQueryDto,
   ListCardsQueryDto,
+  MoveCardsDto,
   ReviewCardDto,
   UpdateCardDto,
+  UpdateDeckDto,
 } from './dto/srs.dto';
 import {
   DEFAULT_REQUEST_RETENTION,
@@ -25,6 +30,88 @@ const DEFAULT_DUE_LIMIT = 30;
 const DEFAULT_DAILY_NEW_CARDS = 15;
 const DEFAULT_TIMEZONE = 'Asia/Ho_Chi_Minh';
 const MAX_SINGLE_CARD_STUDY_SECONDS = 300;
+
+export interface SerializedSrsDeck {
+  id: string;
+  name: string;
+  isDefault: boolean;
+  requestRetention: number;
+  sourceType: string | null;
+  sourceRefId: string | null;
+  cardCount: number;
+  dueCount: number;
+  newCount: number;
+  learningCount: number;
+  reviewCount: number;
+  leechCount: number;
+  createdAt: string;
+}
+
+export interface FindOrCreateTypedDeckInput {
+  sourceType: string;
+  sourceRefId: string;
+  defaultName: string;
+  customName?: string;
+  requestRetention?: number;
+}
+
+export interface DeleteDeckResult {
+  deleted: boolean;
+  id: string;
+  movedCardsCount: number;
+  deletedCardsCount: number;
+  targetDeckId: string | null;
+}
+
+export interface MoveCardsResult {
+  movedCount: number;
+  targetDeckId: string;
+  targetDeckName: string;
+}
+
+interface DeckMetricsRow {
+  id: string;
+  name: string;
+  isDefault: boolean;
+  requestRetention: number;
+  sourceType: string | null;
+  sourceRefId: string | null;
+  createdAt: Date | string;
+  cardCount: number;
+  dueCount: number;
+  newCount: number;
+  learningCount: number;
+  reviewCount: number;
+  leechCount: number;
+}
+
+function clampDeckRetention(retention?: number | null): number {
+  if (typeof retention !== 'number' || Number.isNaN(retention)) {
+    return DEFAULT_REQUEST_RETENTION;
+  }
+  return Math.min(0.97, Math.max(0.7, clampRequestRetention(retention)));
+}
+
+function serializeDeckRow(row: DeckMetricsRow): SerializedSrsDeck {
+  return {
+    id: row.id,
+    name: row.name,
+    isDefault: Boolean(row.isDefault),
+    requestRetention: Number(Number(row.requestRetention).toFixed(2)),
+    sourceType: row.sourceType ?? null,
+    sourceRefId: row.sourceRefId ?? null,
+    cardCount: Number(row.cardCount ?? 0),
+    dueCount: Number(row.dueCount ?? 0),
+    newCount: Number(row.newCount ?? 0),
+    learningCount: Number(row.learningCount ?? 0),
+    reviewCount: Number(row.reviewCount ?? 0),
+    leechCount: Number(row.leechCount ?? 0),
+    createdAt:
+      row.createdAt instanceof Date
+        ? row.createdAt.toISOString()
+        : new Date(row.createdAt).toISOString(),
+  };
+}
 
 export interface SerializedSrsCard {
   id: string;
@@ -171,6 +258,7 @@ export class SrsService {
     private readonly prisma: PrismaService,
     private readonly fsrsEngine: FsrsEngine,
     private readonly redis: SrsRedisService,
+    private readonly gamificationService: GamificationService,
   ) {}
 
   async ensureDefaultDeck(userId: string) {
@@ -196,20 +284,51 @@ export class SrsService {
     });
   }
 
-  async findOrCreateExamNotesDeck(
+  private async resolveUniqueDeckName(
     userId: string,
-    exam: { id: string; title: string; slug?: string | null },
-    customName?: string,
+    desiredName: string,
+  ): Promise<string> {
+    const baseName = desiredName.trim().slice(0, 120) || 'Bộ thẻ mới';
+    const existing = await this.prisma.srsDeck.findFirst({
+      where: {
+        userId,
+        name: { equals: baseName, mode: 'insensitive' },
+      },
+      select: { id: true },
+    });
+    if (!existing) return baseName;
+
+    for (let suffix = 2; suffix <= 50; suffix += 1) {
+      const suffixTag = ` (${suffix})`;
+      const candidate = `${baseName.slice(0, 120 - suffixTag.length)}${suffixTag}`;
+      const conflict = await this.prisma.srsDeck.findFirst({
+        where: {
+          userId,
+          name: { equals: candidate, mode: 'insensitive' },
+        },
+        select: { id: true },
+      });
+      if (!conflict) return candidate;
+    }
+
+    return `${baseName.slice(0, 110)} (${Date.now().toString().slice(-6)})`;
+  }
+
+  async findOrCreateTypedDeck(
+    userId: string,
+    input: FindOrCreateTypedDeckInput,
   ): Promise<{ deck: SrsDeck; created: boolean }> {
-    const trimmedCustom = customName?.trim()
-      ? customName.trim().slice(0, 120)
+    const sourceType = input.sourceType.trim().slice(0, 20);
+    const sourceRefId = input.sourceRefId.trim().slice(0, 100);
+    const trimmedCustom = input.customName?.trim()
+      ? input.customName.trim().slice(0, 120)
       : null;
 
     const existing = await this.prisma.srsDeck.findFirst({
       where: {
         userId,
-        sourceType: 'exam_notes',
-        sourceRefId: exam.id,
+        sourceType,
+        sourceRefId,
       },
       orderBy: { createdAt: 'asc' },
     });
@@ -225,22 +344,81 @@ export class SrsService {
       return { deck: existing, created: false };
     }
 
-    // Ensure the user has a primary default deck before creating a secondary exam deck
+    // Ensure the user has a primary default deck before creating a typed auto-deck
     await this.ensureDefaultDeck(userId);
 
-    const defaultName = `Sổ từ: ${exam.title}`.slice(0, 120);
+    const desiredName = (trimmedCustom || input.defaultName.trim()).slice(0, 120);
+    const uniqueName = await this.resolveUniqueDeckName(userId, desiredName);
+
     const deck = await this.prisma.srsDeck.create({
       data: {
         userId,
-        name: trimmedCustom || defaultName,
+        name: uniqueName,
         isDefault: false,
-        requestRetention: DEFAULT_REQUEST_RETENTION,
-        sourceType: 'exam_notes',
-        sourceRefId: exam.id,
+        requestRetention: clampDeckRetention(input.requestRetention),
+        sourceType,
+        sourceRefId,
       },
     });
 
     return { deck, created: true };
+  }
+
+  async findOrCreateExamNotesDeck(
+    userId: string,
+    exam: { id: string; title: string; slug?: string | null },
+    customName?: string,
+  ): Promise<{ deck: SrsDeck; created: boolean }> {
+    return this.findOrCreateTypedDeck(userId, {
+      sourceType: 'exam_notes',
+      sourceRefId: exam.id,
+      defaultName: `Sổ từ: ${exam.title}`.slice(0, 120),
+      customName,
+    });
+  }
+
+  private async resolveAutoDeckForSourceType(
+    userId: string,
+    sourceType: string,
+  ): Promise<SrsDeck> {
+    const normalized = sourceType.trim().toLowerCase();
+
+    if (
+      normalized === 'dictionary' ||
+      normalized === 'vocab' ||
+      normalized === 'kanji'
+    ) {
+      const { deck } = await this.findOrCreateTypedDeck(userId, {
+        sourceType: 'dictionary_deck',
+        sourceRefId: 'dictionary',
+        defaultName: 'Từ vựng Từ điển',
+      });
+      return deck;
+    }
+
+    if (normalized === 'reading') {
+      const { deck } = await this.findOrCreateTypedDeck(userId, {
+        sourceType: 'reading_deck',
+        sourceRefId: 'reading',
+        defaultName: 'Từ vựng Bài đọc',
+      });
+      return deck;
+    }
+
+    if (
+      normalized === 'ai' ||
+      normalized === 'ai_roleplay' ||
+      normalized === 'ai_writing'
+    ) {
+      const { deck } = await this.findOrCreateTypedDeck(userId, {
+        sourceType: 'ai_deck',
+        sourceRefId: 'ai',
+        defaultName: 'Từ vựng AI Tutor',
+      });
+      return deck;
+    }
+
+    return this.ensureDefaultDeck(userId);
   }
 
   async findExamNotesDeckSummary(
@@ -305,57 +483,128 @@ export class SrsService {
     };
   }
 
-  async listDecks(userId: string) {
+  private async getDeckWithMetrics(
+    userId: string,
+    deckId: string,
+  ): Promise<SerializedSrsDeck | null> {
+    const now = new Date();
+    const rows = await this.prisma.$queryRaw<DeckMetricsRow[]>(Prisma.sql`
+      SELECT
+        d.id,
+        d.name,
+        d.is_default AS "isDefault",
+        d.request_retention AS "requestRetention",
+        d.source_type AS "sourceType",
+        d.source_ref_id AS "sourceRefId",
+        d.created_at AS "createdAt",
+        COUNT(c.id)::int AS "cardCount",
+        COUNT(c.id) FILTER (
+          WHERE c.is_suspended = false
+            AND (c.state = 0 OR (c.state IN (1, 2, 3) AND c.due <= ${now}))
+        )::int AS "dueCount",
+        COUNT(c.id) FILTER (WHERE c.state = 0)::int AS "newCount",
+        COUNT(c.id) FILTER (WHERE c.state IN (1, 3))::int AS "learningCount",
+        COUNT(c.id) FILTER (WHERE c.state = 2)::int AS "reviewCount",
+        COUNT(c.id) FILTER (WHERE c.is_leech = true)::int AS "leechCount"
+      FROM srs_decks d
+      LEFT JOIN srs_cards c
+        ON c.deck_id = d.id AND c.user_id = d.user_id
+      WHERE d.user_id = ${userId}::uuid AND d.id = ${deckId}::uuid
+      GROUP BY
+        d.id,
+        d.name,
+        d.is_default,
+        d.request_retention,
+        d.source_type,
+        d.source_ref_id,
+        d.created_at
+      LIMIT 1
+    `);
+
+    return rows[0] ? serializeDeckRow(rows[0]) : null;
+  }
+
+  async listDecks(userId: string): Promise<SerializedSrsDeck[]> {
     await this.ensureDefaultDeck(userId);
     const now = new Date();
 
-    const [decks, dueCountsRaw] = await Promise.all([
-      this.prisma.srsDeck.findMany({
-        where: { userId },
-        orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }],
-        include: {
-          _count: { select: { cards: true } },
-        },
-      }),
-      this.prisma.srsCard.groupBy({
-        by: ['deckId'],
-        where: {
-          userId,
-          isSuspended: false,
-          OR: [{ state: 0 }, { state: { in: [1, 2, 3] }, due: { lte: now } }],
-        },
-        _count: { _all: true },
-      }),
-    ]);
+    const rows = await this.prisma.$queryRaw<DeckMetricsRow[]>(Prisma.sql`
+      SELECT
+        d.id,
+        d.name,
+        d.is_default AS "isDefault",
+        d.request_retention AS "requestRetention",
+        d.source_type AS "sourceType",
+        d.source_ref_id AS "sourceRefId",
+        d.created_at AS "createdAt",
+        COUNT(c.id)::int AS "cardCount",
+        COUNT(c.id) FILTER (
+          WHERE c.is_suspended = false
+            AND (c.state = 0 OR (c.state IN (1, 2, 3) AND c.due <= ${now}))
+        )::int AS "dueCount",
+        COUNT(c.id) FILTER (WHERE c.state = 0)::int AS "newCount",
+        COUNT(c.id) FILTER (WHERE c.state IN (1, 3))::int AS "learningCount",
+        COUNT(c.id) FILTER (WHERE c.state = 2)::int AS "reviewCount",
+        COUNT(c.id) FILTER (WHERE c.is_leech = true)::int AS "leechCount"
+      FROM srs_decks d
+      LEFT JOIN srs_cards c
+        ON c.deck_id = d.id AND c.user_id = d.user_id
+      WHERE d.user_id = ${userId}::uuid
+      GROUP BY
+        d.id,
+        d.name,
+        d.is_default,
+        d.request_retention,
+        d.source_type,
+        d.source_ref_id,
+        d.created_at
+      ORDER BY
+        d.is_default DESC,
+        (CASE WHEN d.source_type IS NULL THEN 0 ELSE 1 END) ASC,
+        d.created_at DESC
+    `);
 
-    const dueCountByDeck = new Map<string, number>(
-      dueCountsRaw.map((row) => [row.deckId, row._count._all]),
-    );
-
-    return decks.map((deck) => ({
-      id: deck.id,
-      name: deck.name,
-      isDefault: deck.isDefault,
-      requestRetention: Number(deck.requestRetention.toFixed(2)),
-      sourceType: deck.sourceType,
-      sourceRefId: deck.sourceRefId,
-      createdAt: deck.createdAt.toISOString(),
-      cardCount: deck._count.cards,
-      dueCount: dueCountByDeck.get(deck.id) ?? 0,
-      _count: deck._count,
-    }));
+    return rows.map((row) => serializeDeckRow(row));
   }
 
-  async createDeck(userId: string, dto: CreateDeckDto) {
-    const existingCount = await this.prisma.srsDeck.count({ where: { userId } });
-    const retention = clampRequestRetention(dto.requestRetention);
+  async createDeck(userId: string, dto: CreateDeckDto): Promise<SerializedSrsDeck> {
+    const trimmedName = (dto.name ?? '').trim();
+    if (!trimmedName || trimmedName.length > 120) {
+      throw new ApiException(
+        'VALIDATION_ERROR',
+        'Tên bộ thẻ phải từ 1 đến 120 ký tự',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    await this.ensureDefaultDeck(userId);
+
+    const duplicate = await this.prisma.srsDeck.findFirst({
+      where: {
+        userId,
+        name: { equals: trimmedName, mode: 'insensitive' },
+      },
+      select: { id: true },
+    });
+    if (duplicate) {
+      throw new ApiException(
+        'SRS_DECK_EXISTS',
+        'Tên bộ thẻ đã tồn tại, vui lòng chọn tên khác',
+        HttpStatus.CONFLICT,
+        { existingDeckId: duplicate.id },
+      );
+    }
+
+    const retention = clampDeckRetention(dto.requestRetention);
 
     const deck = await this.prisma.srsDeck.create({
       data: {
         userId,
-        name: dto.name.trim(),
-        isDefault: existingCount === 0,
+        name: trimmedName,
+        isDefault: false,
         requestRetention: retention,
+        sourceType: null,
+        sourceRefId: null,
       },
     });
 
@@ -366,10 +615,258 @@ export class SrsService {
       requestRetention: Number(deck.requestRetention.toFixed(2)),
       sourceType: deck.sourceType,
       sourceRefId: deck.sourceRefId,
-      createdAt: deck.createdAt.toISOString(),
       cardCount: 0,
       dueCount: 0,
-      _count: { cards: 0 },
+      newCount: 0,
+      learningCount: 0,
+      reviewCount: 0,
+      leechCount: 0,
+      createdAt: deck.createdAt.toISOString(),
+    };
+  }
+
+  async updateDeck(
+    userId: string,
+    deckId: string,
+    dto: UpdateDeckDto,
+  ): Promise<SerializedSrsDeck> {
+    if (!isValidUuid(deckId)) {
+      throw new ApiException(
+        'SRS_001',
+        'Không tìm thấy bộ thẻ hoặc bộ thẻ không thuộc người dùng',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    const existing = await this.prisma.srsDeck.findFirst({
+      where: { id: deckId, userId },
+      select: { id: true, name: true },
+    });
+
+    if (!existing) {
+      throw new ApiException(
+        'SRS_001',
+        'Không tìm thấy bộ thẻ hoặc bộ thẻ không thuộc người dùng',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    const data: Prisma.SrsDeckUpdateInput = {};
+
+    if (dto.name !== undefined) {
+      const trimmedName = dto.name.trim();
+      if (!trimmedName || trimmedName.length > 120) {
+        throw new ApiException(
+          'VALIDATION_ERROR',
+          'Tên bộ thẻ phải từ 1 đến 120 ký tự',
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+
+      const duplicate = await this.prisma.srsDeck.findFirst({
+        where: {
+          userId,
+          id: { not: existing.id },
+          name: { equals: trimmedName, mode: 'insensitive' },
+        },
+        select: { id: true },
+      });
+
+      if (duplicate) {
+        throw new ApiException(
+          'SRS_DECK_EXISTS',
+          'Tên bộ thẻ đã tồn tại, vui lòng chọn tên khác',
+          HttpStatus.CONFLICT,
+          { existingDeckId: duplicate.id },
+        );
+      }
+
+      data.name = trimmedName;
+    }
+
+    if (dto.requestRetention !== undefined) {
+      data.requestRetention = clampDeckRetention(dto.requestRetention);
+    }
+
+    if (Object.keys(data).length > 0) {
+      await this.prisma.srsDeck.update({
+        where: { id: existing.id },
+        data,
+      });
+    }
+
+    const hydrated = await this.getDeckWithMetrics(userId, existing.id);
+    if (!hydrated) {
+      throw new ApiException(
+        'SRS_001',
+        'Không tìm thấy bộ thẻ hoặc bộ thẻ không thuộc người dùng',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    return hydrated;
+  }
+
+  async deleteDeck(
+    userId: string,
+    deckId: string,
+    query: DeleteDeckQueryDto,
+  ): Promise<DeleteDeckResult> {
+    if (!isValidUuid(deckId)) {
+      throw new ApiException(
+        'SRS_001',
+        'Không tìm thấy bộ thẻ hoặc bộ thẻ không thuộc người dùng',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    const deck = await this.prisma.srsDeck.findFirst({
+      where: { id: deckId, userId },
+      select: { id: true, isDefault: true },
+    });
+
+    if (!deck) {
+      throw new ApiException(
+        'SRS_001',
+        'Không tìm thấy bộ thẻ hoặc bộ thẻ không thuộc người dùng',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    if (deck.isDefault) {
+      throw new ApiException(
+        'CANNOT_DELETE_DEFAULT_DECK',
+        'Không thể xóa bộ thẻ mặc định',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    const mode: DeleteDeckMode = query.mode ?? 'move';
+
+    return this.prisma.$transaction(async (tx) => {
+      if (mode === 'delete_cards') {
+        const deletedCards = await tx.srsCard.deleteMany({
+          where: { deckId: deck.id, userId },
+        });
+        await tx.srsDeck.delete({
+          where: { id: deck.id },
+        });
+        return {
+          deleted: true,
+          id: deck.id,
+          movedCardsCount: 0,
+          deletedCardsCount: deletedCards.count,
+          targetDeckId: null,
+        };
+      }
+
+      let resolvedTargetDeckId: string;
+
+      if (query.targetDeckId) {
+        if (query.targetDeckId === deck.id) {
+          throw new ApiException(
+            'INVALID_TARGET_DECK',
+            'Bộ thẻ đích không được trùng với bộ thẻ đang xóa',
+            HttpStatus.BAD_REQUEST,
+          );
+        }
+
+        const targetDeck = await tx.srsDeck.findFirst({
+          where: { id: query.targetDeckId, userId },
+          select: { id: true },
+        });
+        if (!targetDeck) {
+          throw new ApiException(
+            'SRS_001',
+            'Không tìm thấy bộ thẻ đích hoặc bộ thẻ không thuộc người dùng',
+            HttpStatus.NOT_FOUND,
+          );
+        }
+        resolvedTargetDeckId = targetDeck.id;
+      } else {
+        let fallbackDeck = await tx.srsDeck.findFirst({
+          where: { userId, isDefault: true, id: { not: deck.id } },
+          orderBy: { createdAt: 'asc' },
+          select: { id: true },
+        });
+        if (!fallbackDeck) {
+          fallbackDeck = await tx.srsDeck.findFirst({
+            where: { userId, id: { not: deck.id } },
+            orderBy: { createdAt: 'asc' },
+            select: { id: true },
+          });
+        }
+        if (!fallbackDeck) {
+          fallbackDeck = await tx.srsDeck.create({
+            data: {
+              userId,
+              name: 'Bộ thẻ chính JLPT N5–N2',
+              isDefault: true,
+              requestRetention: DEFAULT_REQUEST_RETENTION,
+            },
+            select: { id: true },
+          });
+        }
+        resolvedTargetDeckId = fallbackDeck.id;
+      }
+
+      const moved = await tx.srsCard.updateMany({
+        where: { deckId: deck.id, userId },
+        data: { deckId: resolvedTargetDeckId },
+      });
+
+      await tx.srsDeck.delete({
+        where: { id: deck.id },
+      });
+
+      return {
+        deleted: true,
+        id: deck.id,
+        movedCardsCount: moved.count,
+        deletedCardsCount: 0,
+        targetDeckId: resolvedTargetDeckId,
+      };
+    });
+  }
+
+  async moveCards(userId: string, dto: MoveCardsDto): Promise<MoveCardsResult> {
+    const targetDeck = await this.prisma.srsDeck.findFirst({
+      where: { id: dto.targetDeckId, userId },
+      select: { id: true, name: true },
+    });
+
+    if (!targetDeck) {
+      throw new ApiException(
+        'SRS_001',
+        'Không tìm thấy bộ thẻ đích hoặc bộ thẻ không thuộc người dùng',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    const uniqueCardIds = Array.from(new Set(dto.cardIds));
+
+    const result = await this.prisma.srsCard.updateMany({
+      where: {
+        id: { in: uniqueCardIds },
+        userId,
+      },
+      data: {
+        deckId: targetDeck.id,
+      },
+    });
+
+    if (result.count === 0) {
+      throw new ApiException(
+        'SRS_001',
+        'Không tìm thấy thẻ hoặc thẻ không thuộc người dùng',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    return {
+      movedCount: result.count,
+      targetDeckId: targetDeck.id,
+      targetDeckName: targetDeck.name,
     };
   }
 
@@ -489,6 +986,9 @@ export class SrsService {
   }
 
   async createCard(userId: string, dto: CreateCardDto) {
+    const sourceType = (dto.sourceType || 'custom').trim();
+    const sourceRefId = dto.sourceRefId?.trim() ? dto.sourceRefId.trim() : null;
+
     let targetDeckId = dto.deckId;
 
     if (targetDeckId) {
@@ -503,13 +1003,7 @@ export class SrsService {
           HttpStatus.NOT_FOUND,
         );
       }
-    } else {
-      const defaultDeck = await this.ensureDefaultDeck(userId);
-      targetDeckId = defaultDeck.id;
     }
-
-    const sourceType = (dto.sourceType || 'custom').trim();
-    const sourceRefId = dto.sourceRefId?.trim() ? dto.sourceRefId.trim() : null;
 
     if (sourceRefId) {
       const duplicate = await this.prisma.srsCard.findFirst({
@@ -528,6 +1022,14 @@ export class SrsService {
           { existingCardId: duplicate.id },
         );
       }
+    }
+
+    if (!targetDeckId) {
+      const routedDeck = await this.resolveAutoDeckForSourceType(
+        userId,
+        sourceType,
+      );
+      targetDeckId = routedDeck.id;
     }
 
     try {
@@ -788,6 +1290,8 @@ export class SrsService {
       };
     });
 
+    await this.gamificationService.incrementWeeklyXp(userId, xpEarned);
+
     if (normalizedIdemKey) {
       await this.redis.setIdempotent(userId, normalizedIdemKey, txResult);
     }
@@ -809,7 +1313,9 @@ export class SrsService {
     if (query.state !== undefined) {
       andFilters.push({ state: query.state });
     }
-    if (query.leech !== undefined) {
+    if (query.leechOnly === true) {
+      andFilters.push({ isLeech: true });
+    } else if (query.leech !== undefined) {
       andFilters.push({ isLeech: query.leech });
     }
     if (query.suspended !== undefined) {
@@ -949,6 +1455,48 @@ export class SrsService {
     });
 
     return { deleted: true, id: existing.id };
+  }
+
+  async resetLeech(userId: string, cardId: string): Promise<SerializedSrsCard> {
+    if (!isValidUuid(cardId)) {
+      throw new ApiException(
+        'SRS_001',
+        'Không tìm thấy thẻ hoặc thẻ không thuộc người dùng',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    const existing = await this.prisma.srsCard.findFirst({
+      where: { id: cardId, userId },
+      select: { id: true },
+    });
+
+    if (!existing) {
+      throw new ApiException(
+        'SRS_001',
+        'Không tìm thấy thẻ hoặc thẻ không thuộc người dùng',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    const updated = await this.prisma.srsCard.update({
+      where: { id: existing.id },
+      data: {
+        isLeech: false,
+        lapses: 0,
+        isSuspended: false,
+        state: 0,
+        due: new Date(),
+        stability: 0,
+        difficulty: 0,
+        elapsedDays: 0,
+        scheduledDays: 0,
+        reps: 0,
+        lastReview: null,
+      },
+    });
+
+    return serializeCard(updated);
   }
 
   async getStats(userId: string) {

@@ -4,6 +4,7 @@ import * as bcrypt from 'bcryptjs';
 import { createHash, randomBytes, randomUUID } from 'crypto';
 import { ApiException } from '../common/http-exception.filter';
 import { PrismaService } from '../prisma/prisma.service';
+import { getJwtAccessSecret } from './auth-secrets';
 import type { JwtPayload } from './auth.types';
 import type { LoginDto, RegisterDto } from './dto/auth.dto';
 
@@ -244,20 +245,37 @@ export class AuthService {
     const newTokenHash = this.hashToken(newRawRefreshToken);
     const newExpiresAt = new Date(now.getTime() + REFRESH_TTL_MS);
 
-    await this.prisma.$transaction([
-      this.prisma.refreshToken.update({
-        where: { id: stored.id },
+    // Atomic single-use claim prevents concurrent refresh replay race conditions
+    const claimed = await this.prisma.$transaction(async (tx) => {
+      const claim = await tx.refreshToken.updateMany({
+        where: { id: stored.id, revokedAt: null },
         data: { revokedAt: now },
-      }),
-      this.prisma.refreshToken.create({
+      });
+      if (claim.count === 0) {
+        await tx.refreshToken.updateMany({
+          where: { familyId: stored.familyId, revokedAt: null },
+          data: { revokedAt: now },
+        });
+        return false;
+      }
+      await tx.refreshToken.create({
         data: {
           userId: stored.userId,
           tokenHash: newTokenHash,
           familyId: stored.familyId,
           expiresAt: newExpiresAt,
         },
-      }),
-    ]);
+      });
+      return true;
+    });
+
+    if (!claimed) {
+      throw new ApiException(
+        'AUTH_001',
+        'Phát hiện tái sử dụng Refresh Token. Toàn bộ phiên đã bị thu hồi.',
+        HttpStatus.UNAUTHORIZED,
+      );
+    }
 
     const accessToken = await this.signAccessToken({
       sub: stored.user.id,
@@ -313,9 +331,7 @@ export class AuthService {
 
   private async signAccessToken(payload: JwtPayload): Promise<string> {
     return this.jwtService.signAsync(payload, {
-      secret:
-        process.env.JWT_ACCESS_SECRET ||
-        'dev-access-secret-kotoflow-32chars-minimum',
+      secret: getJwtAccessSecret(),
       expiresIn: '15m',
     });
   }

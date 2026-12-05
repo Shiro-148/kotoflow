@@ -104,6 +104,15 @@ export class ExportExamSrsDto {
   @IsArray()
   @IsUUID(undefined, { each: true })
   questionIds?: string[];
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description:
+      'Bộ thẻ đích tùy chọn (nếu bỏ trống sẽ tự tìm/tạo bộ thẻ "Câu sai: <tên đề>")',
+  })
+  @IsOptional()
+  @IsUUID()
+  deckId?: string;
 }
 
 // ======================================================
@@ -502,6 +511,7 @@ export interface ExamAttemptResultDto {
 
 export interface ExportExamSrsResponseDto {
   deckId: string;
+  deckName?: string;
   addedCount: number;
   skippedCount: number;
   totalMissed: number;

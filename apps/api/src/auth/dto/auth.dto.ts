@@ -13,6 +13,7 @@ export const JLPT_LEVELS = ['N5', 'N4', 'N3', 'N2'] as const;
 export class RegisterDto {
   @ApiProperty({ example: 'minhanh@example.com' })
   @IsEmail({}, { message: 'Email không hợp lệ' })
+  @MaxLength(254)
   email: string;
 
   @ApiProperty({ example: 'SecurePass123!', minLength: 8 })
@@ -41,10 +42,12 @@ export class RegisterDto {
 export class LoginDto {
   @ApiProperty({ example: 'learner@kotoflow.local' })
   @IsEmail({}, { message: 'Email không hợp lệ' })
+  @MaxLength(254)
   email: string;
 
   @ApiProperty({ example: 'Learner123!' })
   @IsString()
   @MinLength(1, { message: 'Vui lòng nhập mật khẩu' })
+  @MaxLength(128)
   password: string;
 }

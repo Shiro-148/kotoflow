@@ -5,11 +5,13 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { ArrowRight, Eye, EyeOff, UserPlus } from 'lucide-react';
 import { useAuth } from '@/components/auth-provider';
+import { useImeGuard } from '@/hooks/use-ime-guard';
 import { ApiError } from '@/lib/api';
 
 export default function RegisterPage() {
   const { register, isAuthenticated, isLoading } = useAuth();
   const router = useRouter();
+  const { isComposing, imeProps, isEventComposing } = useImeGuard();
 
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
@@ -27,6 +29,7 @@ export default function RegisterPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (isComposing) return;
     setError(null);
 
     if (!displayName.trim()) {
@@ -62,23 +65,28 @@ export default function RegisterPage() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#FCF9F0] text-[#1E293B]">
+    <div className="flex min-h-dvh flex-col bg-[#FCF9F0] text-[#1E293B]">
       <header className="border-b border-[#E7E0CC] bg-[#FCF9F0]">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-6">
-          <Link href="/" className="flex items-center gap-2.5">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
+          <Link href="/" className="flex shrink-0 items-center gap-2 sm:gap-2.5">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl border-[1.5px] border-[#1E293B] bg-[#FACC15] text-base font-extrabold text-[#1E293B] shadow-[2px_2px_0_#1E293B]">
               言
             </span>
-            <span className="text-xl font-extrabold tracking-tight">KotoFlow</span>
+            <span className="whitespace-nowrap text-lg font-extrabold tracking-tight sm:text-xl">
+              KotoFlow
+            </span>
           </Link>
-          <Link href="/login" className="kf-btn-outline px-4 py-1.5 text-sm font-bold">
+          <Link
+            href="/login"
+            className="kf-btn-outline inline-flex min-h-[40px] shrink-0 items-center whitespace-nowrap px-3 py-1.5 text-xs font-bold sm:px-4 sm:text-sm"
+          >
             Đăng nhập
           </Link>
         </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-4 py-10">
-        <div className="kf-card kf-shadow p-6 sm:p-8">
+      <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-4 py-6 sm:py-10">
+        <div className="kf-card kf-shadow p-5 sm:p-8">
           <div className="mb-6">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-[#1E293B] bg-[#D1FAE5] px-3 py-1 text-xs font-extrabold text-[#065F46]">
               <UserPlus className="h-3.5 w-3.5" />
@@ -112,8 +120,12 @@ export default function RegisterPage() {
                 required
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && isEventComposing(e)) e.preventDefault();
+                }}
+                {...imeProps}
                 placeholder="VD: Minh Anh"
-                className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] px-3.5 py-2.5 text-sm font-medium text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:bg-white focus:ring-2 focus:ring-[#FACC15]"
+                className="min-h-[44px] w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] px-3.5 py-2.5 text-base font-medium text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:bg-white focus:ring-2 focus:ring-[#FACC15] sm:text-sm"
               />
             </div>
 
@@ -129,7 +141,7 @@ export default function RegisterPage() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="ban@example.com"
-                className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] px-3.5 py-2.5 text-sm font-medium text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:bg-white focus:ring-2 focus:ring-[#FACC15]"
+                className="min-h-[44px] w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] px-3.5 py-2.5 text-base font-medium text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:bg-white focus:ring-2 focus:ring-[#FACC15] sm:text-sm"
               />
             </div>
 
@@ -147,12 +159,12 @@ export default function RegisterPage() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] py-2.5 pl-3.5 pr-11 text-sm font-medium text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:bg-white focus:ring-2 focus:ring-[#FACC15]"
+                  className="min-h-[44px] w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] py-2.5 pl-3.5 pr-12 text-base font-medium text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:bg-white focus:ring-2 focus:ring-[#FACC15] sm:text-sm"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((v) => !v)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#57534E] hover:text-[#1E293B]"
+                  className="absolute right-1.5 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-[#57534E] hover:bg-[#FBF2D5]/70 hover:text-[#1E293B]"
                   aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
                 >
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -175,17 +187,17 @@ export default function RegisterPage() {
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="••••••••"
-                className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] px-3.5 py-2.5 text-sm font-medium text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:bg-white focus:ring-2 focus:ring-[#FACC15]"
+                className="min-h-[44px] w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] px-3.5 py-2.5 text-base font-medium text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:bg-white focus:ring-2 focus:ring-[#FACC15] sm:text-sm"
               />
             </div>
 
             <button
               type="submit"
               disabled={submitting}
-              className="kf-btn-ink mt-2 flex w-full items-center justify-center gap-2 py-3 text-sm font-extrabold disabled:opacity-60"
+              className="kf-btn-ink mt-2 flex min-h-[44px] w-full items-center justify-center gap-2 px-4 py-3 text-sm font-extrabold disabled:opacity-60"
             >
               {submitting ? 'Đang khởi tạo tài khoản...' : 'Tạo tài khoản & Thiết lập lộ trình'}
-              {!submitting && <ArrowRight className="h-4 w-4" />}
+              {!submitting && <ArrowRight className="h-4 w-4 shrink-0" />}
             </button>
           </form>
 

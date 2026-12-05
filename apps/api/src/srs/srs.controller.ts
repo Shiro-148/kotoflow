@@ -19,10 +19,13 @@ import { ok } from '../common/api-response';
 import {
   CreateCardDto,
   CreateDeckDto,
+  DeleteDeckQueryDto,
   GetDueCardsQueryDto,
   ListCardsQueryDto,
+  MoveCardsDto,
   ReviewCardDto,
   UpdateCardDto,
+  UpdateDeckDto,
 } from './dto/srs.dto';
 import { SrsService } from './srs.service';
 
@@ -41,10 +44,34 @@ export class SrsController {
   }
 
   @Post('decks')
-  @ApiOperation({ summary: 'Create a new SRS deck' })
+  @ApiOperation({ summary: 'Create a new custom SRS deck' })
   async createDeck(@CurrentUser('id') userId: string, @Body() dto: CreateDeckDto) {
     const deck = await this.srsService.createDeck(userId, dto);
     return ok(deck);
+  }
+
+  @Patch('decks/:id')
+  @ApiOperation({ summary: 'Rename an owned SRS deck or update its target retention' })
+  async updateDeck(
+    @CurrentUser('id') userId: string,
+    @Param('id') deckId: string,
+    @Body() dto: UpdateDeckDto,
+  ) {
+    const deck = await this.srsService.updateDeck(userId, deckId, dto);
+    return ok(deck);
+  }
+
+  @Delete('decks/:id')
+  @ApiOperation({
+    summary: 'Delete a non-default SRS deck (mode=move transfers cards; mode=delete_cards removes cards)',
+  })
+  async deleteDeck(
+    @CurrentUser('id') userId: string,
+    @Param('id') deckId: string,
+    @Query() query: DeleteDeckQueryDto,
+  ) {
+    const result = await this.srsService.deleteDeck(userId, deckId, query ?? {});
+    return ok(result);
   }
 
   @Get('due')
@@ -60,10 +87,18 @@ export class SrsController {
   }
 
   @Post('cards')
-  @ApiOperation({ summary: 'Add a new SRS card to default or specified deck' })
+  @ApiOperation({ summary: 'Add a new SRS card to explicit or smart auto-routed deck' })
   async createCard(@CurrentUser('id') userId: string, @Body() dto: CreateCardDto) {
     const card = await this.srsService.createCard(userId, dto);
     return ok(card);
+  }
+
+  @Post('cards/move')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Bulk move owned SRS cards into another owned deck' })
+  async moveCards(@CurrentUser('id') userId: string, @Body() dto: MoveCardsDto) {
+    const result = await this.srsService.moveCards(userId, dto);
+    return ok(result);
   }
 
   @Post('cards/:id/review')
@@ -112,11 +147,30 @@ export class SrsController {
     return ok(result);
   }
 
+  @Post('cards/:id/reset-leech')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Reset a leech SRS card back to fresh New state (isLeech=false, lapses=0)',
+  })
+  async resetLeech(@CurrentUser('id') userId: string, @Param('id') cardId: string) {
+    const updated = await this.srsService.resetLeech(userId, cardId);
+    return ok(updated);
+  }
+
   @Get('stats')
   @ApiOperation({
-    summary: 'Get SRS statistics: state breakdown, True Retention Rate, and 7-day forecast',
+    summary: 'Get SRS statistics: state breakdown, True Retention Rate, leech count, and 7-day forecast',
   })
   async getStats(@CurrentUser('id') userId: string) {
+    const stats = await this.srsService.getStats(userId);
+    return ok(stats);
+  }
+
+  @Get('summary')
+  @ApiOperation({
+    summary: 'Alias for SRS statistics summary including leechCount',
+  })
+  async getSummary(@CurrentUser('id') userId: string) {
     const stats = await this.srsService.getStats(userId);
     return ok(stats);
   }

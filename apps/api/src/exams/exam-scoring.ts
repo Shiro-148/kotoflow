@@ -22,6 +22,7 @@ export interface ScoringSectionInput {
 }
 
 export interface ScoringExamConfig {
+  jlptLevel?: string | null;
   passTotalScore: number;
   passSectionMinScore: number;
 }
@@ -38,6 +39,7 @@ export interface ExamDiagnosticSection {
   sortOrder: number;
   score: number;
   maxScore: number;
+  minScore?: number;
   correctCount: number;
   totalCount: number;
   passedMin: boolean;
@@ -179,11 +181,14 @@ export function gradeJlptExam(params: {
         : 0;
     const score = Math.max(0, Math.min(maxScore, rawScaledScore));
 
+    // Scale section cutoff proportionally for 120-pt combined N4/N5 sections (19/60 -> 38/120)
+    const sectionMinScore =
+      maxScore !== 60
+        ? Math.round(exam.passSectionMinScore * (maxScore / 60))
+        : exam.passSectionMinScore;
+
     // Only non-empty sections are subject to the JLPT section cutoff (điểm liệt)
-    const passedMin = totalCount === 0 ? true : score >= exam.passSectionMinScore;
-    if (totalCount > 0 && !passedMin) {
-      failedSections.push(sectionNumber);
-    }
+    const passedMin = totalCount === 0 ? true : score >= sectionMinScore;
 
     diagnosticSections.push({
       sectionId: section.id,
@@ -192,10 +197,47 @@ export function gradeJlptExam(params: {
       sortOrder: sectionNumber,
       score,
       maxScore,
+      minScore: sectionMinScore,
       correctCount,
       totalCount,
       passedMin,
     });
+  }
+
+  // Official JLPT N4/N5 rule: Language Knowledge (Vocab/Kanji) + Grammar/Reading are evaluated
+  // as a combined 120-pt group with cutoff 38/120 (= 2 * passSectionMinScore), while Listening is 19/60.
+  const normalizedLevel = (exam.jlptLevel || '').trim().toUpperCase();
+  const isN4OrN5 = normalizedLevel === 'N4' || normalizedLevel === 'N5';
+  const nonListeningSections = diagnosticSections.filter(
+    (s) => s.sectionType.toLowerCase() !== 'listening' && s.totalCount > 0,
+  );
+  const useCombinedLanguageCutoff =
+    isN4OrN5 &&
+    nonListeningSections.length >= 2 &&
+    nonListeningSections.every((s) => s.maxScore <= 60);
+
+  if (useCombinedLanguageCutoff) {
+    const combinedMax = nonListeningSections.reduce(
+      (sum, s) => sum + s.maxScore,
+      0,
+    );
+    const combinedScore = nonListeningSections.reduce(
+      (sum, s) => sum + s.score,
+      0,
+    );
+    const combinedMin = Math.round(
+      exam.passSectionMinScore * (combinedMax / 60),
+    );
+    const combinedPassed = combinedScore >= combinedMin;
+    for (const sec of nonListeningSections) {
+      sec.passedMin = combinedPassed;
+    }
+  }
+
+  for (const sec of diagnosticSections) {
+    if (sec.totalCount > 0 && !sec.passedMin) {
+      failedSections.push(sec.sortOrder);
+    }
   }
 
   const scoreSection1 = diagnosticSections[0]?.score ?? 0;

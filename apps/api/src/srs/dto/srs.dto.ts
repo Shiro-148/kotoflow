@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
   IsArray,
   IsBoolean,
   IsIn,
@@ -28,20 +29,88 @@ const toOptionalBoolean = ({ value }: { value: unknown }) => {
   return value;
 };
 
+const trimString = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim() : value;
+
+const emptyStringToUndefined = ({ value }: { value: unknown }) => {
+  if (typeof value === 'string' && value.trim() === '') return undefined;
+  return value;
+};
+
+export const DELETE_DECK_MODES = ['move', 'delete_cards'] as const;
+export type DeleteDeckMode = (typeof DELETE_DECK_MODES)[number];
+
 export class CreateDeckDto {
-  @ApiProperty({ example: 'Từ vựng JLPT N4' })
+  @ApiProperty({ example: 'Từ vựng JLPT N4', minLength: 1, maxLength: 120 })
+  @Transform(trimString)
   @IsString()
   @MinLength(1)
   @MaxLength(120)
   name: string;
 
-  @ApiPropertyOptional({ example: 0.9, minimum: 0.7, maximum: 0.99 })
+  @ApiPropertyOptional({ example: 0.9, minimum: 0.7, maximum: 0.97 })
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
   @Min(0.7)
-  @Max(0.99)
+  @Max(0.97)
   requestRetention?: number;
+}
+
+export class UpdateDeckDto {
+  @ApiPropertyOptional({ example: 'N2 Giao tiếp', minLength: 1, maxLength: 120 })
+  @IsOptional()
+  @Transform(trimString)
+  @IsString()
+  @MinLength(1)
+  @MaxLength(120)
+  name?: string;
+
+  @ApiPropertyOptional({ example: 0.9, minimum: 0.7, maximum: 0.97 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0.7)
+  @Max(0.97)
+  requestRetention?: number;
+}
+
+export class DeleteDeckQueryDto {
+  @ApiPropertyOptional({
+    enum: DELETE_DECK_MODES,
+    default: 'move',
+    description:
+      'move = chuyển thẻ sang bộ đích (hoặc bộ mặc định); delete_cards = xóa luôn thẻ trong bộ',
+  })
+  @IsOptional()
+  @Transform(emptyStringToUndefined)
+  @IsIn(DELETE_DECK_MODES)
+  mode?: DeleteDeckMode;
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Bộ thẻ đích khi mode=move (bỏ trống sẽ chuyển về Bộ thẻ mặc định)',
+  })
+  @IsOptional()
+  @Transform(emptyStringToUndefined)
+  @IsUUID()
+  targetDeckId?: string;
+}
+
+export class MoveCardsDto {
+  @ApiProperty({
+    type: [String],
+    description: 'Danh sách UUID các thẻ cần chuyển (1..200)',
+  })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(200)
+  @IsUUID(undefined, { each: true })
+  cardIds: string[];
+
+  @ApiProperty({ format: 'uuid', description: 'UUID bộ thẻ đích thuộc người dùng' })
+  @IsUUID()
+  targetDeckId: string;
 }
 
 export class GetDueCardsQueryDto {
@@ -227,6 +296,15 @@ export class ListCardsQueryDto {
   @Transform(toOptionalBoolean)
   @IsBoolean()
   leech?: boolean;
+
+  @ApiPropertyOptional({
+    type: Boolean,
+    description: 'When true, return only leech cards (isLeech = true)',
+  })
+  @IsOptional()
+  @Transform(toOptionalBoolean)
+  @IsBoolean()
+  leechOnly?: boolean;
 
   @ApiPropertyOptional({ type: Boolean })
   @IsOptional()

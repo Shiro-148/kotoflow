@@ -233,9 +233,11 @@ function ExamResultContent() {
     sectionCards.reduce((sum, s) => sum + s.score, 0);
 
   const isPassed = Boolean(diagnostic?.passed ?? data?.attempt?.isPassed ?? false);
+  const isN4OrN5Exam =
+    data?.exam?.jlptLevel === 'N4' || data?.exam?.jlptLevel === 'N5';
   const failedSectionMin = Boolean(
     diagnostic?.failedSectionMin ??
-      sectionCards.some((s) => s.totalCount > 0 && s.score < passSectionMinScore),
+      sectionCards.some((s) => s.totalCount > 0 && s.passedMin === false),
   );
 
   const xpEarned =
@@ -308,14 +310,14 @@ function ExamResultContent() {
     <div className="min-h-screen bg-[#FCF9F0] text-[#1E293B]">
       <AppNavbar />
 
-      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
         {/* Back Breadcrumb */}
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <Link
             href="/exams"
-            className="inline-flex items-center gap-1.5 text-sm font-extrabold text-[#57534E] hover:text-[#1E293B]"
+            className="inline-flex min-h-[40px] items-center gap-1.5 text-sm font-extrabold text-[#57534E] hover:text-[#1E293B]"
           >
-            <ArrowLeft className="h-4 w-4" />
+            <ArrowLeft className="h-4 w-4 shrink-0" />
             <span>Quay lại Phòng Thi Thử JLPT</span>
           </Link>
 
@@ -324,9 +326,9 @@ function ExamResultContent() {
               href={`/exams/${encodeURIComponent(data.exam.id)}/take?mode=${
                 data.attempt?.mode === 'practice' ? 'practice' : 'strict'
               }&restart=1`}
-              className="kf-btn-outline inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-extrabold"
+              className="kf-btn-outline inline-flex min-h-[40px] items-center gap-1.5 px-3.5 py-2 text-xs font-extrabold"
             >
-              <RotateCcw className="h-3.5 w-3.5" />
+              <RotateCcw className="h-3.5 w-3.5 shrink-0" />
               <span>Thi lại đề này</span>
             </Link>
           )}
@@ -342,13 +344,13 @@ function ExamResultContent() {
                 : 'border-[#DC2626] bg-[#FEE2E2] text-[#991B1B]'
             }`}
           >
-            <div className="flex items-center gap-2">
+            <div className="flex min-w-0 flex-1 items-start gap-2 sm:items-center">
               {toastMsg.type === 'success' ? (
-                <CheckCircle2 className="h-5 w-5 shrink-0" />
+                <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 sm:mt-0" />
               ) : (
-                <AlertTriangle className="h-5 w-5 shrink-0" />
+                <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 sm:mt-0" />
               )}
-              <span>{toastMsg.text}</span>
+              <span className="min-w-0 break-words">{toastMsg.text}</span>
             </div>
             {toastMsg.type === 'success' && (
               <Link
@@ -357,11 +359,11 @@ function ExamResultContent() {
                     ? `/srs/review?deckId=${encodeURIComponent(toastMsg.deckId)}&focus=1`
                     : '/srs/review'
                 }
-                className="inline-flex items-center gap-1 rounded-xl border border-[#1E293B] bg-white px-3 py-1.5 text-xs font-extrabold text-[#1E293B] hover:bg-[#FBF2D5]"
+                className="inline-flex min-h-[40px] shrink-0 items-center gap-1 rounded-xl border border-[#1E293B] bg-white px-3 py-1.5 text-xs font-extrabold text-[#1E293B] hover:bg-[#FBF2D5]"
               >
-                <Brain className="h-3.5 w-3.5" />
+                <Brain className="h-3.5 w-3.5 shrink-0" />
                 <span>{toastMsg.deckId ? 'Ôn ngay bộ từ đề này' : 'Ôn FSRS ngay'}</span>
-                <ArrowRight className="h-3.5 w-3.5" />
+                <ArrowRight className="h-3.5 w-3.5 shrink-0" />
               </Link>
             )}
           </div>
@@ -392,40 +394,40 @@ function ExamResultContent() {
           <>
             {/* Verdict Hero Card */}
             <section
-              className={`kf-card kf-shadow mb-7 overflow-hidden p-6 sm:p-8 ${
+              className={`kf-card kf-shadow mb-6 overflow-hidden p-4 sm:mb-7 sm:p-6 lg:p-8 ${
                 isPassed ? 'bg-[#D1FAE5]/55' : 'bg-[#FEE2E2]/55'
               }`}
             >
-              <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
-                <div className="space-y-2.5">
+              <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-center lg:gap-6">
+                <div className="min-w-0 flex-1 space-y-2.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <JlptBadge level={data.exam.jlptLevel} prefix="JLPT " className="bg-white" />
                     <span className="rounded-full border border-[#1E293B] bg-white px-2.5 py-0.5 text-xs font-extrabold text-[#1E293B]">
                       {data.attempt.mode === 'practice' ? 'Luyện tập (Practice)' : 'Thi thật (Strict)'}
                     </span>
                     <span className="inline-flex items-center gap-1 rounded-full border border-[#1E293B] bg-[#FACC15] px-2.5 py-0.5 text-xs font-extrabold text-[#1E293B]">
-                      <Sparkles className="h-3 w-3" />+{xpEarned} XP
+                      <Sparkles className="h-3 w-3 shrink-0" />+{xpEarned} XP
                     </span>
                   </div>
 
-                  <h1 className="text-2xl font-extrabold tracking-tight text-[#1E293B] sm:text-3xl">
+                  <h1 className="break-words text-xl font-extrabold tracking-tight text-[#1E293B] sm:text-3xl">
                     {data.exam.title}
                   </h1>
 
-                  <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <div className="flex flex-wrap items-center gap-2.5 pt-1 sm:gap-3">
                     {isPassed ? (
-                      <span className="inline-flex items-center gap-2 rounded-2xl border-[1.5px] border-[#059669] bg-[#059669] px-4 py-1.5 text-base font-extrabold text-white shadow-[2px_2px_0_#1E293B]">
-                        <Award className="h-5 w-5" />
+                      <span className="inline-flex items-center gap-2 rounded-2xl border-[1.5px] border-[#059669] bg-[#059669] px-3.5 py-1.5 text-sm font-extrabold text-white shadow-[2px_2px_0_#1E293B] sm:px-4 sm:text-base">
+                        <Award className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" />
                         ĐẠT (PASSED)
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-2 rounded-2xl border-[1.5px] border-[#DC2626] bg-[#DC2626] px-4 py-1.5 text-base font-extrabold text-white shadow-[2px_2px_0_#1E293B]">
-                        <XCircle className="h-5 w-5" />
+                      <span className="inline-flex items-center gap-2 rounded-2xl border-[1.5px] border-[#DC2626] bg-[#DC2626] px-3.5 py-1.5 text-sm font-extrabold text-white shadow-[2px_2px_0_#1E293B] sm:px-4 sm:text-base">
+                        <XCircle className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" />
                         KHÔNG ĐẠT (FAILED)
                       </span>
                     )}
 
-                    <span className="text-sm font-bold text-[#334155]">
+                    <span className="text-xs font-bold text-[#334155] sm:text-sm">
                       Đúng {correctQuestionsCount}/{totalQuestions} câu · Chuẩn đỗ &gt;={' '}
                       {passTotalScore}/180
                     </span>
@@ -433,10 +435,12 @@ function ExamResultContent() {
 
                   {/* Explicit Section Cutoff (Điểm liệt) Warning */}
                   {!isPassed && failedSectionMin && (
-                    <div className="mt-2 inline-flex items-center gap-2 rounded-xl border-[1.5px] border-[#DC2626] bg-white px-3.5 py-2 text-xs font-extrabold text-[#DC2626]">
-                      <AlertTriangle className="h-4 w-4 shrink-0" />
-                      <span>
-                        Không đạt do điểm liệt (&lt; {passSectionMinScore}/60) ở ít nhất 1 phần thi
+                    <div className="mt-2 flex items-start gap-2 rounded-xl border-[1.5px] border-[#DC2626] bg-white px-3.5 py-2.5 text-xs font-extrabold text-[#DC2626]">
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                      <span className="min-w-0 break-words leading-relaxed">
+                        {isN4OrN5Exam
+                          ? `Không đạt do điểm liệt chuẩn JLPT ${data.exam.jlptLevel} (Ngôn ngữ+Đọc < ${passSectionMinScore * 2}/120 hoặc Nghe < ${passSectionMinScore}/60)`
+                          : `Không đạt do điểm liệt (< ${passSectionMinScore}/60) ở ít nhất 1 phần thi`}
                         {totalScore >= passTotalScore
                           ? ' dù tổng điểm đã vượt mức đỗ!'
                           : '.'}
@@ -446,16 +450,16 @@ function ExamResultContent() {
                 </div>
 
                 {/* Right Score Dial + 1-Click Export to SRS CTA */}
-                <div className="flex flex-col items-stretch gap-3 sm:min-w-[270px]">
+                <div className="flex w-full min-w-0 flex-col items-stretch gap-3 lg:w-auto lg:min-w-[290px]">
                   <div className="rounded-2xl border-[1.5px] border-[#1E293B] bg-white p-4 text-center shadow-[3px_3px_0_#1E293B]">
                     <div className="text-xs font-extrabold tracking-wide text-[#57534E] uppercase">
                       Tổng điểm quy đổi JLPT
                     </div>
                     <div className="mt-1 flex items-baseline justify-center gap-1">
-                      <span className="text-5xl font-extrabold tracking-tight text-[#1E293B]">
+                      <span className="text-4xl font-extrabold tracking-tight text-[#1E293B] sm:text-5xl">
                         {totalScore}
                       </span>
-                      <span className="text-xl font-extrabold text-[#57534E]">/ 180</span>
+                      <span className="text-lg font-extrabold text-[#57534E] sm:text-xl">/ 180</span>
                     </div>
                   </div>
 
@@ -464,12 +468,12 @@ function ExamResultContent() {
                       type="button"
                       disabled={exportSrsMutation.isPending}
                       onClick={() => exportSrsMutation.mutate()}
-                      className="kf-btn-ink inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-extrabold shadow-[3px_3px_0_#FACC15] disabled:opacity-60"
+                      className="kf-btn-ink inline-flex min-h-[44px] w-full items-center justify-center gap-2 px-4 py-3 text-sm font-extrabold shadow-[3px_3px_0_#FACC15] disabled:opacity-60"
                     >
                       {exportSrsMutation.isPending ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
+                        <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
                       ) : (
-                        <Plus className="h-4 w-4" />
+                        <Plus className="h-4 w-4 shrink-0" />
                       )}
                       <span>
                         {exportableMissedCount > 0
@@ -481,15 +485,15 @@ function ExamResultContent() {
 
                   {/* Sổ từ đề này Action Card alongside Missed Questions CTA */}
                   <div className="rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] p-3.5 shadow-[3px_3px_0_#1E293B]">
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#1E293B]">
-                        <Bookmark className="h-4 w-4 text-[#92400E]" />
+                        <Bookmark className="h-4 w-4 shrink-0 text-[#92400E]" />
                         <span>Sổ từ đề này ({examNotes.notes.length} từ)</span>
                       </div>
                       {examNotes.linkedDeck && (
                         <Link
                           href={`/srs/review?deckId=${encodeURIComponent(examNotes.linkedDeck.id)}&focus=1`}
-                          className="inline-flex items-center gap-1 text-[11px] font-extrabold text-[#059669] hover:underline"
+                          className="inline-flex shrink-0 items-center gap-1 text-[11px] font-extrabold text-[#059669] hover:underline"
                         >
                           <Layers className="h-3 w-3" />
                           <span>Ôn bộ này →</span>
@@ -497,13 +501,13 @@ function ExamResultContent() {
                       )}
                     </div>
 
-                    <div className="mt-2.5 flex flex-wrap gap-2">
+                    <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
                       <button
                         type="button"
                         onClick={() => setNotesDrawerOpen(true)}
-                        className="kf-btn-outline inline-flex flex-1 items-center justify-center gap-1.5 px-3 py-2 text-xs font-extrabold"
+                        className="kf-btn-outline inline-flex min-h-[44px] items-center justify-center gap-1.5 px-3 py-2 text-xs font-extrabold sm:min-h-[38px]"
                       >
-                        <Bookmark className="h-3.5 w-3.5 text-[#92400E]" />
+                        <Bookmark className="h-3.5 w-3.5 shrink-0 text-[#92400E]" />
                         <span>Mở Sổ từ</span>
                       </button>
                       <button
@@ -515,9 +519,9 @@ function ExamResultContent() {
                             setNotesDrawerOpen(true);
                           }
                         }}
-                        className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] bg-[#FACC15] px-3 py-2 text-xs font-extrabold text-[#1E293B] transition hover:bg-[#FDE047]"
+                        className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] bg-[#FACC15] px-3 py-2 text-xs font-extrabold text-[#1E293B] transition hover:bg-[#FDE047] sm:min-h-[38px]"
                       >
-                        <Brain className="h-3.5 w-3.5" />
+                        <Brain className="h-3.5 w-3.5 shrink-0" />
                         <span>Xuất bộ Flashcard (FSRS-5)</span>
                       </button>
                     </div>
@@ -527,31 +531,44 @@ function ExamResultContent() {
             </section>
 
             {/* 2-Column Diagnostic Charts: 3-Section Cutoff Bars + 5-Skill Breakdown */}
-            <div className="mb-8 grid gap-6 lg:grid-cols-2">
-              {/* 3 Section Score Progress Bars with 19/60 Cutoff Marker */}
-              <section className="kf-card kf-shadow p-6">
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="flex items-center gap-2 text-base font-extrabold text-[#1E293B]">
-                    <ClipboardList className="h-5 w-5 text-[#0369A1]" />
-                    Điểm 3 phần &amp; Mốc điểm liệt ({passSectionMinScore}/60)
+            <div className="mb-8 grid min-w-0 gap-5 sm:gap-6 lg:grid-cols-2">
+              {/* 3 Section Score Progress Bars with Cutoff Marker */}
+              <section className="kf-card kf-shadow min-w-0 p-4 sm:p-6">
+                <div className="flex items-start justify-between gap-2">
+                  <h2 className="flex items-start gap-2 text-sm font-extrabold text-[#1E293B] sm:text-base">
+                    <ClipboardList className="mt-0.5 h-5 w-5 shrink-0 text-[#0369A1]" />
+                    <span className="min-w-0 break-words leading-snug">
+                      {isN4OrN5Exam
+                        ? `Điểm từng phần · Liệt Ngôn ngữ+Đọc ${passSectionMinScore * 2}/120 · Nghe ${passSectionMinScore}/60`
+                        : `Điểm các phần & Mốc điểm liệt (${passSectionMinScore}/60)`}
+                    </span>
                   </h2>
                 </div>
 
                 <div className="mt-5 space-y-6">
                   {sectionCards.map((sec, idx) => {
                     const max = sec.maxScore || 60;
+                    const secMin =
+                      typeof sec.minScore === 'number'
+                        ? sec.minScore
+                        : Math.round(passSectionMinScore * (max / 60));
                     const scorePct = Math.min(100, Math.max(0, (sec.score / max) * 100));
-                    const cutoffPct = Math.min(100, Math.max(0, (passSectionMinScore / max) * 100));
-                    const belowCutoff = sec.totalCount > 0 && sec.score < passSectionMinScore;
+                    const cutoffPct = Math.min(100, Math.max(0, (secMin / max) * 100));
+                    const cutoffLabelLeft = Math.min(84, Math.max(16, cutoffPct));
+                    const belowCutoff =
+                      sec.totalCount > 0 &&
+                      (typeof sec.passedMin === 'boolean'
+                        ? !sec.passedMin
+                        : sec.score < secMin);
 
                     return (
-                      <div key={sec.sectionId || idx}>
-                        <div className="mb-1.5 flex items-baseline justify-between gap-2">
-                          <div className="min-w-0">
-                            <span className="text-sm font-extrabold text-[#1E293B]">
+                      <div key={sec.sectionId || idx} className="min-w-0">
+                        <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+                          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+                            <span className="break-words text-sm font-extrabold text-[#1E293B]">
                               {sec.title}
                             </span>
-                            <span className="ml-2 text-xs font-semibold text-[#57534E]">
+                            <span className="text-xs font-semibold text-[#57534E]">
                               ({sec.correctCount}/{sec.totalCount} đúng)
                             </span>
                           </div>
@@ -572,13 +589,15 @@ function ExamResultContent() {
                           </div>
                         </div>
 
-                        {/* Bar + Visible Vertical 19/60 Cutoff Marker */}
+                        {/* Bar + Visible Vertical Cutoff Marker */}
                         <div className="relative pt-4">
                           <div
-                            style={{ left: `${cutoffPct}%` }}
+                            style={{ left: `${cutoffLabelLeft}%` }}
                             className="pointer-events-none absolute top-0 -translate-x-1/2 whitespace-nowrap text-[10px] font-extrabold text-[#DC2626]"
                           >
-                            Liệt {passSectionMinScore}/{max}
+                            {isN4OrN5Exam && sec.sectionType !== 'listening' && max === 60
+                              ? `Nhóm 38/120`
+                              : `Liệt ${secMin}/${max}`}
                           </div>
 
                           <div className="relative h-5 w-full overflow-hidden rounded-full border-[1.5px] border-[#1E293B] bg-[#FCF9F0]">
@@ -591,7 +610,7 @@ function ExamResultContent() {
                             {/* Vertical Cutoff Line */}
                             <div
                               style={{ left: `${cutoffPct}%` }}
-                              title={`Mốc điểm liệt ${passSectionMinScore}/${max}`}
+                              title={`Mốc điểm liệt ${secMin}/${max}`}
                               className="pointer-events-none absolute bottom-0 top-0 w-[2.5px] -translate-x-1/2 bg-[#DC2626] ring-1 ring-white"
                             />
                           </div>
@@ -603,10 +622,10 @@ function ExamResultContent() {
               </section>
 
               {/* 5-Skill Diagnostic Breakdown */}
-              <section className="kf-card kf-shadow p-6">
-                <h2 className="flex items-center gap-2 text-base font-extrabold text-[#1E293B]">
-                  <BarChart3 className="h-5 w-5 text-[#B45309]" />
-                  Chẩn đoán năng lực theo 5 kỹ năng
+              <section className="kf-card kf-shadow min-w-0 p-4 sm:p-6">
+                <h2 className="flex items-start gap-2 text-sm font-extrabold text-[#1E293B] sm:text-base">
+                  <BarChart3 className="mt-0.5 h-5 w-5 shrink-0 text-[#B45309]" />
+                  <span>Chẩn đoán năng lực theo 5 kỹ năng</span>
                 </h2>
                 <p className="mt-1 text-xs font-medium text-[#57534E]">
                   Phân tích độ chính xác từng mảng kiến thức để ưu tiên ôn tập FSRS-5.
@@ -641,12 +660,12 @@ function ExamResultContent() {
             </div>
 
             {/* Detailed Question & Script Review Section */}
-            <section className="space-y-5">
-              <div className="kf-card flex flex-wrap items-center justify-between gap-4 p-4 sm:p-5">
-                <div>
-                  <h2 className="flex items-center gap-2 text-lg font-extrabold text-[#1E293B]">
-                    <BookOpenCheck className="h-5 w-5 text-[#059669]" />
-                    Chi tiết đáp án, Giải thích &amp; Script Nghe
+            <section className="min-w-0 space-y-5">
+              <div className="kf-card flex flex-col gap-3 p-4 sm:p-5 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between">
+                <div className="min-w-0">
+                  <h2 className="flex items-start gap-2 text-base font-extrabold text-[#1E293B] sm:text-lg">
+                    <BookOpenCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#059669]" />
+                    <span>Chi tiết đáp án, Giải thích &amp; Script Nghe</span>
                   </h2>
                   <p className="mt-0.5 text-xs font-medium text-[#57534E]">
                     Hiển thị {filteredReviewItems.length} / {totalQuestions} câu hỏi
@@ -654,12 +673,12 @@ function ExamResultContent() {
                 </div>
 
                 {/* Filters: Tất cả / Chỉ câu sai + Section Filter */}
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="inline-flex rounded-xl border-[1.25px] border-[#1E293B] bg-[#FCF9F0] p-1">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <div className="inline-flex max-w-full rounded-xl border-[1.25px] border-[#1E293B] bg-[#FCF9F0] p-1">
                     <button
                       type="button"
                       onClick={() => setReviewFilter('all')}
-                      className={`rounded-lg px-3 py-1 text-xs font-extrabold transition ${
+                      className={`min-h-[34px] rounded-lg px-3 py-1 text-xs font-extrabold transition ${
                         reviewFilter === 'all'
                           ? 'bg-[#1E293B] text-white'
                           : 'text-[#57534E] hover:bg-[#FBF2D5]'
@@ -670,7 +689,7 @@ function ExamResultContent() {
                     <button
                       type="button"
                       onClick={() => setReviewFilter('wrong')}
-                      className={`rounded-lg px-3 py-1 text-xs font-extrabold transition ${
+                      className={`min-h-[34px] rounded-lg px-3 py-1 text-xs font-extrabold transition ${
                         reviewFilter === 'wrong'
                           ? 'bg-[#DC2626] text-white'
                           : 'text-[#57534E] hover:bg-[#FEE2E2]'
@@ -684,7 +703,7 @@ function ExamResultContent() {
                     value={sectionFilter}
                     onChange={(e) => setSectionFilter(e.target.value)}
                     aria-label="Lọc theo phần thi"
-                    className="rounded-xl border-[1.25px] border-[#1E293B] bg-white px-3 py-1.5 text-xs font-extrabold text-[#1E293B]"
+                    className="min-h-[40px] w-full min-w-0 max-w-full rounded-xl border-[1.25px] border-[#1E293B] bg-white px-3 py-2 text-sm font-extrabold text-[#1E293B] sm:min-h-0 sm:w-auto sm:py-1.5 sm:text-xs"
                   >
                     <option value="ALL">Tất cả các phần</option>
                     {sortedSections.map((sec, idx) => (
@@ -697,13 +716,13 @@ function ExamResultContent() {
                   <button
                     type="button"
                     onClick={() => setNotesDrawerOpen((v) => !v)}
-                    className={`inline-flex items-center gap-1.5 rounded-xl border-[1.25px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition ${
+                    className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border-[1.25px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition sm:min-h-0 ${
                       notesDrawerOpen
                         ? 'bg-[#FACC15] text-[#1E293B]'
                         : 'bg-[#FBF2D5] text-[#1E293B] hover:bg-[#FACC15]'
                     }`}
                   >
-                    <Bookmark className="h-3.5 w-3.5 text-[#92400E]" />
+                    <Bookmark className="h-3.5 w-3.5 shrink-0 text-[#92400E]" />
                     <span>Sổ từ ({examNotes.notes.length})</span>
                   </button>
                 </div>
@@ -742,7 +761,7 @@ function ExamResultContent() {
                         data-question-card="true"
                         data-question-id={q.id}
                         data-question-label={questionLabel}
-                        className={`scroll-mt-24 rounded-2xl border-[1.5px] bg-white p-5 transition ${
+                        className={`min-w-0 scroll-mt-24 rounded-2xl border-[1.5px] bg-white p-4 transition sm:p-5 ${
                           isPulsed
                             ? 'border-[#1E293B] ring-2 ring-[#FACC15]'
                             : q.isCorrect
@@ -794,13 +813,13 @@ function ExamResultContent() {
 
                         {/* Collapsible Passage for reading questions to keep review tidy */}
                         {q.passageText && (
-                          <details className="mb-3 rounded-xl border border-[#E7E0CC] bg-[#FFFDF7]">
-                            <summary className="cursor-pointer select-none px-3.5 py-2 text-xs font-extrabold text-[#92400E]">
+                          <details className="mb-3 min-w-0 overflow-hidden rounded-xl border border-[#E7E0CC] bg-[#FFFDF7]">
+                            <summary className="cursor-pointer select-none px-3.5 py-2.5 text-xs font-extrabold text-[#92400E]">
                               Xem bài đọc / bảng thông tin của câu này
                             </summary>
                             <div
                               data-exam-selectable="true"
-                              className="border-t border-[#E7E0CC] p-3"
+                              className="min-w-0 border-t border-[#E7E0CC] p-2.5 sm:p-3"
                             >
                               <ExamPassageBox passageText={q.passageText} compact />
                             </div>
@@ -808,22 +827,22 @@ function ExamResultContent() {
                         )}
 
                         {imgSrc && (
-                          <div className="mb-3 rounded-xl border border-[#E7E0CC] bg-[#FFFDF7] p-2.5 text-center">
+                          <div className="mb-3 overflow-hidden rounded-xl border border-[#E7E0CC] bg-[#FFFDF7] p-2.5 text-center">
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img
                               src={imgSrc}
                               alt={`Minh họa câu ${item.questionIdxInSection + 1}`}
-                              className="mx-auto max-h-64 w-auto rounded-lg object-contain"
+                              className="mx-auto h-auto max-h-64 max-w-full rounded-lg object-contain"
                             />
                           </div>
                         )}
 
-                        <div data-exam-selectable="true" className="mb-3.5">
+                        <div data-exam-selectable="true" className="mb-3.5 min-w-0">
                           <ExamPromptText text={q.promptText} />
                         </div>
 
                         {/* Options Comparison */}
-                        <div className="grid gap-2 sm:grid-cols-2">
+                        <div className="grid min-w-0 gap-2 sm:grid-cols-2">
                           {options.map((optText, optIdx) => {
                             const isCorrectChoice = optIdx === q.correctOptionIndex;
                             const isUserChoice = optIdx === q.selectedOptionIndex;
@@ -838,15 +857,15 @@ function ExamResultContent() {
                             return (
                               <div
                                 key={optIdx}
-                                className={`flex items-start justify-between gap-2 rounded-xl border px-3 py-2.5 text-sm ${boxStyle}`}
+                                className={`flex min-w-0 items-start justify-between gap-2 rounded-xl border px-3 py-2.5 text-sm ${boxStyle}`}
                               >
-                                <div className="flex items-start gap-2">
+                                <div className="flex min-w-0 flex-1 items-start gap-2">
                                   <span className="mt-0.5 flex h-5 w-5 shrink-0 select-none items-center justify-center rounded-full border border-current text-[11px] font-extrabold">
                                     {optIdx + 1}
                                   </span>
                                   <span
                                     data-exam-selectable="true"
-                                    className="select-text whitespace-pre-line font-medium"
+                                    className="min-w-0 flex-1 select-text break-words whitespace-pre-line font-medium [overflow-wrap:anywhere]"
                                   >
                                     {optText}
                                   </span>
@@ -854,12 +873,12 @@ function ExamResultContent() {
 
                                 <div className="flex shrink-0 select-none flex-col items-end gap-1">
                                   {isCorrectChoice && (
-                                    <span className="rounded bg-[#059669] px-1.5 py-0.5 text-[10px] font-extrabold text-white">
+                                    <span className="whitespace-nowrap rounded bg-[#059669] px-1.5 py-0.5 text-[10px] font-extrabold text-white">
                                       Đáp án đúng
                                     </span>
                                   )}
                                   {isUserChoice && !isCorrectChoice && (
-                                    <span className="rounded bg-[#DC2626] px-1.5 py-0.5 text-[10px] font-extrabold text-white">
+                                    <span className="whitespace-nowrap rounded bg-[#DC2626] px-1.5 py-0.5 text-[10px] font-extrabold text-white">
                                       Bạn chọn
                                     </span>
                                   )}
@@ -871,7 +890,7 @@ function ExamResultContent() {
 
                         {/* Vietnamese Explanation */}
                         {q.explanationVi && (
-                          <div className="mt-3.5 rounded-xl border border-[#E7E0CC] bg-[#FEF9E7] px-4 py-3 text-sm leading-relaxed text-[#1E293B]">
+                          <div className="mt-3.5 min-w-0 break-words rounded-xl border border-[#E7E0CC] bg-[#FEF9E7] px-3.5 py-3 text-sm leading-relaxed text-[#1E293B] [overflow-wrap:anywhere] sm:px-4">
                             <span className="select-none font-extrabold text-[#92400E]">
                               Giải thích:{' '}
                             </span>

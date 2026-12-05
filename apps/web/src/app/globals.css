@@ -23,10 +23,59 @@
   --accent-emerald: #059669;
 }
 
-body {
-  background-color: var(--bg-cream);
-  color: var(--ink-primary);
-  font-family: var(--font-sans);
+@layer base {
+  html,
+  body {
+    overflow-x: clip;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: var(--bg-cream);
+    color: var(--ink-primary);
+    font-family: var(--font-sans);
+    -webkit-tap-highlight-color: rgba(250, 204, 21, 0.25);
+  }
+
+  :is(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--ink-primary);
+    outline-offset: 2px;
+  }
+
+  pre {
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  code {
+    overflow-wrap: anywhere;
+  }
+
+  pre code {
+    overflow-wrap: normal;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+/* Responsive horizontal scroll / table overflow container */
+.kf-scroll-x,
+.kf-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 /* Signature Tactile Soft-Brutalist Surfaces */

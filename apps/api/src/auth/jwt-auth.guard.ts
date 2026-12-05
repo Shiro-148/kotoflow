@@ -7,6 +7,7 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import type { Request } from 'express';
 import { ApiException } from '../common/http-exception.filter';
+import { getJwtAccessSecret } from './auth-secrets';
 import type { AuthUser, JwtPayload } from './auth.types';
 
 @Injectable()
@@ -27,9 +28,7 @@ export class JwtAuthGuard implements CanActivate {
 
     try {
       const payload = await this.jwtService.verifyAsync<JwtPayload>(token, {
-        secret:
-          process.env.JWT_ACCESS_SECRET ||
-          'dev-access-secret-kotoflow-32chars-minimum',
+        secret: getJwtAccessSecret(),
       });
 
       request.user = {

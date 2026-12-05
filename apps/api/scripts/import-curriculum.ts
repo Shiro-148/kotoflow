@@ -36,6 +36,18 @@ interface RawCurriculumQuizQuestion {
   explanationVi?: string;
 }
 
+interface RawCurriculumKanjiEntry {
+  character: string;
+  hanViet?: string | null;
+  meaningVi?: string | null;
+  meaningEn?: string | null;
+  onyomi?: string[];
+  kunyomi?: string[];
+  strokeCount?: number | null;
+  radicals?: string[];
+  grade?: number | null;
+}
+
 interface RawCurriculumLesson {
   slug: string;
   title: string;
@@ -44,6 +56,7 @@ interface RawCurriculumLesson {
   sortOrder: number;
   vocabItems?: RawCurriculumVocabItem[];
   kanjiChars?: string[];
+  kanjiEntries?: RawCurriculumKanjiEntry[];
   grammarPoints?: RawCurriculumGrammarPoint[];
   quiz?: RawCurriculumQuizQuestion[];
 }
@@ -371,7 +384,9 @@ function collectCourseJsonFiles(dir: string): string[] {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const fullPath = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      results.push(...collectCourseJsonFiles(fullPath));
+      if (!entry.name.startsWith('_')) {
+        results.push(...collectCourseJsonFiles(fullPath));
+      }
     } else if (
       entry.isFile() &&
       entry.name.endsWith('.json') &&
@@ -559,6 +574,61 @@ function validateSeed(data: RawCurriculumSeedFile, filePath: string): void {
               v.partOfSpeech.trim().length <= 40,
             `${vCtx}: partOfSpeech must be 1..40 chars (got "${String(v?.partOfSpeech)}")`,
           );
+        }
+      }
+
+      const kanjiChars = lesson.kanjiChars ?? [];
+      check(Array.isArray(kanjiChars), `${lCtx}: kanjiChars must be an array`);
+      if (Array.isArray(kanjiChars)) {
+        for (let ki = 0; ki < kanjiChars.length; ki += 1) {
+          const ch = typeof kanjiChars[ki] === 'string' ? kanjiChars[ki].trim() : '';
+          check(
+            Array.from(ch).length === 1,
+            `${lCtx} kanjiChars[${ki}]: must be a single character (got "${String(kanjiChars[ki])}")`,
+          );
+        }
+      }
+
+      const kanjiEntries = lesson.kanjiEntries ?? [];
+      check(Array.isArray(kanjiEntries), `${lCtx}: kanjiEntries must be an array`);
+      if (Array.isArray(kanjiEntries)) {
+        for (let ki = 0; ki < kanjiEntries.length; ki += 1) {
+          const k = kanjiEntries[ki];
+          const kCtx = `${lCtx} kanjiEntries[${ki}] (${k?.character ?? '?'})`;
+          const ch = typeof k?.character === 'string' ? k.character.trim() : '';
+          check(
+            Array.from(ch).length === 1,
+            `${kCtx}: character must be a single Kanji character`,
+          );
+          if (k?.hanViet !== undefined && k.hanViet !== null) {
+            check(
+              typeof k.hanViet === 'string' && k.hanViet.trim().length <= 80,
+              `${kCtx}: hanViet must be <= 80 chars`,
+            );
+          }
+          if (k?.onyomi !== undefined) {
+            check(
+              Array.isArray(k.onyomi) &&
+                k.onyomi.every((r) => typeof r === 'string'),
+              `${kCtx}: onyomi must be an array of strings`,
+            );
+          }
+          if (k?.kunyomi !== undefined) {
+            check(
+              Array.isArray(k.kunyomi) &&
+                k.kunyomi.every((r) => typeof r === 'string'),
+              `${kCtx}: kunyomi must be an array of strings`,
+            );
+          }
+          if (k?.strokeCount !== undefined && k.strokeCount !== null) {
+            check(
+              typeof k.strokeCount === 'number' &&
+                Number.isInteger(k.strokeCount) &&
+                k.strokeCount >= 0 &&
+                k.strokeCount <= 64,
+              `${kCtx}: strokeCount must be integer 0..64`,
+            );
+          }
         }
       }
 
@@ -828,11 +898,18 @@ interface ImportFileStats {
   vocabCreated: number;
   vocabUpdated: number;
   vocabReused: number;
+  kanjiLinked: number;
+  kanjiUpserted: number;
   grammarUpserted: number;
   dictCreated: number;
   dictUpdated: number;
   dictLinked: number;
   lessonItemsSynced: number;
+}
+
+function kanjiSvgKeyForChar(ch: string): string {
+  const cp = ch.codePointAt(0) ?? 0;
+  return `kanjivg/${cp.toString(16).padStart(5, '0')}.svg`;
 }
 
 async function importSingleCourseFile(
@@ -878,6 +955,8 @@ async function importSingleCourseFile(
     vocabCreated: 0,
     vocabUpdated: 0,
     vocabReused: 0,
+    kanjiLinked: 0,
+    kanjiUpserted: 0,
     grammarUpserted: 0,
     dictCreated: 0,
     dictUpdated: 0,
@@ -936,6 +1015,8 @@ async function importSingleCourseFile(
     let txVocabCreated = 0;
     let txVocabUpdated = 0;
     let txVocabReused = 0;
+    let txKanjiLinked = 0;
+    let txKanjiUpserted = 0;
     let txGrammarUpserted = 0;
     let txDictCreated = 0;
     let txDictUpdated = 0;
@@ -1219,10 +1300,108 @@ async function importSingleCourseFile(
           pushItem('vocab', vocabId);
         }
 
-        // 2. Optional Kanji items
+        // 2. Optional Kanji entries (enrich kanji_entries without clobbering stroke paths) + kanjiChars
+        for (const rawK of lessonSpec.kanjiEntries ?? []) {
+          const ch = rawK.character.trim();
+          if (!ch) continue;
+          const incHanViet = normalizeOptionalText(rawK.hanViet);
+          const incMeaningVi = normalizeOptionalText(rawK.meaningVi) ?? '';
+          const incMeaningEn = normalizeOptionalText(rawK.meaningEn);
+          const incOn = toStringArray(rawK.onyomi);
+          const incKun = toStringArray(rawK.kunyomi);
+          const incRadicals = toStringArray(rawK.radicals);
+
+          const existingKanji = await tx.kanjiEntry.findUnique({
+            where: { character: ch },
+          });
+
+          if (!existingKanji) {
+            await tx.kanjiEntry.create({
+              data: {
+                character: ch,
+                hanViet: incHanViet ? incHanViet.slice(0, 80) : null,
+                meaningVi: incMeaningVi,
+                meaningEn: incMeaningEn,
+                onyomi: incOn,
+                kunyomi: incKun,
+                strokeCount:
+                  typeof rawK.strokeCount === 'number' && rawK.strokeCount > 0
+                    ? rawK.strokeCount
+                    : 0,
+                radicals: incRadicals,
+                jlptLevel,
+                grade: rawK.grade ?? null,
+                svgPathKey: kanjiSvgKeyForChar(ch),
+              },
+            });
+            txKanjiUpserted += 1;
+          } else {
+            const nextHanViet =
+              existingKanji.hanViet && existingKanji.hanViet.trim().length > 0
+                ? existingKanji.hanViet
+                : incHanViet
+                  ? incHanViet.slice(0, 80)
+                  : null;
+            const nextMeaningVi =
+              existingKanji.meaningVi && existingKanji.meaningVi.trim().length > 0
+                ? existingKanji.meaningVi
+                : incMeaningVi;
+            const nextMeaningEn =
+              existingKanji.meaningEn && existingKanji.meaningEn.trim().length > 0
+                ? existingKanji.meaningEn
+                : incMeaningEn;
+            const mergedOn = unionStringArray(existingKanji.onyomi, incOn, false);
+            const mergedKun = unionStringArray(existingKanji.kunyomi, incKun, false);
+            const mergedRadicals =
+              existingKanji.radicals.length > 0
+                ? { merged: existingKanji.radicals, changed: false }
+                : unionStringArray(existingKanji.radicals, incRadicals, false);
+            const nextJlpt = existingKanji.jlptLevel ?? jlptLevel;
+            const nextStrokeCount =
+              existingKanji.strokeCount > 0
+                ? existingKanji.strokeCount
+                : typeof rawK.strokeCount === 'number' && rawK.strokeCount > 0
+                  ? rawK.strokeCount
+                  : existingKanji.strokeCount;
+
+            const changed =
+              nextHanViet !== existingKanji.hanViet ||
+              nextMeaningVi !== existingKanji.meaningVi ||
+              nextMeaningEn !== existingKanji.meaningEn ||
+              mergedOn.changed ||
+              mergedKun.changed ||
+              mergedRadicals.changed ||
+              nextJlpt !== existingKanji.jlptLevel ||
+              nextStrokeCount !== existingKanji.strokeCount;
+
+            if (changed) {
+              await tx.kanjiEntry.update({
+                where: { character: ch },
+                data: {
+                  hanViet: nextHanViet,
+                  meaningVi: nextMeaningVi,
+                  meaningEn: nextMeaningEn,
+                  onyomi: mergedOn.merged,
+                  kunyomi: mergedKun.merged,
+                  radicals: mergedRadicals.merged,
+                  jlptLevel: nextJlpt,
+                  strokeCount: nextStrokeCount,
+                },
+              });
+              txKanjiUpserted += 1;
+            }
+          }
+
+          pushItem('kanji', ch);
+          txKanjiLinked += 1;
+        }
+
         for (const rawCh of lessonSpec.kanjiChars ?? []) {
           const ch = rawCh.trim();
-          if (ch) pushItem('kanji', ch);
+          if (ch) {
+            pushItem('kanji', ch);
+            txKanjiLinked += 1;
+          }
         }
 
         // 3. Grammar points (upserted by unique slug)
@@ -1346,6 +1525,8 @@ async function importSingleCourseFile(
     stats.vocabCreated += txVocabCreated;
     stats.vocabUpdated += txVocabUpdated;
     stats.vocabReused += txVocabReused;
+    stats.kanjiLinked += txKanjiLinked;
+    stats.kanjiUpserted += txKanjiUpserted;
     stats.grammarUpserted += txGrammarUpserted;
     stats.dictCreated += txDictCreated;
     stats.dictUpdated += txDictUpdated;
@@ -1354,7 +1535,7 @@ async function importSingleCourseFile(
   }
 
   console.log(
-    `[import-curriculum] ${stats.unitSlug} (${jlptLevel}) -> ${stats.lessons} lessons | vocab(+${stats.vocabCreated}/~${stats.vocabUpdated}/=${stats.vocabReused}) | grammar(${stats.grammarUpserted}) | dict(+${stats.dictCreated}/~${stats.dictUpdated}/linked=${stats.dictLinked}) | lesson_items=${stats.lessonItemsSynced}`,
+    `[import-curriculum] ${stats.unitSlug} (${jlptLevel}) -> ${stats.lessons} lessons | vocab(+${stats.vocabCreated}/~${stats.vocabUpdated}/=${stats.vocabReused}) | kanji(linked=${stats.kanjiLinked},enriched=${stats.kanjiUpserted}) | grammar(${stats.grammarUpserted}) | dict(+${stats.dictCreated}/~${stats.dictUpdated}/linked=${stats.dictLinked}) | lesson_items=${stats.lessonItemsSynced}`,
   );
 
   return stats;
@@ -1377,6 +1558,10 @@ async function main() {
 
   // Parse & strictly validate ALL matching files before mutating DB
   const parsedJobs: Array<{ filePath: string; seed: RawCurriculumSeedFile }> = [];
+  const globalUnitSlugs = new Map<string, string>();
+  const globalLessonSlugs = new Map<string, string>();
+  const globalGrammarSlugs = new Map<string, string>();
+
   for (const filePath of targetFiles) {
     const raw = fs.readFileSync(filePath, 'utf8');
     const seed = JSON.parse(raw) as RawCurriculumSeedFile;
@@ -1384,6 +1569,36 @@ async function main() {
       continue;
     }
     validateSeed(seed, filePath);
+
+    const rel = path.relative(repoRoot, filePath);
+    const uSlug = seed.unit.slug.trim();
+    if (globalUnitSlugs.has(uSlug)) {
+      throw new Error(
+        `[${rel}] Duplicate unit.slug "${uSlug}" (already defined in ${globalUnitSlugs.get(uSlug)})`,
+      );
+    }
+    globalUnitSlugs.set(uSlug, rel);
+
+    for (const l of seed.lessons) {
+      const lSlug = l.slug.trim();
+      if (globalLessonSlugs.has(lSlug)) {
+        throw new Error(
+          `[${rel}] Duplicate lesson.slug "${lSlug}" (already defined in ${globalLessonSlugs.get(lSlug)})`,
+        );
+      }
+      globalLessonSlugs.set(lSlug, rel);
+
+      for (const g of l.grammarPoints ?? []) {
+        const gSlug = g.slug.trim();
+        if (globalGrammarSlugs.has(gSlug)) {
+          throw new Error(
+            `[${rel}] Duplicate grammar.slug "${gSlug}" (already defined in ${globalGrammarSlugs.get(gSlug)})`,
+          );
+        }
+        globalGrammarSlugs.set(gSlug, rel);
+      }
+    }
+
     parsedJobs.push({ filePath, seed });
   }
 
@@ -1404,12 +1619,17 @@ async function main() {
         (sum, l) => sum + (l.vocabItems?.length ?? 0),
         0,
       );
+      const kanjiCount = job.seed.lessons.reduce(
+        (sum, l) =>
+          sum + (l.kanjiEntries?.length ?? 0) + (l.kanjiChars?.length ?? 0),
+        0,
+      );
       const grammarCount = job.seed.lessons.reduce(
         (sum, l) => sum + (l.grammarPoints?.length ?? 0),
         0,
       );
       console.log(
-        `  OK ${path.relative(repoRoot, job.filePath)}: unit=${job.seed.unit.slug} lessons=${job.seed.lessons.length} vocab=${vocabCount} grammar=${grammarCount}`,
+        `  OK ${path.relative(repoRoot, job.filePath)}: unit=${job.seed.unit.slug} lessons=${job.seed.lessons.length} vocab=${vocabCount} kanji=${kanjiCount} grammar=${grammarCount}`,
       );
     }
     return;

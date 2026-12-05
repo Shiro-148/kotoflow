@@ -6,6 +6,7 @@ import { Check, Compass, Flame, Save, Sparkles } from 'lucide-react';
 import { AppNavbar } from '@/components/app-navbar';
 import { RequireAuth, useAuth } from '@/components/auth-provider';
 import { jlptBadgeStyle } from '@/components/ui-helpers';
+import { useImeGuard } from '@/hooks/use-ime-guard';
 import { ApiError } from '@/lib/api';
 import type { FuriganaMode, JlptLevel } from '@/lib/types';
 
@@ -39,6 +40,7 @@ const XP_PRESETS = [30, 50, 80, 120];
 function OnboardingContent() {
   const { user, updateSettings, refreshUser } = useAuth();
   const router = useRouter();
+  const { isComposing, imeProps, isEventComposing } = useImeGuard();
 
   const [displayName, setDisplayName] = useState(user?.displayName || '');
   const [currentLevel, setCurrentLevel] = useState<JlptLevel>(
@@ -67,6 +69,7 @@ function OnboardingContent() {
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
+    if (isComposing) return;
     setError(null);
     setSavedMsg(null);
     setSaving(true);
@@ -95,17 +98,17 @@ function OnboardingContent() {
   }
 
   return (
-    <div className="min-h-screen bg-[#FCF9F0] text-[#1E293B]">
+    <div className="min-h-dvh bg-[#FCF9F0] text-[#1E293B]">
       <AppNavbar />
 
-      <main className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
+      <main className="mx-auto max-w-4xl px-4 py-6 sm:px-6 sm:py-8">
         <div className="mb-6">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-[#1E293B] bg-[#FBF2D5] px-3 py-1 text-xs font-extrabold text-[#92400E]">
             <Compass className="h-3.5 w-3.5" />
             Cá nhân hóa lộ trình KotoFlow
           </span>
-          <h1 className="mt-3 text-3xl font-extrabold tracking-tight text-[#1E293B]">
-            Thiết lập mục tiêu JLPT & nhịp học mỗi ngày
+          <h1 className="mt-3 text-2xl font-extrabold tracking-tight text-[#1E293B] sm:text-3xl">
+            Thiết lập mục tiêu JLPT &amp; nhịp học mỗi ngày
           </h1>
           <p className="mt-1.5 text-sm text-[#57534E]">
             Thuật toán FSRS-5 và chế độ Furigana thông minh sẽ tự điều chỉnh theo cấu hình này.
@@ -123,9 +126,9 @@ function OnboardingContent() {
           </div>
         )}
 
-        <form onSubmit={handleSave} className="space-y-6">
+        <form onSubmit={handleSave} className="space-y-5 sm:space-y-6">
           {/* Display Name */}
-          <section className="kf-card kf-shadow p-6">
+          <section className="kf-card kf-shadow p-4 sm:p-6">
             <h2 className="text-base font-extrabold text-[#1E293B]">1. Thông tin hiển thị</h2>
             <div className="mt-3 max-w-md">
               <label htmlFor="displayName" className="mb-1.5 block text-xs font-bold text-[#57534E]">
@@ -136,23 +139,27 @@ function OnboardingContent() {
                 type="text"
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && isEventComposing(e)) e.preventDefault();
+                }}
+                {...imeProps}
                 placeholder="VD: Minh Anh"
-                className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] px-3.5 py-2.5 text-sm font-semibold text-[#1E293B] outline-none focus:bg-white focus:ring-2 focus:ring-[#FACC15]"
+                className="min-h-[44px] w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] px-3.5 py-2.5 text-base font-semibold text-[#1E293B] outline-none focus:bg-white focus:ring-2 focus:ring-[#FACC15] sm:text-sm"
               />
             </div>
           </section>
 
           {/* Current & Target JLPT */}
-          <section className="kf-card kf-shadow p-6">
+          <section className="kf-card kf-shadow p-4 sm:p-6">
             <h2 className="text-base font-extrabold text-[#1E293B]">
-              2. Trình độ hiện tại & Mục tiêu JLPT
+              2. Trình độ hiện tại &amp; Mục tiêu JLPT
             </h2>
 
             <div className="mt-4">
               <p className="mb-2.5 text-xs font-bold uppercase tracking-wider text-[#57534E]">
                 Trình độ hiện tại của bạn
               </p>
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 {JLPT_LEVELS.map((item) => {
                   const selected = currentLevel === item.level;
                   return (
@@ -160,19 +167,19 @@ function OnboardingContent() {
                       key={`cur-${item.level}`}
                       type="button"
                       onClick={() => setCurrentLevel(item.level)}
-                      className={`rounded-2xl border-[1.5px] p-4 text-left transition ${
+                      className={`min-h-[44px] min-w-0 rounded-2xl border-[1.5px] p-4 text-left transition ${
                         selected
                           ? 'border-[#1E293B] bg-[#FBF2D5] shadow-[3px_3px_0_#1E293B]'
                           : 'border-[#E7E0CC] bg-white hover:border-[#1E293B]'
                       }`}
                     >
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2">
                         <span
                           className={`rounded-full border px-2.5 py-0.5 text-xs font-extrabold ${jlptBadgeStyle(item.level)}`}
                         >
                           {item.level}
                         </span>
-                        {selected && <Check className="h-4 w-4 stroke-[2.5] text-[#1E293B]" />}
+                        {selected && <Check className="h-4 w-4 shrink-0 stroke-[2.5] text-[#1E293B]" />}
                       </div>
                       <div className="mt-2.5 text-sm font-extrabold text-[#1E293B]">
                         {item.title}
@@ -188,7 +195,7 @@ function OnboardingContent() {
               <p className="mb-2.5 text-xs font-bold uppercase tracking-wider text-[#57534E]">
                 Mục tiêu muốn chinh phục
               </p>
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 {JLPT_LEVELS.map((item) => {
                   const selected = targetLevel === item.level;
                   return (
@@ -196,19 +203,19 @@ function OnboardingContent() {
                       key={`tgt-${item.level}`}
                       type="button"
                       onClick={() => setTargetLevel(item.level)}
-                      className={`rounded-2xl border-[1.5px] p-4 text-left transition ${
+                      className={`min-h-[44px] min-w-0 rounded-2xl border-[1.5px] p-4 text-left transition ${
                         selected
                           ? 'border-[#1E293B] bg-[#FACC15]/40 shadow-[3px_3px_0_#1E293B]'
                           : 'border-[#E7E0CC] bg-white hover:border-[#1E293B]'
                       }`}
                     >
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2">
                         <span
                           className={`rounded-full border px-2.5 py-0.5 text-xs font-extrabold ${jlptBadgeStyle(item.level)}`}
                         >
                           Mục tiêu {item.level}
                         </span>
-                        {selected && <Check className="h-4 w-4 stroke-[2.5] text-[#1E293B]" />}
+                        {selected && <Check className="h-4 w-4 shrink-0 stroke-[2.5] text-[#1E293B]" />}
                       </div>
                       <div className="mt-2.5 text-sm font-extrabold text-[#1E293B]">
                         {item.title}
@@ -221,17 +228,17 @@ function OnboardingContent() {
           </section>
 
           {/* Daily New Cards & XP Goal */}
-          <section className="kf-card kf-shadow p-6">
+          <section className="kf-card kf-shadow p-4 sm:p-6">
             <h2 className="text-base font-extrabold text-[#1E293B]">
-              3. Nhịp học & Khối lượng FSRS mỗi ngày
+              3. Nhịp học &amp; Khối lượng FSRS mỗi ngày
             </h2>
-            <div className="mt-4 grid gap-6 md:grid-cols-2">
-              <div className="rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] p-4">
-                <div className="flex items-center justify-between">
+            <div className="mt-4 grid gap-4 sm:gap-6 md:grid-cols-2">
+              <div className="min-w-0 rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <label htmlFor="dailyNewCards" className="text-sm font-extrabold text-[#1E293B]">
                     Số thẻ FSRS mới / ngày
                   </label>
-                  <span className="rounded-lg border-[1.5px] border-[#1E293B] bg-[#FACC15] px-2.5 py-0.5 text-sm font-extrabold">
+                  <span className="shrink-0 rounded-lg border-[1.5px] border-[#1E293B] bg-[#FACC15] px-2.5 py-0.5 text-sm font-extrabold">
                     {dailyNewCards} thẻ
                   </span>
                 </div>
@@ -245,30 +252,30 @@ function OnboardingContent() {
                   onChange={(e) => setDailyNewCards(Number(e.target.value))}
                   className="mt-4 w-full accent-[#1E293B]"
                 />
-                <div className="mt-1 flex justify-between text-[11px] font-semibold text-[#57534E]">
-                  <span>5 thẻ (Nhẹ nhàng)</span>
+                <div className="mt-1 flex justify-between gap-1 text-[10px] font-semibold text-[#57534E] sm:text-[11px]">
+                  <span>5 thẻ (Nhẹ)</span>
                   <span>15–20 (Chuẩn)</span>
                   <span>50 thẻ (Cấp tốc)</span>
                 </div>
               </div>
 
-              <div className="rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] p-4">
-                <div className="flex items-center justify-between">
+              <div className="min-w-0 rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="flex items-center gap-1.5 text-sm font-extrabold text-[#1E293B]">
-                    <Flame className="h-4 w-4 text-[#DC2626]" />
+                    <Flame className="h-4 w-4 shrink-0 text-[#DC2626]" />
                     Mục tiêu XP mỗi ngày
                   </span>
-                  <span className="rounded-lg border-[1.5px] border-[#1E293B] bg-[#D1FAE5] px-2.5 py-0.5 text-sm font-extrabold text-[#065F46]">
+                  <span className="shrink-0 rounded-lg border-[1.5px] border-[#1E293B] bg-[#D1FAE5] px-2.5 py-0.5 text-sm font-extrabold text-[#065F46]">
                     {dailyXpGoal} XP
                   </span>
                 </div>
-                <div className="mt-4 grid grid-cols-4 gap-2">
+                <div className="mt-4 grid grid-cols-2 gap-2 min-[380px]:grid-cols-4">
                   {XP_PRESETS.map((xp) => (
                     <button
                       key={xp}
                       type="button"
                       onClick={() => setDailyXpGoal(xp)}
-                      className={`rounded-xl border-[1.5px] py-2 text-xs font-extrabold transition ${
+                      className={`min-h-[44px] rounded-xl border-[1.5px] py-2 text-xs font-extrabold transition ${
                         dailyXpGoal === xp
                           ? 'border-[#1E293B] bg-[#1E293B] text-white'
                           : 'border-[#1E293B] bg-white text-[#1E293B] hover:bg-[#FBF2D5]'
@@ -283,7 +290,7 @@ function OnboardingContent() {
           </section>
 
           {/* Furigana Mode */}
-          <section className="kf-card kf-shadow p-6">
+          <section className="kf-card kf-shadow p-4 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-base font-extrabold text-[#1E293B]">
                 4. Chế độ hiển thị Furigana (&lt;ruby&gt;)
@@ -302,7 +309,7 @@ function OnboardingContent() {
                     key={opt.value}
                     type="button"
                     onClick={() => setFuriganaMode(opt.value)}
-                    className={`rounded-2xl border-[1.5px] p-4 text-left transition ${
+                    className={`min-h-[44px] min-w-0 rounded-2xl border-[1.5px] p-4 text-left transition ${
                       selected
                         ? 'border-[#1E293B] bg-[#FBF2D5] shadow-[3px_3px_0_#1E293B]'
                         : 'border-[#E7E0CC] bg-white hover:border-[#1E293B]'
@@ -319,7 +326,7 @@ function OnboardingContent() {
             </div>
 
             {/* Live Furigana Preview */}
-            <div className="jp-furigana mt-4 rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] px-4 py-3 text-base">
+            <div className="jp-furigana mt-4 break-words rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] px-3.5 py-3 text-sm sm:px-4 sm:text-base">
               <span className="mr-2 text-xs font-bold uppercase tracking-wider text-[#57534E]">
                 Mẫu hiển thị:
               </span>
@@ -341,20 +348,20 @@ function OnboardingContent() {
             </div>
           </section>
 
-          <div className="flex flex-wrap items-center justify-end gap-3">
+          <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-end">
             <button
               type="button"
               onClick={() => router.push('/dashboard')}
-              className="kf-btn-outline px-5 py-2.5 text-sm font-bold"
+              className="kf-btn-outline inline-flex min-h-[44px] w-full items-center justify-center px-5 py-2.5 text-sm font-bold sm:w-auto"
             >
               Để sau
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="kf-btn-ink inline-flex items-center gap-2 px-6 py-2.5 text-sm font-extrabold disabled:opacity-60"
+              className="kf-btn-ink inline-flex min-h-[44px] w-full items-center justify-center gap-2 px-6 py-2.5 text-sm font-extrabold disabled:opacity-60 sm:w-auto"
             >
-              <Save className="h-4 w-4" />
+              <Save className="h-4 w-4 shrink-0" />
               {saving ? 'Đang lưu cài đặt...' : 'Lưu lộ trình & Bắt đầu học'}
             </button>
           </div>

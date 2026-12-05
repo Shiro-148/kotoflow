@@ -15,6 +15,7 @@ import {
   Circle,
   Clock,
   FileQuestion,
+  Languages,
   Layers,
   Loader2,
   PlayCircle,
@@ -95,22 +96,18 @@ function getShortUnitTabLabel(unit: UnitTreeDto, jlptLevel?: string): string {
   const titleLower = unit.title.toLowerCase();
 
   if (
-    slug.includes('grammar') ||
-    slug.includes('shinkanzen') ||
-    titleLower.startsWith('ngữ pháp')
+    unit.sortOrder === 1 &&
+    (titleLower.includes('nền tảng') || titleLower.includes('cốt lõi') || titleLower.includes('cơ bản'))
   ) {
-    return 'Ngữ pháp';
+    return `Nền tảng ${jlptLevel || ''}`.trim();
   }
-  if (
-    slug.includes('goukaku') ||
-    titleLower.includes('theo chủ đề')
-  ) {
+  if (slug.includes('kanji') || titleLower.startsWith('hán tự') || titleLower.startsWith('kanji')) {
+    return 'Hán tự (Kanji)';
+  }
+  if (titleLower.includes('từ vựng') && titleLower.includes('theo chủ đề')) {
     return 'Từ vựng theo chủ đề';
   }
-  if (
-    slug.includes('chinh-phuc') ||
-    titleLower.includes('tổng hợp')
-  ) {
+  if (titleLower.includes('từ vựng') && titleLower.includes('tổng hợp')) {
     return 'Từ vựng tổng hợp';
   }
   if (slug.includes('tien-to') || titleLower.includes('tiền tố')) {
@@ -119,14 +116,14 @@ function getShortUnitTabLabel(unit: UnitTreeDto, jlptLevel?: string): string {
   if (slug.includes('tuong-thanh') || titleLower.includes('tượng thanh')) {
     return 'Tượng thanh – Tượng hình';
   }
-  if (
-    unit.sortOrder === 1 &&
-    (titleLower.includes('nền tảng') || titleLower.includes('cốt lõi') || titleLower.includes('cơ bản'))
-  ) {
-    return `Nền tảng ${jlptLevel || ''}`.trim();
+  if (titleLower.startsWith('ngữ pháp') && !titleLower.includes('mẫu câu') && !titleLower.includes('sơ cấp')) {
+    return 'Ngữ pháp';
   }
 
-  const cleaned = unit.title.replace(/^Chương\s*\d+\s*[:：\-–—]\s*/i, '').trim();
+  const cleaned = unit.title
+    .replace(/^Chương\s*\d+\s*[:：\-–—]\s*/i, '')
+    .replace(/\s*\([^)]*\)\s*$/, '')
+    .trim();
   return cleaned.length > 28 ? `${cleaned.slice(0, 26)}…` : cleaned;
 }
 
@@ -255,16 +252,19 @@ function CourseTreeContent() {
   const courseTotals = useMemo(() => {
     let vocab = 0;
     let grammar = 0;
+    let kanji = 0;
     for (const unit of units) {
       const totals = getUnitTotals(unit);
       vocab += totals.vocabCount;
       grammar += totals.grammarCount;
+      kanji += totals.kanjiCount;
     }
     return {
       vocab: tree?.totalVocabCount ?? vocab,
       grammar: tree?.totalGrammarCount ?? grammar,
+      kanji: tree?.totalKanjiCount ?? kanji,
     };
-  }, [tree?.totalVocabCount, tree?.totalGrammarCount, units]);
+  }, [tree?.totalVocabCount, tree?.totalGrammarCount, tree?.totalKanjiCount, units]);
 
   const visibleUnits = useMemo(() => {
     if (selectedUnitId === 'all') return units;
@@ -493,15 +493,15 @@ function CourseTreeContent() {
   const searchTotalPages = Math.max(1, Math.ceil(searchTotal / SEARCH_LIMIT));
 
   return (
-    <div className="min-h-screen bg-[#FCF9F0] text-[#1E293B]">
+    <div className="min-h-screen overflow-x-clip bg-[#FCF9F0] text-[#1E293B]">
       <AppNavbar />
 
-      <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
+      <main className="mx-auto w-full max-w-5xl min-w-0 px-4 py-6 sm:px-6 sm:py-8">
         <Link
           href="/courses"
-          className="mb-5 inline-flex items-center gap-1.5 text-sm font-bold text-[#57534E] hover:text-[#1E293B]"
+          className="mb-4 inline-flex min-h-[40px] items-center gap-1.5 text-sm font-bold text-[#57534E] hover:text-[#1E293B] sm:mb-5"
         >
-          <ArrowLeft className="h-4 w-4" />
+          <ArrowLeft className="h-4 w-4 shrink-0" />
           Quay lại danh sách khóa học
         </Link>
 
@@ -518,46 +518,52 @@ function CourseTreeContent() {
         ) : (
           <>
             {/* Course Hero Card */}
-            <section className="kf-card kf-shadow mb-6 bg-[#FBF2D5] p-6 sm:p-7">
-              <div className="flex flex-wrap items-center gap-2.5">
+            <section className="kf-card kf-shadow mb-6 min-w-0 bg-[#FBF2D5] p-4 sm:p-7">
+              <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
                 <JlptBadge level={tree.jlptLevel} prefix="JLPT " />
                 <span className="rounded-md border border-[#1E293B] bg-white px-2.5 py-0.5 text-xs font-extrabold">
                   {tree.code}
                 </span>
                 <span className="inline-flex items-center gap-1 rounded-full border border-[#1E293B]/30 bg-[#FEF9E7] px-2.5 py-0.5 text-xs font-bold text-[#92400E]">
-                  <Layers className="h-3.5 w-3.5" />
+                  <Layers className="h-3.5 w-3.5 shrink-0" />
                   {units.length} chuyên đề học
                 </span>
                 {courseTotals.vocab > 0 && (
                   <span className="inline-flex items-center gap-1 rounded-full border border-[#0284C7]/35 bg-[#E0F2FE] px-2.5 py-0.5 text-xs font-extrabold text-[#075985]">
-                    <BookA className="h-3.5 w-3.5" />
+                    <BookA className="h-3.5 w-3.5 shrink-0" />
                     {courseTotals.vocab.toLocaleString('vi-VN')} từ vựng
                   </span>
                 )}
                 {courseTotals.grammar > 0 && (
                   <span className="inline-flex items-center gap-1 rounded-full border border-[#D97706]/40 bg-[#FEF3C7] px-2.5 py-0.5 text-xs font-extrabold text-[#92400E]">
-                    <BookOpen className="h-3.5 w-3.5" />
+                    <BookOpen className="h-3.5 w-3.5 shrink-0" />
                     {courseTotals.grammar.toLocaleString('vi-VN')} mẫu ngữ pháp
+                  </span>
+                )}
+                {courseTotals.kanji > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-[#E11D48]/35 bg-[#FFE4E6] px-2.5 py-0.5 text-xs font-extrabold text-[#9F1239]">
+                    <Languages className="h-3.5 w-3.5 shrink-0" />
+                    {courseTotals.kanji.toLocaleString('vi-VN')} Hán tự
                   </span>
                 )}
               </div>
 
-              <h1 className="mt-3 text-2xl font-extrabold tracking-tight text-[#1E293B] sm:text-3xl">
+              <h1 className="mt-3 break-words text-2xl font-extrabold tracking-tight text-[#1E293B] sm:text-3xl">
                 {tree.title}
               </h1>
-              <p className="mt-1.5 max-w-3xl text-sm leading-relaxed text-[#57534E]">
+              <p className="mt-1.5 max-w-3xl break-words text-sm leading-relaxed text-[#57534E]">
                 {tree.description}
               </p>
 
-              <div className="mt-5 flex flex-wrap items-center gap-4">
-                <div className="flex min-w-[220px] flex-1 items-center gap-3">
-                  <div className="h-3.5 flex-1 overflow-hidden rounded-full border-[1.5px] border-[#1E293B] bg-white">
+              <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-4">
+                <div className="flex w-full min-w-0 flex-1 items-center gap-3 sm:min-w-[220px]">
+                  <div className="h-3.5 min-w-0 flex-1 overflow-hidden rounded-full border-[1.5px] border-[#1E293B] bg-white">
                     <div
                       className="h-full bg-[#059669] transition-all"
                       style={{ width: `${pct}%` }}
                     />
                   </div>
-                  <span className="text-sm font-extrabold text-[#1E293B]">{pct}%</span>
+                  <span className="shrink-0 text-sm font-extrabold text-[#1E293B]">{pct}%</span>
                 </div>
                 <span className="text-xs font-bold text-[#57534E]">
                   {completedCount}/{totalCount} bài học đã hoàn thành
@@ -566,9 +572,9 @@ function CourseTreeContent() {
             </section>
 
             {/* In-Course IME-Safe Search Bar */}
-            <section className="kf-card kf-shadow mb-6 bg-white p-4 sm:p-5">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-                <div className="relative flex-1">
+            <section className="kf-card kf-shadow mb-6 min-w-0 bg-white p-3.5 sm:p-5">
+              <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center">
+                <div className="relative min-w-0 flex-1">
                   <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#57534E]" />
                   <input
                     type="search"
@@ -581,7 +587,7 @@ function CourseTreeContent() {
                     {...imeProps}
                     placeholder={`Tìm nhanh từ vựng, ngữ pháp trong ${tree.code} (Kanji, Kana hoặc nghĩa Việt)...`}
                     aria-label="Tìm kiếm trong khóa học"
-                    className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] py-2.5 pl-10 pr-9 text-sm font-semibold text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:bg-white focus:ring-2 focus:ring-[#FACC15]"
+                    className="min-h-[44px] w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] py-2.5 pl-10 pr-10 text-base font-semibold text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:bg-white focus:ring-2 focus:ring-[#FACC15] sm:min-h-0 sm:text-sm"
                   />
                   {searchInput && (
                     <button
@@ -592,14 +598,18 @@ function CourseTreeContent() {
                         setSearchPage(1);
                       }}
                       aria-label="Xóa từ khóa tìm kiếm"
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-[#57534E] hover:bg-[#FBF2D5] hover:text-[#1E293B]"
+                      className="absolute right-2 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-[#57534E] hover:bg-[#FBF2D5] hover:text-[#1E293B]"
                     >
                       <X className="h-4 w-4" />
                     </button>
                   )}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Loại nội dung tìm kiếm">
+                <div
+                  className="grid grid-cols-3 gap-1.5 sm:flex sm:shrink-0 sm:flex-wrap sm:items-center"
+                  role="group"
+                  aria-label="Loại nội dung tìm kiếm"
+                >
                   {SEARCH_TYPE_OPTIONS.map((opt) => {
                     const active = searchType === opt.value;
                     return (
@@ -610,7 +620,7 @@ function CourseTreeContent() {
                           setSearchType(opt.value);
                           setSearchPage(1);
                         }}
-                        className={`rounded-xl border-[1.5px] border-[#1E293B] px-3 py-2 text-xs font-extrabold transition ${
+                        className={`inline-flex min-h-[44px] items-center justify-center rounded-xl border-[1.5px] border-[#1E293B] px-3 py-2 text-xs font-extrabold transition sm:min-h-0 ${
                           active
                             ? 'bg-[#1E293B] text-white shadow-[2px_2px_0_#FACC15]'
                             : 'bg-white text-[#1E293B] hover:bg-[#FEF9E7]'
@@ -642,16 +652,16 @@ function CourseTreeContent() {
               )}
             </section>
 
-            {/* Unit Filter Pills — Drag-to-Scroll, No Scrollbar */}
+            {/* Unit Filter Pills — Drag-to-Scroll (Desktop) + Touch Pan-X (Mobile), No Scrollbar */}
             {units.length > 1 && (
-              <div ref={tabsWrapRef} className="kf-hscroll-wrap mb-6">
+              <div ref={tabsWrapRef} className="kf-hscroll-wrap mb-6 w-full min-w-0 max-w-full">
                 <div
                   ref={tabsScrollerRef}
                   role="tablist"
                   aria-label="Lọc theo chuyên đề hoặc chương"
                   onPointerDown={handleTabsPointerDown}
                   onClickCapture={handleTabsClickCapture}
-                  className="kf-hscroll-tabs flex items-center gap-2 py-1"
+                  className="kf-hscroll-tabs flex w-full max-w-full touch-pan-x items-center gap-2 py-1"
                 >
                   <button
                     type="button"
@@ -659,7 +669,7 @@ function CourseTreeContent() {
                     aria-selected={selectedUnitId === 'all'}
                     onClick={(e) => handleSelectUnitTab('all', e.currentTarget)}
                     draggable={false}
-                    className={`shrink-0 inline-flex items-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3.5 py-2 text-xs font-extrabold transition ${
+                    className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3.5 py-2 text-xs font-extrabold transition sm:min-h-0 ${
                       selectedUnitId === 'all'
                         ? 'bg-[#1E293B] text-white shadow-[3px_3px_0_#FACC15]'
                         : 'bg-white text-[#1E293B] hover:bg-[#FEF9E7]'
@@ -689,7 +699,7 @@ function CourseTreeContent() {
                         onClick={(e) => handleSelectUnitTab(unit.id, e.currentTarget)}
                         draggable={false}
                         title={unit.title}
-                        className={`shrink-0 inline-flex items-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3.5 py-2 text-xs font-extrabold transition ${
+                        className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3.5 py-2 text-xs font-extrabold transition sm:min-h-0 ${
                           active
                             ? 'bg-[#1E293B] text-white shadow-[3px_3px_0_#FACC15]'
                             : 'bg-white text-[#1E293B] hover:bg-[#FEF9E7]'
@@ -714,14 +724,14 @@ function CourseTreeContent() {
 
             {/* Instant Search Results Panel */}
             {isSearching && (
-              <section className="kf-card kf-shadow mb-8 overflow-hidden bg-white">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b-[1.5px] border-[#1E293B] bg-[#FEF9E7] px-5 py-3.5">
-                  <div className="flex items-center gap-2 text-sm font-extrabold text-[#1E293B]">
-                    <Sparkles className="h-4 w-4 text-[#92400E]" />
+              <section className="kf-card kf-shadow mb-8 min-w-0 overflow-hidden bg-white">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b-[1.5px] border-[#1E293B] bg-[#FEF9E7] px-4 py-3 sm:px-5 sm:py-3.5">
+                  <div className="flex min-w-0 items-center gap-2 text-sm font-extrabold text-[#1E293B]">
+                    <Sparkles className="h-4 w-4 shrink-0 text-[#92400E]" />
                     {searchQuery.isLoading ? (
-                      <span>Đang tìm kiếm &ldquo;{debouncedQuery}&rdquo;...</span>
+                      <span className="break-words">Đang tìm kiếm &ldquo;{debouncedQuery}&rdquo;...</span>
                     ) : (
-                      <span>
+                      <span className="break-words">
                         Tìm thấy {searchTotal.toLocaleString('vi-VN')} kết quả cho &ldquo;
                         {debouncedQuery}&rdquo;
                       </span>
@@ -734,7 +744,7 @@ function CourseTreeContent() {
                       setDebouncedQuery('');
                       setSearchPage(1);
                     }}
-                    className="text-xs font-extrabold text-[#57534E] underline hover:text-[#1E293B]"
+                    className="shrink-0 text-xs font-extrabold text-[#57534E] underline hover:text-[#1E293B]"
                   >
                     Đóng tìm kiếm
                   </button>
@@ -751,7 +761,7 @@ function CourseTreeContent() {
                   </div>
                 ) : searchResults.length === 0 ? (
                   <div className="px-6 py-10 text-center">
-                    <p className="text-sm font-bold text-[#1E293B]">
+                    <p className="break-words text-sm font-bold text-[#1E293B]">
                       Không tìm thấy kết quả nào khớp với &ldquo;{debouncedQuery}&rdquo;.
                     </p>
                     <p className="mt-1 text-xs text-[#57534E]">
@@ -770,7 +780,7 @@ function CourseTreeContent() {
                           <Link
                             key={`${item.itemType}-${item.id}-${item.lessonId}`}
                             href={targetHref}
-                            className="flex flex-col justify-between gap-3 px-5 py-4 transition hover:bg-[#FCF9F0] sm:flex-row sm:items-center"
+                            className="flex flex-col justify-between gap-3 px-4 py-4 transition hover:bg-[#FCF9F0] sm:flex-row sm:items-center sm:px-5"
                           >
                             <div className="min-w-0 flex-1 space-y-1">
                               <div className="flex flex-wrap items-center gap-2">
@@ -783,11 +793,11 @@ function CourseTreeContent() {
                                 >
                                   {isGrammar ? 'Ngữ pháp' : 'Từ vựng'}
                                 </span>
-                                <span className="text-base font-extrabold text-[#1E293B]">
+                                <span className="break-words text-base font-extrabold text-[#1E293B]">
                                   {item.title}
                                 </span>
                                 {item.reading && item.reading !== item.title && (
-                                  <span className="text-xs font-bold text-[#92400E]">
+                                  <span className="break-words text-xs font-bold text-[#92400E]">
                                     ({item.reading})
                                   </span>
                                 )}
@@ -799,23 +809,23 @@ function CourseTreeContent() {
                               </div>
 
                               {isGrammar && item.structure && (
-                                <div className="line-clamp-1 text-xs font-semibold text-[#92400E]">
+                                <div className="line-clamp-1 break-words text-xs font-semibold text-[#92400E]">
                                   {item.structure.replace(/\s+/g, ' ')}
                                 </div>
                               )}
 
-                              <p className="text-sm font-semibold text-[#1E293B]">
+                              <p className="break-words text-sm font-semibold text-[#1E293B]">
                                 {item.meaningVi}
                               </p>
 
-                              <div className="text-[11px] font-semibold text-[#57534E]">
+                              <div className="break-words text-[11px] font-semibold text-[#57534E]">
                                 {item.unitTitle} · {item.lessonTitle}
                               </div>
                             </div>
 
-                            <span className="kf-btn-outline inline-flex shrink-0 items-center gap-1 self-end px-3 py-1.5 text-xs font-extrabold sm:self-center">
+                            <span className="kf-btn-outline inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1 px-3 py-1.5 text-xs font-extrabold sm:min-h-[36px] sm:w-auto sm:self-center">
                               Vào bài học
-                              <ArrowRight className="h-3.5 w-3.5" />
+                              <ArrowRight className="h-3.5 w-3.5 shrink-0" />
                             </span>
                           </Link>
                         );
@@ -823,7 +833,7 @@ function CourseTreeContent() {
                     </div>
 
                     {searchTotalPages > 1 && (
-                      <div className="flex items-center justify-between border-t border-[#EFE8D5] bg-[#FCF9F0] px-5 py-3 text-xs font-bold">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#EFE8D5] bg-[#FCF9F0] px-4 py-3 text-xs font-bold sm:px-5">
                         <span className="text-[#57534E]">
                           Trang {searchPage} / {searchTotalPages}
                         </span>
@@ -832,7 +842,7 @@ function CourseTreeContent() {
                             type="button"
                             disabled={searchPage <= 1}
                             onClick={() => setSearchPage((p) => Math.max(1, p - 1))}
-                            className="rounded-lg border border-[#1E293B] bg-white px-3 py-1.5 font-extrabold text-[#1E293B] disabled:opacity-40"
+                            className="min-h-[40px] rounded-lg border border-[#1E293B] bg-white px-3 py-1.5 font-extrabold text-[#1E293B] disabled:opacity-40 sm:min-h-0"
                           >
                             Trước
                           </button>
@@ -840,7 +850,7 @@ function CourseTreeContent() {
                             type="button"
                             disabled={searchPage >= searchTotalPages}
                             onClick={() => setSearchPage((p) => Math.min(searchTotalPages, p + 1))}
-                            className="rounded-lg border border-[#1E293B] bg-white px-3 py-1.5 font-extrabold text-[#1E293B] disabled:opacity-40"
+                            className="min-h-[40px] rounded-lg border border-[#1E293B] bg-white px-3 py-1.5 font-extrabold text-[#1E293B] disabled:opacity-40 sm:min-h-0"
                           >
                             Tiếp
                           </button>
@@ -854,14 +864,14 @@ function CourseTreeContent() {
 
             {/* Accordion Controls when viewing All */}
             {selectedUnitId === 'all' && units.length > 2 && (
-              <div className="mb-3 flex items-center justify-between">
+              <div className="mb-3 flex flex-col items-start justify-between gap-2 sm:flex-row sm:items-center">
                 <span className="text-xs font-bold text-[#57534E]">
                   Hiển thị {units.length} chuyên đề · Nhấn vào tiêu đề để đóng/mở nhanh
                 </span>
                 <button
                   type="button"
                   onClick={handleToggleAllUnits}
-                  className="rounded-lg border border-[#1E293B]/40 bg-white px-3 py-1 text-xs font-extrabold text-[#1E293B] transition hover:bg-[#FEF9E7]"
+                  className="min-h-[40px] shrink-0 rounded-lg border border-[#1E293B]/40 bg-white px-3 py-1.5 text-xs font-extrabold text-[#1E293B] transition hover:bg-[#FEF9E7] sm:min-h-0 sm:py-1"
                 >
                   {allExpanded ? 'Thu gọn tất cả' : 'Mở tất cả'}
                 </button>
@@ -869,7 +879,7 @@ function CourseTreeContent() {
             )}
 
             {/* Collapsible Unit Accordions */}
-            <div className="space-y-5">
+            <div className="space-y-4 sm:space-y-5">
               {visibleUnits.map((unit) => {
                 const uIdx = units.findIndex((u) => u.id === unit.id);
                 const totals = getUnitTotals(unit);
@@ -882,12 +892,12 @@ function CourseTreeContent() {
                     onToggle={(e) => {
                       handleToggleUnit(unit.id, e.currentTarget.open);
                     }}
-                    className="kf-card kf-shadow group overflow-hidden"
+                    className="kf-card kf-shadow group min-w-0 overflow-hidden"
                   >
-                    <summary className="list-none cursor-pointer select-none bg-[#FEF9E7] px-5 py-4 transition hover:bg-[#FBF2D5] sm:px-6 [&::-webkit-details-marker]:hidden">
-                      <div className="flex items-start justify-between gap-4">
+                    <summary className="list-none cursor-pointer select-none bg-[#FEF9E7] px-4 py-4 transition hover:bg-[#FBF2D5] sm:px-6 [&::-webkit-details-marker]:hidden">
+                      <div className="flex items-start justify-between gap-3 sm:gap-4">
                         <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                             <span className="text-xs font-extrabold uppercase tracking-wider text-[#92400E]">
                               Chương {uIdx + 1}
                             </span>
@@ -911,18 +921,18 @@ function CourseTreeContent() {
                             )}
                           </div>
 
-                          <h2 className="mt-1 text-lg font-extrabold text-[#1E293B]">
+                          <h2 className="mt-1.5 break-words text-base font-extrabold text-[#1E293B] sm:mt-1 sm:text-lg">
                             {unit.title}
                           </h2>
                           {unit.description && (
-                            <p className="mt-1 text-xs leading-relaxed text-[#57534E]">
+                            <p className="mt-1 break-words text-xs leading-relaxed text-[#57534E]">
                               {unit.description}
                             </p>
                           )}
 
                           {/* Unit Progress Bar */}
-                          <div className="mt-3 flex flex-wrap items-center gap-3">
-                            <div className="h-2.5 w-44 overflow-hidden rounded-full border border-[#1E293B] bg-white sm:w-56">
+                          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                            <div className="h-2.5 w-full max-w-[180px] overflow-hidden rounded-full border border-[#1E293B] bg-white sm:w-56 sm:max-w-none">
                               <div
                                 className="h-full bg-[#059669] transition-all"
                                 style={{ width: `${totals.progressPercent}%` }}
@@ -934,7 +944,7 @@ function CourseTreeContent() {
                           </div>
                         </div>
 
-                        <div className="mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#1E293B] bg-white text-[#1E293B] transition group-open:bg-[#1E293B] group-open:text-white">
+                        <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#1E293B] bg-white text-[#1E293B] transition group-open:bg-[#1E293B] group-open:text-white sm:mt-1 sm:h-8 sm:w-8">
                           <ChevronDown className="h-4 w-4 transition-transform duration-200 group-open:rotate-180" />
                         </div>
                       </div>
@@ -953,9 +963,9 @@ function CourseTreeContent() {
                           <Link
                             key={lesson.id}
                             href={`/lessons/${encodeURIComponent(lesson.id)}`}
-                            className="flex flex-col justify-between gap-3 px-5 py-4 transition hover:bg-[#FCF9F0] sm:flex-row sm:items-center sm:px-6"
+                            className="flex min-w-0 flex-col justify-between gap-3 px-4 py-4 transition hover:bg-[#FCF9F0] sm:flex-row sm:items-center sm:px-6"
                           >
-                            <div className="flex min-w-0 items-start gap-3.5">
+                            <div className="flex min-w-0 flex-1 items-start gap-3 sm:gap-3.5">
                               <div className="mt-0.5 shrink-0">
                                 {isDone ? (
                                   <CheckCircle2 className="h-5 w-5 text-[#059669]" />
@@ -965,7 +975,7 @@ function CourseTreeContent() {
                                   <Circle className="h-5 w-5 text-[#A8A29E]" />
                                 )}
                               </div>
-                              <div className="min-w-0">
+                              <div className="min-w-0 flex-1">
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   <span className="text-xs font-extrabold text-[#57534E]">
                                     Bài {lIdx + 1}
@@ -993,20 +1003,20 @@ function CourseTreeContent() {
                                     </span>
                                   )}
                                 </div>
-                                <h3 className="mt-1 text-base font-extrabold text-[#1E293B]">
+                                <h3 className="mt-1 break-words text-base font-extrabold text-[#1E293B]">
                                   {lesson.title}
                                 </h3>
                               </div>
                             </div>
 
-                            <div className="flex shrink-0 items-center gap-3 self-end sm:self-center">
+                            <div className="flex w-full items-center justify-between gap-3 border-t border-[#EFE8D5]/80 pt-3 sm:w-auto sm:shrink-0 sm:justify-end sm:border-t-0 sm:pt-0">
                               <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#57534E]">
-                                <Clock className="h-3.5 w-3.5" />
+                                <Clock className="h-3.5 w-3.5 shrink-0" />
                                 {lesson.estimatedMinutes} phút
                               </span>
-                              <span className="kf-btn-outline inline-flex items-center gap-1 px-3.5 py-1.5 text-xs font-extrabold">
+                              <span className="kf-btn-outline inline-flex min-h-[44px] items-center justify-center gap-1.5 px-4 py-2 text-xs font-extrabold sm:min-h-[36px] sm:px-3.5 sm:py-1.5">
                                 {isDone ? 'Ôn lại' : 'Vào học'}
-                                <ArrowRight className="h-3.5 w-3.5" />
+                                <ArrowRight className="h-3.5 w-3.5 shrink-0" />
                               </span>
                             </div>
                           </Link>

@@ -22,30 +22,33 @@ function CoursesContent() {
   });
 
   return (
-    <div className="min-h-screen bg-[#FCF9F0] text-[#1E293B]">
+    <div className="min-h-screen overflow-x-clip bg-[#FCF9F0] text-[#1E293B]">
       <AppNavbar />
 
-      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-        <div className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-          <div>
+      <main className="mx-auto w-full max-w-6xl min-w-0 px-4 py-6 sm:px-6 sm:py-8">
+        <div className="mb-6 flex flex-col justify-between gap-4 sm:mb-8 sm:flex-row sm:items-end">
+          <div className="min-w-0">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-[#1E293B] bg-[#FBF2D5] px-3 py-1 text-xs font-extrabold text-[#92400E]">
-              <BookOpen className="h-3.5 w-3.5" />
+              <BookOpen className="h-3.5 w-3.5 shrink-0" />
               Lộ trình chuẩn hóa JLPT N5 – N2
             </span>
-            <h1 className="mt-3 text-3xl font-extrabold tracking-tight text-[#1E293B]">
+            <h1 className="mt-3 break-words text-2xl font-extrabold tracking-tight text-[#1E293B] sm:text-3xl">
               Khóa học Tiếng Nhật KotoFlow
             </h1>
             <p className="mt-1.5 max-w-2xl text-sm text-[#57534E]">
               Mỗi bài học kết hợp Từ vựng, Kanji, Ngữ pháp và Kiểm tra nhanh, đồng bộ 1-click vào bộ thẻ FSRS-5.
             </p>
           </div>
-          <Link href="/dictionary" className="kf-btn-outline self-start px-4 py-2 text-sm font-bold">
-            Mở Từ điển & Kanji
+          <Link
+            href="/dictionary"
+            className="kf-btn-outline inline-flex min-h-[44px] w-full shrink-0 items-center justify-center self-start px-4 py-2 text-sm font-bold sm:min-h-0 sm:w-auto"
+          >
+            Mở Từ điển &amp; Kanji
           </Link>
         </div>
 
         {isLoading ? (
-          <div className="grid gap-6 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-5 sm:gap-6 md:grid-cols-2">
             {[1, 2, 3, 4].map((i) => (
               <div
                 key={i}
@@ -58,7 +61,7 @@ function CoursesContent() {
             Không thể tải danh sách khóa học. Hãy đảm bảo máy chủ API đang chạy.
           </div>
         ) : (
-          <div className="grid gap-6 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-5 sm:gap-6 md:grid-cols-2">
             {(courses ?? []).map((course) => {
               const style = LEVEL_BANNER[course.jlptLevel] ?? LEVEL_BANNER.N5;
               const totalLessons = course.lessonCount ?? 0;
@@ -70,13 +73,13 @@ function CoursesContent() {
               return (
                 <article
                   key={course.id}
-                  className="kf-card kf-shadow flex flex-col justify-between p-5 transition-transform hover:-translate-y-0.5"
+                  className="kf-card kf-shadow flex min-w-0 flex-col justify-between p-4 transition-transform hover:-translate-y-0.5 sm:p-5"
                 >
-                  <div>
+                  <div className="min-w-0">
                     <div
-                      className={`flex h-28 items-center justify-between rounded-xl border-[1.5px] border-[#1E293B] px-6 ${style.bg}`}
+                      className={`flex h-24 items-center justify-between rounded-xl border-[1.5px] border-[#1E293B] px-4 sm:h-28 sm:px-6 ${style.bg}`}
                     >
-                      <span className="text-5xl font-extrabold">{style.kanji}</span>
+                      <span className="text-4xl font-extrabold sm:text-5xl">{style.kanji}</span>
                       <div className="flex flex-col items-end gap-1.5">
                         <JlptBadge level={course.jlptLevel} prefix="JLPT " />
                         <span className="rounded-md border border-[#1E293B] bg-white/95 px-2 py-0.5 text-[11px] font-bold text-[#1E293B]">
@@ -85,47 +88,47 @@ function CoursesContent() {
                       </div>
                     </div>
 
-                    <h2 className="mt-4 text-xl font-extrabold tracking-tight text-[#1E293B]">
+                    <h2 className="mt-4 break-words text-lg font-extrabold tracking-tight text-[#1E293B] sm:text-xl">
                       {course.title}
                     </h2>
-                    <p className="mt-1.5 text-sm leading-relaxed text-[#57534E]">
+                    <p className="mt-1.5 break-words text-sm leading-relaxed text-[#57534E]">
                       {course.description}
                     </p>
 
-                    <div className="mt-4 flex flex-wrap items-center gap-4 text-xs font-bold text-[#57534E]">
+                    <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs font-bold text-[#57534E]">
                       {typeof course.unitCount === 'number' && (
                         <span className="inline-flex items-center gap-1">
-                          <Layers className="h-3.5 w-3.5 text-[#1E293B]" />
+                          <Layers className="h-3.5 w-3.5 shrink-0 text-[#1E293B]" />
                           {course.unitCount} Chương
                         </span>
                       )}
                       <span className="inline-flex items-center gap-1">
-                        <CheckCircle2 className="h-3.5 w-3.5 text-[#059669]" />
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#059669]" />
                         {completed}/{totalLessons} bài hoàn thành
                       </span>
                     </div>
 
                     {/* Progress bar */}
                     <div className="mt-3 flex items-center gap-3">
-                      <div className="h-3 flex-1 overflow-hidden rounded-full border-[1.5px] border-[#1E293B] bg-[#FCF9F0]">
+                      <div className="h-3 min-w-0 flex-1 overflow-hidden rounded-full border-[1.5px] border-[#1E293B] bg-[#FCF9F0]">
                         <div
                           className="h-full bg-[#059669] transition-all"
                           style={{ width: `${pct}%` }}
                         />
                       </div>
-                      <span className="text-xs font-extrabold text-[#1E293B]">{pct}%</span>
+                      <span className="shrink-0 text-xs font-extrabold text-[#1E293B]">{pct}%</span>
                     </div>
                   </div>
 
-                  <div className="mt-5 flex items-center justify-between border-t border-[#EFE8D5] pt-4">
+                  <div className="mt-5 flex flex-col gap-2.5 border-t border-[#EFE8D5] pt-4 sm:flex-row sm:items-center sm:justify-between">
                     <Link
                       href={`/courses/${encodeURIComponent(course.code)}`}
-                      className="kf-btn-ink inline-flex items-center gap-2 px-4 py-2 text-xs font-extrabold"
+                      className="kf-btn-ink inline-flex min-h-[44px] w-full items-center justify-center gap-2 px-4 py-2 text-xs font-extrabold sm:min-h-[38px] sm:w-auto"
                     >
                       Mở lộ trình khóa học
-                      <ArrowRight className="h-3.5 w-3.5" />
+                      <ArrowRight className="h-3.5 w-3.5 shrink-0" />
                     </Link>
-                    <span className="text-xs font-bold text-[#57534E]">
+                    <span className="text-center text-xs font-bold text-[#57534E] sm:text-right">
                       {pct === 100 ? 'Đã hoàn thành' : pct > 0 ? 'Đang học' : 'Sẵn sàng'}
                     </span>
                   </div>

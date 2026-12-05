@@ -20,10 +20,10 @@ export class UsersService {
       include: { profile: true },
     });
 
-    if (!user) {
+    if (!user || !user.isActive) {
       throw new ApiException(
         'AUTH_001',
-        'Không tìm thấy người dùng',
+        'Không tìm thấy người dùng hoặc tài khoản đã bị khóa',
         HttpStatus.UNAUTHORIZED,
       );
     }

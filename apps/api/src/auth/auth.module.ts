@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { AuthController } from './auth.controller';
+import { getJwtAccessSecret } from './auth-secrets';
 import { AuthService } from './auth.service';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { OptionalJwtAuthGuard } from './optional-jwt-auth.guard';
@@ -10,9 +11,7 @@ import { OptionalJwtAuthGuard } from './optional-jwt-auth.guard';
     JwtModule.registerAsync({
       global: true,
       useFactory: () => ({
-        secret:
-          process.env.JWT_ACCESS_SECRET ||
-          'dev-access-secret-kotoflow-32chars-minimum',
+        secret: getJwtAccessSecret(),
         signOptions: { expiresIn: '15m' },
       }),
     }),

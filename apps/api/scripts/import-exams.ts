@@ -76,7 +76,55 @@ loadEnvFile(path.join(repoRoot, 'apps', 'api', '.env'));
 loadEnvFile(path.join(repoRoot, '.env'));
 
 const SEEDS_EXAMS_DIR = path.join(repoRoot, 'data', 'seeds', 'exams');
+const VALID_EXAM_LEVELS = new Set(['N5', 'N4', 'N3', 'N2', 'N1']);
+const DEFAULT_PASS_TOTAL_BY_LEVEL: Record<string, number> = {
+  N5: 80,
+  N4: 90,
+  N3: 95,
+  N2: 90,
+  N1: 100,
+};
 const prisma = new PrismaClient();
+
+function parseCliArgs(argv: string[]): {
+  files: string[];
+  level: string | null;
+  dryRun: boolean;
+} {
+  const files: string[] = [];
+  let level: string | null = null;
+  let dryRun = false;
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--file' && argv[i + 1]) {
+      files.push(argv[++i]);
+    } else if (arg.startsWith('--file=')) {
+      const v = arg.slice('--file='.length).trim();
+      if (v) files.push(v);
+    } else if (arg === '--level' && argv[i + 1]) {
+      level = argv[++i].trim().toUpperCase();
+    } else if (arg.startsWith('--level=')) {
+      const v = arg.slice('--level='.length).trim().toUpperCase();
+      if (v) level = v;
+    } else if (arg === '--dry-run') {
+      dryRun = true;
+    }
+  }
+
+  return { files, level, dryRun };
+}
+
+function resolveInputFile(rawPath: string): string {
+  if (path.isAbsolute(rawPath) && fs.existsSync(rawPath)) {
+    return rawPath;
+  }
+  const fromCwd = path.resolve(process.cwd(), rawPath);
+  if (fs.existsSync(fromCwd)) return fromCwd;
+  const fromRepo = path.resolve(repoRoot, rawPath);
+  if (fs.existsSync(fromRepo)) return fromRepo;
+  throw new Error(`[import-exams] File not found: "${rawPath}"`);
+}
 
 function collectExamJsonFiles(dir: string): string[] {
   if (!fs.existsSync(dir)) return [];
@@ -85,7 +133,9 @@ function collectExamJsonFiles(dir: string): string[] {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const fullPath = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      results.push(...collectExamJsonFiles(fullPath));
+      if (!entry.name.startsWith('_')) {
+        results.push(...collectExamJsonFiles(fullPath));
+      }
     } else if (
       entry.isFile() &&
       entry.name.endsWith('.json') &&
@@ -103,11 +153,25 @@ function validateSeed(data: RawExamSeedFile, filePath: string): void {
   if (!data || typeof data !== 'object') {
     throw new Error(`[${rel}] Root must be an object`);
   }
-  if (!data.slug || typeof data.slug !== 'string') {
-    throw new Error(`[${rel}] Missing valid string "slug"`);
+  if (
+    !data.slug ||
+    typeof data.slug !== 'string' ||
+    data.slug.trim().length === 0 ||
+    data.slug.trim().length > 100
+  ) {
+    throw new Error(`[${rel}] Missing valid string "slug" (1..100 chars)`);
   }
   if (!data.exam || !data.exam.title || !data.exam.jlptLevel) {
     throw new Error(`[${rel}] Missing exam metadata (title, jlptLevel)`);
+  }
+  if (data.exam.title.trim().length > 200) {
+    throw new Error(`[${rel}] exam.title exceeds 200 chars`);
+  }
+  const normalizedLevel = data.exam.jlptLevel.trim().toUpperCase();
+  if (!VALID_EXAM_LEVELS.has(normalizedLevel)) {
+    throw new Error(
+      `[${rel}] Invalid exam.jlptLevel="${data.exam.jlptLevel}" (expected N5..N1)`,
+    );
   }
   if (!Array.isArray(data.sections) || data.sections.length === 0) {
     throw new Error(`[${rel}] "sections" must be a non-empty array`);
@@ -119,10 +183,25 @@ function validateSeed(data: RawExamSeedFile, filePath: string): void {
         `[${rel}] Invalid section definition (${sec?.sectionType ?? 'unknown'})`,
       );
     }
+    if (sec.sectionType.trim().length > 30) {
+      throw new Error(`[${rel}] sectionType "${sec.sectionType}" exceeds 30 chars`);
+    }
+    if (sec.title.trim().length > 180) {
+      throw new Error(`[${rel}] section.title "${sec.title}" exceeds 180 chars`);
+    }
     for (const q of sec.questions) {
       if (!Array.isArray(q.optionsJson) || q.optionsJson.length < 2) {
         throw new Error(
           `[${rel}] Section ${sec.sectionType} Q#${q.sortOrder}: optionsJson must have >= 2 options`,
+        );
+      }
+      if (
+        !q.optionsJson.every(
+          (opt) => typeof opt === 'string' && opt.trim().length > 0,
+        )
+      ) {
+        throw new Error(
+          `[${rel}] Section ${sec.sectionType} Q#${q.sortOrder}: every option in optionsJson must be a non-empty string`,
         );
       }
       if (
@@ -135,9 +214,19 @@ function validateSeed(data: RawExamSeedFile, filePath: string): void {
           `[${rel}] Section ${sec.sectionType} Q#${q.sortOrder}: invalid correctOptionIndex=${q.correctOptionIndex} for ${q.optionsJson.length} options`,
         );
       }
-      if (!q.promptText || typeof q.promptText !== 'string') {
+      if (!q.promptText || typeof q.promptText !== 'string' || !q.promptText.trim()) {
         throw new Error(
           `[${rel}] Section ${sec.sectionType} Q#${q.sortOrder}: missing promptText`,
+        );
+      }
+      if (!q.skillTag || typeof q.skillTag !== 'string' || q.skillTag.trim().length > 30) {
+        throw new Error(
+          `[${rel}] Section ${sec.sectionType} Q#${q.sortOrder}: invalid skillTag "${String(q.skillTag)}"`,
+        );
+      }
+      if (q.mondai && q.mondai.length > 40) {
+        throw new Error(
+          `[${rel}] Section ${sec.sectionType} Q#${q.sortOrder}: mondai exceeds 40 chars`,
         );
       }
     }
@@ -148,16 +237,16 @@ function buildQuestionCreateInput(q: RawExamQuestion) {
   const script = q.listeningScript ?? q.listeningScriptJson ?? null;
   return {
     sortOrder: q.sortOrder,
-    mondai: q.mondai ?? null,
+    mondai: q.mondai ? q.mondai.trim() : null,
     mondaiInstruction: q.mondaiInstruction ?? null,
-    skillTag: q.skillTag,
+    skillTag: q.skillTag.trim().toLowerCase(),
     promptText: q.promptText,
     passageText: q.passageText ?? null,
     audioUrl: q.audioUrl ?? null,
     audioStartMs: q.audioStartMs ?? null,
     audioEndMs: q.audioEndMs ?? null,
     imageUrl: q.imageUrl ?? null,
-    optionsJson: q.optionsJson as Prisma.InputJsonValue,
+    optionsJson: q.optionsJson.map((opt) => opt.trim()) as Prisma.InputJsonValue,
     correctOptionIndex: q.correctOptionIndex,
     weight: typeof q.weight === 'number' ? q.weight : 1.0,
     explanationVi: q.explanationVi ?? '',
@@ -166,17 +255,25 @@ function buildQuestionCreateInput(q: RawExamQuestion) {
   };
 }
 
-async function importSingleExam(filePath: string) {
-  const raw = fs.readFileSync(filePath, 'utf8');
-  const seed = JSON.parse(raw) as RawExamSeedFile;
-  validateSeed(seed, filePath);
+async function importSingleExam(filePath: string, seed: RawExamSeedFile) {
+  const normalizedLevel = seed.exam.jlptLevel.trim().toUpperCase();
+  const normalizedSlug = seed.slug.trim();
+  const normalizedSections = seed.sections.map((sec) => ({
+    ...sec,
+    sectionType: sec.sectionType.trim().toLowerCase(),
+    title: sec.title.trim(),
+  }));
 
   const examData = {
-    slug: seed.slug,
-    title: seed.exam.title,
-    jlptLevel: seed.exam.jlptLevel,
+    slug: normalizedSlug,
+    title: seed.exam.title.trim(),
+    jlptLevel: normalizedLevel,
     totalDurationMinutes: seed.exam.totalDurationMinutes,
-    passTotalScore: seed.exam.passTotalScore,
+    passTotalScore:
+      typeof seed.exam.passTotalScore === 'number' &&
+      Number.isFinite(seed.exam.passTotalScore)
+        ? seed.exam.passTotalScore
+        : (DEFAULT_PASS_TOTAL_BY_LEVEL[normalizedLevel] ?? 95),
     passSectionMinScore: seed.exam.passSectionMinScore ?? 19,
     isPublished: seed.exam.isPublished ?? true,
   };
@@ -184,7 +281,7 @@ async function importSingleExam(filePath: string) {
   const result = await prisma.$transaction(
     async (tx) => {
       const existing = await tx.exam.findUnique({
-        where: { slug: seed.slug },
+        where: { slug: normalizedSlug },
         include: {
           _count: { select: { attempts: true } },
           sections: {
@@ -204,7 +301,7 @@ async function importSingleExam(filePath: string) {
           data: {
             ...examData,
             sections: {
-              create: seed.sections.map((sec) => ({
+              create: normalizedSections.map((sec) => ({
                 sectionType: sec.sectionType,
                 title: sec.title,
                 durationMinutes: sec.durationMinutes,
@@ -238,7 +335,7 @@ async function importSingleExam(filePath: string) {
       if (existing._count.attempts === 0) {
         // Safe clean replace when no user attempts reference this exam
         await tx.examSection.deleteMany({ where: { examId: existing.id } });
-        for (const sec of seed.sections) {
+        for (const sec of normalizedSections) {
           await tx.examSection.create({
             data: {
               examId: existing.id,
@@ -259,10 +356,10 @@ async function importSingleExam(filePath: string) {
 
       // Live attempts exist: update sections & questions in-place without breaking ExamAnswer FKs
       const existingSectionsByType = new Map(
-        existing.sections.map((s) => [s.sectionType, s]),
+        existing.sections.map((s) => [s.sectionType.toLowerCase(), s]),
       );
 
-      for (const sec of seed.sections) {
+      for (const sec of normalizedSections) {
         const matchedSec = existingSectionsByType.get(sec.sectionType);
         if (!matchedSec) {
           await tx.examSection.create({
@@ -285,6 +382,7 @@ async function importSingleExam(filePath: string) {
         await tx.examSection.update({
           where: { id: matchedSec.id },
           data: {
+            sectionType: sec.sectionType,
             title: sec.title,
             durationMinutes: sec.durationMinutes,
             maxScore: sec.maxScore ?? 60,
@@ -335,43 +433,90 @@ async function importSingleExam(filePath: string) {
     { timeout: 60_000 },
   );
 
-  const sectionSummary = seed.sections
+  const sectionSummary = normalizedSections
     .map((s) => `${s.sectionType}:${s.questions.length}`)
     .join(', ');
-  const totalQuestions = seed.sections.reduce(
+  const totalQuestions = normalizedSections.reduce(
     (sum, s) => sum + s.questions.length,
     0,
   );
 
   console.log(
-    `[import-exams] ${result.action.padEnd(16)} ${seed.slug} (${seed.exam.jlptLevel}) -> ${seed.sections.length} sections [${sectionSummary}] = ${totalQuestions} questions (id=${result.examId})`,
+    `[import-exams] ${result.action.padEnd(16)} ${normalizedSlug} (${normalizedLevel}) -> ${normalizedSections.length} sections [${sectionSummary}] = ${totalQuestions} questions (id=${result.examId})`,
   );
 
   return {
-    slug: seed.slug,
+    slug: normalizedSlug,
     action: result.action,
-    sections: seed.sections.length,
+    sections: normalizedSections.length,
     questions: totalQuestions,
   };
 }
 
 async function main() {
-  const files = collectExamJsonFiles(SEEDS_EXAMS_DIR);
-  if (files.length === 0) {
+  const { files: cliFiles, level, dryRun } = parseCliArgs(process.argv.slice(2));
+
+  const targetFiles =
+    cliFiles.length > 0
+      ? cliFiles.map(resolveInputFile)
+      : collectExamJsonFiles(SEEDS_EXAMS_DIR);
+
+  if (targetFiles.length === 0) {
     console.log(`[import-exams] No exam JSON files found in ${SEEDS_EXAMS_DIR}`);
     return;
   }
 
+  const parsedJobs: Array<{ filePath: string; seed: RawExamSeedFile }> = [];
+  const seenSlugs = new Map<string, string>();
+
+  for (const filePath of targetFiles) {
+    const raw = fs.readFileSync(filePath, 'utf8');
+    const seed = JSON.parse(raw) as RawExamSeedFile;
+    if (level && seed?.exam?.jlptLevel?.trim().toUpperCase() !== level) {
+      continue;
+    }
+    validateSeed(seed, filePath);
+    const rel = path.relative(repoRoot, filePath);
+    const slug = seed.slug.trim();
+    if (seenSlugs.has(slug)) {
+      throw new Error(
+        `[${rel}] Duplicate exam slug "${slug}" (already defined in ${seenSlugs.get(slug)})`,
+      );
+    }
+    seenSlugs.set(slug, rel);
+    parsedJobs.push({ filePath, seed });
+  }
+
+  if (parsedJobs.length === 0) {
+    console.log(
+      `[import-exams] No exam seed files matched filter${level ? ` (--level ${level})` : ''}.`,
+    );
+    return;
+  }
+
   console.log(
-    `[import-exams] Found ${files.length} exam seed file(s) under ${path.relative(repoRoot, SEEDS_EXAMS_DIR)}`,
+    `[import-exams] Validated ${parsedJobs.length} exam seed file(s)${level ? ` (level=${level})` : ''}${dryRun ? ' [DRY RUN]' : ''}.`,
   );
+
+  if (dryRun) {
+    for (const job of parsedJobs) {
+      const qCount = job.seed.sections.reduce(
+        (sum, s) => sum + s.questions.length,
+        0,
+      );
+      console.log(
+        `  OK ${path.relative(repoRoot, job.filePath)}: slug=${job.seed.slug} level=${job.seed.exam.jlptLevel} sections=${job.seed.sections.length} questions=${qCount}`,
+      );
+    }
+    return;
+  }
 
   let totalExams = 0;
   let totalSections = 0;
   let totalQuestions = 0;
 
-  for (const filePath of files) {
-    const res = await importSingleExam(filePath);
+  for (const job of parsedJobs) {
+    const res = await importSingleExam(job.filePath, job.seed);
     totalExams++;
     totalSections += res.sections;
     totalQuestions += res.questions;

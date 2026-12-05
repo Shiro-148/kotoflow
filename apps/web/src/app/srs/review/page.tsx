@@ -40,7 +40,12 @@ function formatSourceTypeBadge(sourceType?: string | null): { label: string; sty
     case 'reading':
       return {
         label: 'Bài đọc',
-        style: 'bg-[#E0F2FE] text-[#075985] border-[#1E293B]',
+        style: 'bg-[#DBEAFE] text-[#1D4ED8] border-[#1E293B]',
+      };
+    case 'ai':
+      return {
+        label: 'AI Tutor',
+        style: 'bg-[#FCE7F3] text-[#9D174D] border-[#1E293B]',
       };
     case 'custom':
       return {
@@ -52,6 +57,11 @@ function formatSourceTypeBadge(sourceType?: string | null): { label: string; sty
       return {
         label: 'Bài học',
         style: 'bg-[#D1FAE5] text-[#065F46] border-[#1E293B]',
+      };
+    case 'grammar':
+      return {
+        label: 'Ngữ pháp',
+        style: 'bg-[#FEF3C7] text-[#92400E] border-[#1E293B]',
       };
     case 'kanji':
       return {
@@ -321,26 +331,27 @@ function ReviewSessionContent({
   const currentCardTags = currentCard?.tags ?? [];
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#FCF9F0] text-[#1E293B]">
+    <div className="flex min-h-[100dvh] flex-col overflow-x-clip bg-[#FCF9F0] text-[#1E293B]">
       {/* Distraction-free Top Progress Bar — Spec 05 Màn 3 */}
       <header className="border-b-[1.5px] border-[#1E293B] bg-[#FCF9F0]">
-        <div className="mx-auto flex h-16 max-w-4xl items-center justify-between gap-4 px-4 sm:px-6">
+        <div className="mx-auto flex min-h-14 max-w-4xl items-center justify-between gap-2.5 px-3 py-2 sm:h-16 sm:gap-4 sm:px-6">
           <Link
             href={srsBackHref}
-            className="inline-flex items-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3 py-1.5 text-xs font-extrabold text-[#1E293B] shadow-[2px_2px_0_#1E293B] hover:bg-[#FBF2D5]"
+            className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] bg-white px-2.5 py-1.5 text-xs font-extrabold text-[#1E293B] shadow-[2px_2px_0_#1E293B] hover:bg-[#FBF2D5] sm:min-h-0 sm:px-3"
           >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Thoát
+            <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
+            <span className="sm:hidden">Thoát</span>
+            <span className="hidden sm:inline">{deckId ? 'Thoát về bộ thẻ' : 'Thoát'}</span>
           </Link>
 
-          <div className="flex flex-1 items-center gap-3">
-            <div className="h-3.5 flex-1 overflow-hidden rounded-full border-[1.5px] border-[#1E293B] bg-white">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
+            <div className="h-3 min-w-0 flex-1 overflow-hidden rounded-full border-[1.5px] border-[#1E293B] bg-white sm:h-3.5">
               <div
                 className="h-full bg-[#FACC15] transition-all duration-300"
                 style={{ width: `${progressPct}%` }}
               />
             </div>
-            <span className="shrink-0 text-xs font-extrabold text-[#1E293B]">
+            <span className="shrink-0 text-xs font-extrabold tabular-nums text-[#1E293B]">
               {Math.min(currentIdx, totalCount)} / {totalCount}
             </span>
           </div>
@@ -361,10 +372,10 @@ function ReviewSessionContent({
         {/* Active Deck Context Pill Bar */}
         {deckId && (
           <div className="border-t border-[#E7E0CC] bg-[#FBF2D5]/80">
-            <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-2 px-4 py-2 sm:px-6">
-              <div className="flex min-w-0 items-center gap-2">
+            <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-6">
+              <div className="flex min-w-0 max-w-full items-center gap-2">
                 <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-[#1E293B] bg-white px-3 py-0.5 text-xs font-extrabold text-[#1E293B]">
-                  {activeDeck?.sourceType === 'exam_notes' ? (
+                  {activeDeck?.sourceType === 'exam_notes' || activeDeck?.sourceType === 'exam_wrong' ? (
                     <BookOpen className="h-3.5 w-3.5 shrink-0 text-[#92400E]" />
                   ) : (
                     <Layers className="h-3.5 w-3.5 shrink-0 text-[#0369A1]" />
@@ -374,59 +385,67 @@ function ReviewSessionContent({
                   </span>
                 </span>
                 {isFocus && (
-                  <span className="hidden rounded-full border border-[#1E293B]/30 bg-[#FACC15] px-2 py-0.5 text-[10px] font-extrabold text-[#1E293B] sm:inline-flex">
+                  <span className="hidden shrink-0 rounded-full border border-[#1E293B]/30 bg-[#FACC15] px-2 py-0.5 text-[10px] font-extrabold text-[#1E293B] sm:inline-flex">
                     Ôn tập trung
                   </span>
                 )}
               </div>
 
-              <Link
-                href="/srs/review"
-                className="text-[11px] font-extrabold text-[#57534E] underline decoration-[#1E293B]/40 underline-offset-2 hover:text-[#1E293B]"
-              >
-                Chuyển sang ôn tất cả
-              </Link>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <Link
+                  href="/srs"
+                  className="text-[11px] font-extrabold text-[#57534E] underline decoration-[#1E293B]/40 underline-offset-2 hover:text-[#1E293B]"
+                >
+                  Chọn bộ thẻ khác
+                </Link>
+                <Link
+                  href="/srs/review"
+                  className="text-[11px] font-extrabold text-[#57534E] underline decoration-[#1E293B]/40 underline-offset-2 hover:text-[#1E293B]"
+                >
+                  Ôn tất cả đến hạn
+                </Link>
+              </div>
             </div>
           </div>
         )}
       </header>
 
       {/* Main Centered Stage */}
-      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center px-4 py-8 sm:px-6">
+      <main className="mx-auto flex w-full max-w-3xl min-w-0 flex-1 flex-col items-center justify-center px-4 pt-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-8">
         {dueQuery.isLoading && !initialized ? (
-          <div className="kf-card kf-shadow h-80 w-full animate-pulse bg-white p-8" />
+          <div className="kf-card kf-shadow h-72 w-full animate-pulse bg-white p-6 sm:h-80 sm:p-8" />
         ) : dueQuery.error ? (
-          <div className="kf-card kf-shadow w-full max-w-lg p-8 text-center">
+          <div className="kf-card kf-shadow w-full max-w-lg min-w-0 p-6 text-center sm:p-8">
             <p className="text-base font-extrabold text-[#DC2626]">
               Không thể tải hàng đợi thẻ FSRS.
             </p>
             <button
               type="button"
               onClick={reloadSession}
-              className="kf-btn-ink mt-4 px-5 py-2.5 text-sm font-extrabold"
+              className="kf-btn-ink mt-4 min-h-[44px] px-5 py-2.5 text-sm font-extrabold"
             >
               Thử lại
             </button>
           </div>
         ) : isFinished ? (
           /* Completion Celebration / Empty Deck Summary */
-          <section className="kf-card kf-shadow w-full max-w-xl bg-[#FBF2D5] p-8 text-center">
-            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FACC15] shadow-[3px_3px_0_#1E293B]">
+          <section className="kf-card kf-shadow w-full max-w-xl min-w-0 bg-[#FBF2D5] p-5 text-center sm:p-8">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FACC15] shadow-[3px_3px_0_#1E293B] sm:h-16 sm:w-16">
               {reviewedCount > 0 ? (
-                <Trophy className="h-8 w-8 text-[#1E293B]" />
+                <Trophy className="h-7 w-7 text-[#1E293B] sm:h-8 sm:w-8" />
               ) : (
-                <CheckCircle2 className="h-8 w-8 text-[#065F46]" />
+                <CheckCircle2 className="h-7 w-7 text-[#065F46] sm:h-8 sm:w-8" />
               )}
             </div>
 
             {deckId && activeDeck && (
-              <div className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-[#1E293B] bg-white px-3 py-1 text-xs font-extrabold text-[#1E293B]">
-                <BookOpen className="h-3.5 w-3.5 text-[#92400E]" />
-                {activeDeck.name}
+              <div className="mt-4 inline-flex max-w-full items-center gap-1.5 rounded-full border border-[#1E293B] bg-white px-3 py-1 text-xs font-extrabold text-[#1E293B]">
+                <BookOpen className="h-3.5 w-3.5 shrink-0 text-[#92400E]" />
+                <span className="truncate">{activeDeck.name}</span>
               </div>
             )}
 
-            <h1 className="mt-4 text-2xl font-extrabold tracking-tight text-[#1E293B] sm:text-3xl">
+            <h1 className="mt-4 break-words text-xl font-extrabold tracking-tight text-[#1E293B] sm:text-3xl">
               {reviewedCount > 0
                 ? deckId
                   ? 'Xuất sắc! Đã ôn xong bộ thẻ này'
@@ -435,7 +454,7 @@ function ReviewSessionContent({
                   ? 'Bộ thẻ này không còn thẻ đến hạn!'
                   : 'Không còn thẻ đến hạn lúc này!'}
             </h1>
-            <p className="mt-2 text-sm text-[#57534E]">
+            <p className="mt-2 break-words text-sm text-[#57534E]">
               {reviewedCount > 0
                 ? 'Mỗi lượt ôn đúng thời điểm giúp thuật toán FSRS-5 kéo dài độ ổn định trí nhớ của bạn.'
                 : deckId
@@ -444,67 +463,77 @@ function ReviewSessionContent({
             </p>
 
             {reviewedCount > 0 && (
-              <div className="mt-6 grid grid-cols-3 gap-3">
-                <div className="rounded-2xl border-[1.5px] border-[#1E293B] bg-white p-4">
-                  <div className="text-xs font-bold text-[#57534E]">Đã ôn</div>
-                  <div className="mt-1 text-2xl font-extrabold text-[#1E293B]">
+              <div className="mt-6 grid grid-cols-3 gap-2 sm:gap-3">
+                <div className="min-w-0 rounded-2xl border-[1.5px] border-[#1E293B] bg-white p-2.5 sm:p-4">
+                  <div className="text-[11px] font-bold text-[#57534E] sm:text-xs">Đã ôn</div>
+                  <div className="mt-1 text-xl font-extrabold text-[#1E293B] sm:text-2xl">
                     {reviewedCount}
                   </div>
-                  <div className="text-[11px] font-semibold text-[#059669]">
+                  <div className="text-[10px] font-semibold text-[#059669] sm:text-[11px]">
                     {Math.round((goodOrEasyCount / Math.max(1, reviewedCount)) * 100)}% nhớ tốt
                   </div>
                 </div>
-                <div className="rounded-2xl border-[1.5px] border-[#1E293B] bg-white p-4">
-                  <div className="text-xs font-bold text-[#57534E]">XP nhận được</div>
-                  <div className="mt-1 flex items-center justify-center gap-1 text-2xl font-extrabold text-[#92400E]">
-                    <Sparkles className="h-5 w-5 text-[#F59E0B]" />+{xpEarnedTotal}
+                <div className="min-w-0 rounded-2xl border-[1.5px] border-[#1E293B] bg-white p-2.5 sm:p-4">
+                  <div className="text-[11px] font-bold text-[#57534E] sm:text-xs">XP nhận</div>
+                  <div className="mt-1 flex items-center justify-center gap-0.5 text-xl font-extrabold text-[#92400E] sm:gap-1 sm:text-2xl">
+                    <Sparkles className="h-4 w-4 shrink-0 text-[#F59E0B] sm:h-5 sm:w-5" />
+                    <span>+{xpEarnedTotal}</span>
                   </div>
                 </div>
-                <div className="rounded-2xl border-[1.5px] border-[#1E293B] bg-white p-4">
-                  <div className="text-xs font-bold text-[#57534E]">Chuỗi Streak</div>
-                  <div className="mt-1 flex items-center justify-center gap-1 text-2xl font-extrabold text-[#DC2626]">
-                    <Flame className="h-5 w-5 fill-[#F97316]" />
-                    {latestStreak}
+                <div className="min-w-0 rounded-2xl border-[1.5px] border-[#1E293B] bg-white p-2.5 sm:p-4">
+                  <div className="text-[11px] font-bold text-[#57534E] sm:text-xs">Streak</div>
+                  <div className="mt-1 flex items-center justify-center gap-0.5 text-xl font-extrabold text-[#DC2626] sm:gap-1 sm:text-2xl">
+                    <Flame className="h-4 w-4 shrink-0 fill-[#F97316] sm:h-5 sm:w-5" />
+                    <span>{latestStreak}</span>
                   </div>
                 </div>
               </div>
             )}
 
-            <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
+            <div className="mt-6 flex flex-col items-stretch justify-center gap-2.5 sm:mt-7 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
               {deckId ? (
                 <>
-                  <Link href={srsBackHref} className="kf-btn-ink px-5 py-2.5 text-sm font-extrabold">
-                    Quay lại bộ thẻ
+                  <Link
+                    href={srsBackHref}
+                    className="kf-btn-ink inline-flex min-h-[44px] items-center justify-center px-5 py-2.5 text-sm font-extrabold"
+                  >
+                    Về bộ thẻ này
                   </Link>
                   <Link
-                    href="/srs/review"
-                    className="kf-btn-outline px-4 py-2.5 text-sm font-bold"
+                    href="/srs"
+                    className="kf-btn-outline inline-flex min-h-[44px] items-center justify-center px-4 py-2.5 text-sm font-bold"
                   >
-                    Ôn tất cả bộ thẻ khác
+                    Chọn bộ thẻ khác
                   </Link>
                   <button
                     type="button"
                     onClick={reloadSession}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#1E293B]/30 bg-white px-4 py-2.5 text-xs font-bold text-[#57534E] hover:border-[#1E293B] hover:text-[#1E293B]"
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[#1E293B]/30 bg-white px-4 py-2.5 text-xs font-bold text-[#57534E] hover:border-[#1E293B] hover:text-[#1E293B]"
                   >
-                    <RefreshCw className="h-3.5 w-3.5" />
+                    <RefreshCw className="h-3.5 w-3.5 shrink-0" />
                     Kiểm tra thẻ đến hạn mới
                   </button>
                 </>
               ) : (
                 <>
-                  <Link href="/dashboard" className="kf-btn-ink px-5 py-2.5 text-sm font-extrabold">
-                    Về Dashboard
+                  <Link
+                    href="/srs"
+                    className="kf-btn-ink inline-flex min-h-[44px] items-center justify-center px-5 py-2.5 text-sm font-extrabold"
+                  >
+                    Về Kho Bộ thẻ
                   </Link>
-                  <Link href={srsBackHref} className="kf-btn-outline px-4 py-2.5 text-sm font-bold">
-                    Xem thống kê SRS
+                  <Link
+                    href="/dashboard"
+                    className="kf-btn-outline inline-flex min-h-[44px] items-center justify-center px-4 py-2.5 text-sm font-bold"
+                  >
+                    Về Dashboard
                   </Link>
                   <button
                     type="button"
                     onClick={reloadSession}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#1E293B]/30 bg-white px-4 py-2.5 text-xs font-bold text-[#57534E] hover:border-[#1E293B] hover:text-[#1E293B]"
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[#1E293B]/30 bg-white px-4 py-2.5 text-xs font-bold text-[#57534E] hover:border-[#1E293B] hover:text-[#1E293B]"
                   >
-                    <RefreshCw className="h-3.5 w-3.5" />
+                    <RefreshCw className="h-3.5 w-3.5 shrink-0" />
                     Kiểm tra thẻ đến hạn mới
                   </button>
                 </>
@@ -512,7 +541,7 @@ function ReviewSessionContent({
             </div>
           </section>
         ) : currentCard ? (
-          <div className="w-full space-y-6">
+          <div className="w-full min-w-0 space-y-5 sm:space-y-6">
             {reviewError && (
               <div className="rounded-xl border-[1.5px] border-[#DC2626] bg-[#FEE2E2] px-4 py-3 text-sm font-bold text-[#991B1B]">
                 {reviewError}
@@ -524,13 +553,13 @@ function ReviewSessionContent({
               onClick={() => {
                 if (!isFlipped) setIsFlipped(true);
               }}
-              className={`kf-card kf-shadow min-h-[340px] w-full p-6 transition sm:p-9 ${
+              className={`kf-card kf-shadow min-h-[260px] w-full min-w-0 p-4 transition sm:min-h-[340px] sm:p-9 ${
                 !isFlipped ? 'cursor-pointer hover:bg-[#FFFEFA]' : ''
               }`}
             >
               {/* Card Top Metadata Row */}
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                   {currentSourceBadge && (
                     <span
                       className={`rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${currentSourceBadge.style}`}
@@ -547,7 +576,7 @@ function ReviewSessionContent({
                   </span>
                   {currentCard.isLeech && (
                     <span className="inline-flex items-center gap-1 rounded-full border border-[#DC2626] bg-[#FEE2E2] px-2.5 py-0.5 text-[11px] font-extrabold text-[#991B1B]">
-                      <AlertTriangle className="h-3 w-3" />
+                      <AlertTriangle className="h-3 w-3 shrink-0" />
                       Leech · {currentCard.lapses} lần quên
                     </span>
                   )}
@@ -560,16 +589,16 @@ function ReviewSessionContent({
                       e.stopPropagation();
                       setShowFrontReading((v) => !v);
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#1E293B]/30 bg-[#FCF9F0] px-2.5 py-1 text-xs font-bold text-[#57534E] hover:border-[#1E293B] hover:text-[#1E293B]"
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#1E293B]/30 bg-[#FCF9F0] px-2.5 py-1 text-xs font-bold text-[#57534E] hover:border-[#1E293B] hover:text-[#1E293B] sm:min-h-0"
                   >
                     {showFrontReading ? (
                       <>
-                        <EyeOff className="h-3.5 w-3.5" />
+                        <EyeOff className="h-3.5 w-3.5 shrink-0" />
                         Ẩn cách đọc
                       </>
                     ) : (
                       <>
-                        <Eye className="h-3.5 w-3.5" />
+                        <Eye className="h-3.5 w-3.5 shrink-0" />
                         Gợi ý cách đọc
                       </>
                     )}
@@ -578,42 +607,45 @@ function ReviewSessionContent({
               </div>
 
               {/* Front Japanese Word */}
-              <div className="py-10 text-center">
-                <div className="text-4xl font-extrabold tracking-tight text-[#1E293B] sm:text-5xl">
+              <div className="py-6 text-center sm:py-10">
+                <div className="break-words text-3xl font-extrabold tracking-tight text-[#1E293B] sm:text-5xl">
                   {currentCard.frontText}
                 </div>
 
                 {(isFlipped || showFrontReading) && currentCard.reading && (
-                  <div className="mt-3 text-lg font-bold text-[#92400E]">
+                  <div className="mt-2.5 break-words text-base font-bold text-[#92400E] sm:mt-3 sm:text-lg">
                     ({currentCard.reading})
                   </div>
                 )}
 
                 {!isFlipped && (
-                  <p className="mt-8 text-xs font-semibold text-[#A8A29E]">
-                    Nhấn phím{' '}
-                    <kbd className="rounded border border-[#1E293B]/40 bg-[#FCF9F0] px-1.5 py-0.5 font-mono text-[#1E293B]">
-                      Space
-                    </kbd>{' '}
-                    hoặc bấm vào thẻ để lật đáp án
+                  <p className="mt-6 text-xs font-semibold text-[#A8A29E] sm:mt-8">
+                    <span className="sm:hidden">Chạm vào thẻ để lật đáp án</span>
+                    <span className="hidden sm:inline">
+                      Nhấn phím{' '}
+                      <kbd className="rounded border border-[#1E293B]/40 bg-[#FCF9F0] px-1.5 py-0.5 font-mono text-[#1E293B]">
+                        Space
+                      </kbd>{' '}
+                      hoặc bấm vào thẻ để lật đáp án
+                    </span>
                   </p>
                 )}
               </div>
 
               {/* Back Answer Area */}
               {isFlipped && (
-                <div className="border-t-[1.5px] border-dashed border-[#1E293B]/30 pt-6">
+                <div className="border-t-[1.5px] border-dashed border-[#1E293B]/30 pt-5 sm:pt-6">
                   <div className="text-center">
                     <div className="text-xs font-extrabold uppercase tracking-wider text-[#57534E]">
                       Nghĩa tiếng Việt
                     </div>
-                    <div className="mt-1.5 text-2xl font-extrabold text-[#1E293B]">
+                    <div className="mt-1.5 break-words text-xl font-extrabold text-[#1E293B] sm:text-2xl">
                       {currentCard.meaningVi}
                     </div>
                   </div>
 
                   {currentCard.contextSentence && (
-                    <div className="mt-5 rounded-xl border border-[#E7E0CC] bg-[#FCF9F0] px-4 py-3 text-center text-sm font-medium text-[#1E293B]">
+                    <div className="mt-4 break-words rounded-xl border border-[#E7E0CC] bg-[#FCF9F0] px-3.5 py-3 text-center text-sm font-medium text-[#1E293B] sm:mt-5 sm:px-4">
                       <div className="mb-1 text-[11px] font-extrabold uppercase tracking-wider text-[#57534E]">
                         Ngữ cảnh / Ví dụ
                       </div>
@@ -628,7 +660,7 @@ function ReviewSessionContent({
                           key={tag}
                           className="inline-flex items-center gap-1 rounded-full border border-[#1E293B]/25 bg-[#FCF9F0] px-2.5 py-0.5 text-[11px] font-bold text-[#57534E]"
                         >
-                          <Tag className="h-3 w-3 text-[#92400E]" />
+                          <Tag className="h-3 w-3 shrink-0 text-[#92400E]" />
                           {tag}
                         </span>
                       ))}
@@ -636,9 +668,9 @@ function ReviewSessionContent({
                   )}
 
                   {currentCard.isLeech && (
-                    <div className="mt-5 flex items-start gap-2.5 rounded-xl border-[1.5px] border-[#DC2626] bg-[#FEE2E2] px-4 py-3 text-xs font-bold text-[#991B1B]">
+                    <div className="mt-5 flex min-w-0 items-start gap-2.5 rounded-xl border-[1.5px] border-[#DC2626] bg-[#FEE2E2] px-3.5 py-3 text-xs font-bold text-[#991B1B] sm:px-4">
                       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                      <div>
+                      <div className="min-w-0 break-words">
                         Thẻ hay quên (Leech — đã quên {currentCard.lapses} lần): Hãy đọc to câu ví
                         dụ, liên tưởng âm Hán Việt hoặc tạm dừng thẻ nếu chưa cần thiết.
                       </div>
@@ -650,18 +682,19 @@ function ReviewSessionContent({
 
             {/* Bottom Controls: Flip CTA or 4 FSRS Rating Buttons */}
             {!isFlipped ? (
-              <div className="flex justify-center">
+              <div className="flex justify-center pb-[env(safe-area-inset-bottom)]">
                 <button
                   type="button"
                   onClick={() => setIsFlipped(true)}
-                  className="kf-btn-ink w-full max-w-sm py-3.5 text-sm font-extrabold shadow-[3px_3px_0_#FACC15]"
+                  className="kf-btn-ink min-h-[52px] w-full max-w-sm py-3.5 text-sm font-extrabold shadow-[3px_3px_0_#FACC15]"
                 >
-                  Hiện đáp án (Space)
+                  <span className="sm:hidden">Hiện đáp án</span>
+                  <span className="hidden sm:inline">Hiện đáp án (Space)</span>
                 </button>
               </div>
             ) : (
-              <div>
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="pb-[env(safe-area-inset-bottom)]">
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3">
                   {RATING_BUTTONS.map((btn) => {
                     const preview = extractPreviewLabel(currentCard.intervalPreviews, btn.rating);
                     return (
@@ -670,10 +703,10 @@ function ReviewSessionContent({
                         type="button"
                         disabled={submitting}
                         onClick={() => void handleRate(btn.rating)}
-                        className={`flex flex-col items-center justify-center rounded-2xl border-[1.5px] px-3 py-3.5 transition active:translate-y-0.5 disabled:opacity-60 ${btn.className}`}
+                        className={`flex min-h-[52px] flex-col items-center justify-center rounded-2xl border-[1.5px] px-3 py-3 transition active:translate-y-0.5 disabled:opacity-60 sm:py-3.5 ${btn.className}`}
                       >
                         <div className="flex items-center gap-1.5 text-sm font-extrabold">
-                          <kbd className="rounded border border-current/40 bg-white/70 px-1.5 py-0.2 font-mono text-[11px]">
+                          <kbd className="hidden rounded border border-current/40 bg-white/70 px-1.5 py-0.2 font-mono text-[11px] sm:inline">
                             {btn.keyHint}
                           </kbd>
                           <span>{btn.label}</span>
@@ -687,7 +720,7 @@ function ReviewSessionContent({
                   })}
                 </div>
 
-                <div className="mt-4 flex items-center justify-center gap-2 text-xs font-semibold text-[#57534E]">
+                <div className="mt-4 hidden items-center justify-center gap-2 text-xs font-semibold text-[#57534E] sm:flex">
                   <Keyboard className="h-3.5 w-3.5" />
                   Phím tắt:{' '}
                   <kbd className="rounded border border-[#1E293B]/30 bg-white px-1.5">Space</kbd> lật

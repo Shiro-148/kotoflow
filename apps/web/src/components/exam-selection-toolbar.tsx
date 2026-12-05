@@ -144,6 +144,7 @@ export function ExamSelectionToolbar({
   const isStrict = mode === 'strict';
 
   const popoverRef = useRef<HTMLDivElement | null>(null);
+  const contentWrapRef = useRef<HTMLDivElement | null>(null);
   const toolbarRef = useRef<HTMLDivElement | null>(null);
 
   // Snapshot cached when selection opens (kept alive while inline Quick Lookup mini-card is open)
@@ -214,6 +215,47 @@ export function ExamSelectionToolbar({
     onClearSelection?.();
   }, [onClearSelection]);
 
+  const recomputeCoords = useCallback(() => {
+    if (!isOpen || !activeSelection || !isFinePointer || typeof window === 'undefined') return;
+
+    const margin = 8;
+    const viewportW = window.innerWidth;
+    const viewportH = window.innerHeight;
+    const maxAllowedW = Math.max(160, viewportW - margin * 2);
+
+    const contentRect = contentWrapRef.current?.getBoundingClientRect();
+    const barRect = toolbarRef.current?.getBoundingClientRect();
+    const measuredW = Math.max(
+      barRect && barRect.width > 0 ? barRect.width : 0,
+      contentRect && contentRect.width > 0 ? contentRect.width : 0,
+    );
+    const toolbarWidth = Math.min(maxAllowedW, measuredW > 0 ? measuredW : Math.min(340, maxAllowedW));
+    const toolbarHeight = barRect && barRect.height > 0 ? barRect.height : 42;
+    const totalHeight =
+      contentRect && contentRect.height > 0 ? contentRect.height : toolbarHeight;
+
+    const selRect = activeSelection.rect;
+    const centerX = selRect.left + selRect.width / 2;
+    const maxLeft = Math.max(margin, viewportW - toolbarWidth - margin);
+    const clampedLeft = Math.max(
+      margin,
+      Math.min(maxLeft, centerX - toolbarWidth / 2),
+    );
+
+    const wouldCollideHeader = selRect.top < stickyHeaderHeight + toolbarHeight + margin;
+    const placedBelow = wouldCollideHeader;
+    const rawTop = placedBelow ? selRect.bottom + 10 : selRect.top - toolbarHeight - 10;
+    const maxTop = Math.max(margin, viewportH - totalHeight - margin);
+    const minTop = Math.min(stickyHeaderHeight + 4, maxTop);
+    const clampedTop = Math.max(minTop, Math.min(maxTop, rawTop));
+
+    setCoords((prev) =>
+      prev.top === clampedTop && prev.left === clampedLeft && prev.placedBelow === placedBelow
+        ? prev
+        : { top: clampedTop, left: clampedLeft, placedBelow },
+    );
+  }, [isOpen, activeSelection, isFinePointer, stickyHeaderHeight]);
+
   // Sync top-layer Popover API AND compute desktop floating coordinates before paint
   useLayoutEffect(() => {
     const el = popoverRef.current;
@@ -243,30 +285,28 @@ export function ExamSelectionToolbar({
       }
     }
 
-    if (!isFinePointer || typeof window === 'undefined') return;
+    recomputeCoords();
+  }, [
+    isOpen,
+    activeSelection,
+    isFinePointer,
+    stickyHeaderHeight,
+    mode,
+    lookupOpen,
+    lookupLoading,
+    lookupResult,
+    lookupError,
+    srsFeedback,
+    recomputeCoords,
+  ]);
 
-    const barRect = toolbarRef.current?.getBoundingClientRect();
-    const toolbarWidth = barRect && barRect.width > 0 ? barRect.width : 340;
-    const toolbarHeight = barRect && barRect.height > 0 ? barRect.height : 42;
-    const margin = 12;
-
-    const selRect = activeSelection.rect;
-    const centerX = selRect.left + selRect.width / 2;
-    const clampedLeft = Math.max(
-      margin,
-      Math.min(window.innerWidth - toolbarWidth - margin, centerX - toolbarWidth / 2),
-    );
-
-    const wouldCollideHeader = selRect.top < stickyHeaderHeight + toolbarHeight + margin;
-    const placedBelow = wouldCollideHeader;
-    const rawTop = placedBelow ? selRect.bottom + 10 : selRect.top - toolbarHeight - 10;
-    const clampedTop = Math.max(
-      stickyHeaderHeight + 4,
-      Math.min(window.innerHeight - toolbarHeight - margin, rawTop),
-    );
-
-    setCoords({ top: clampedTop, left: clampedLeft, placedBelow });
-  }, [isOpen, activeSelection, isFinePointer, stickyHeaderHeight, mode, lookupOpen]);
+  // Re-clamp floating popover on viewport resize so narrow screens never clip
+  useEffect(() => {
+    if (!isOpen || !isFinePointer || typeof window === 'undefined') return;
+    const onResize = () => recomputeCoords();
+    window.addEventListener('resize', onResize, { passive: true });
+    return () => window.removeEventListener('resize', onResize);
+  }, [isOpen, isFinePointer, recomputeCoords]);
 
   // Close lookup popover on outside pointerdown or Escape
   useEffect(() => {
@@ -445,9 +485,9 @@ export function ExamSelectionToolbar({
     try {
       const enrichedMeaning =
         lookupResult?.meaningsVi?.length
-          ? lookupResult.meaningsVi.join('; ')
+          ? lookupResult.meaningsVi.slice(0, 3).join('; ')
           : lookupResult?.meaningsEn?.length
-            ? lookupResult.meaningsEn.join('; ')
+            ? lookupResult.meaningsEn.slice(0, 3).join('; ')
             : null;
 
       const res = await onSaveSingleSrs({
@@ -481,11 +521,13 @@ export function ExamSelectionToolbar({
         position: 'fixed',
         top: `${coords.top}px`,
         left: `${coords.left}px`,
+        maxWidth: 'calc(100vw - 16px)',
         zIndex: 60,
       }
     : {
         position: 'fixed',
-        inset: 'auto 12px max(12px, env(safe-area-inset-bottom)) 12px',
+        inset: 'auto 8px max(8px, env(safe-area-inset-bottom)) 8px',
+        maxWidth: 'calc(100vw - 16px)',
         zIndex: 60,
       };
 
@@ -503,7 +545,7 @@ export function ExamSelectionToolbar({
     <div
       onMouseDown={(e) => e.preventDefault()}
       onPointerDown={preserveSelectionOnPointerDown}
-      className={`w-[min(360px,calc(100vw-24px))] rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] p-3.5 text-[#1E293B] shadow-[4px_4px_0_#1E293B] ${
+      className={`max-h-[min(58dvh,420px)] w-[min(360px,calc(100vw-16px))] max-w-full overflow-y-auto overscroll-contain rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] p-3.5 text-[#1E293B] shadow-[4px_4px_0_#1E293B] ${
         isFinePointer ? 'mt-2' : 'mb-2 w-full'
       }`}
     >
@@ -579,10 +621,27 @@ export function ExamSelectionToolbar({
                   {lookupResult.meaningsVi.slice(0, 3).join('; ')}
                 </p>
                 {lookupResult.meaningsEn && lookupResult.meaningsEn.length > 0 && (
-                  <p className="mt-1 text-[11px] text-[#57534E]">
-                    EN: {lookupResult.meaningsEn.slice(0, 3).join(', ')}
+                  <p className="mt-1 flex flex-wrap items-baseline gap-1.5 text-[11px] text-[#57534E]">
+                    <span className="rounded border border-[#E7E0CC] bg-[#FCF9F0] px-1 py-0 text-[9px] font-extrabold tracking-wide text-[#57534E] uppercase">
+                      JMdict EN
+                    </span>
+                    <span>{lookupResult.meaningsEn.slice(0, 3).join('; ')}</span>
                   </p>
                 )}
+              </div>
+            ) : lookupResult.meaningsEn && lookupResult.meaningsEn.length > 0 ? (
+              <div className="rounded-xl border border-[#E7E0CC] bg-white px-3 py-2">
+                <div className="flex items-center gap-1.5">
+                  <span className="rounded border border-[#1E293B]/30 bg-[#FEF6D8] px-1.5 py-0.5 text-[9px] font-extrabold tracking-wider text-[#92400E] uppercase">
+                    JMdict EN
+                  </span>
+                  <span className="text-[10px] font-extrabold tracking-wider text-[#57534E] uppercase">
+                    Nghĩa tiếng Anh
+                  </span>
+                </div>
+                <p className="mt-1 text-[13px] font-bold leading-snug text-[#1E293B]">
+                  {lookupResult.meaningsEn.slice(0, 4).join('; ')}
+                </p>
               </div>
             ) : (
               <div className="rounded-xl border border-[#E7E0CC] bg-white px-3 py-2">
@@ -599,17 +658,26 @@ export function ExamSelectionToolbar({
                   Thành phần từ ghép
                 </div>
                 <div className="space-y-1">
-                  {lookupResult.componentMatches.slice(0, 3).map((cm, idx) => (
-                    <div key={`${cm.lemma}-${idx}`} className="flex items-baseline gap-1.5">
-                      <span className="font-extrabold text-[#1E293B]">{cm.lemma}</span>
-                      {cm.reading && (
-                        <span className="text-[11px] text-[#92400E]">({cm.reading})</span>
-                      )}
-                      <span className="truncate text-[#57534E]">
-                        {cm.meaningsVi?.slice(0, 2).join(', ')}
-                      </span>
-                    </div>
-                  ))}
+                  {lookupResult.componentMatches.slice(0, 3).map((cm, idx) => {
+                    const hasVi = Boolean(cm.meaningsVi && cm.meaningsVi.length > 0);
+                    const gloss = hasVi
+                      ? cm.meaningsVi.slice(0, 2).join(', ')
+                      : (cm.meaningsEn ?? []).slice(0, 2).join(', ');
+                    return (
+                      <div key={`${cm.lemma}-${idx}`} className="flex items-baseline gap-1.5">
+                        <span className="font-extrabold text-[#1E293B]">{cm.lemma}</span>
+                        {cm.reading && (
+                          <span className="text-[11px] text-[#92400E]">({cm.reading})</span>
+                        )}
+                        {!hasVi && gloss && (
+                          <span className="shrink-0 rounded border border-[#E7E0CC] bg-[#FCF9F0] px-1 text-[9px] font-extrabold text-[#57534E]">
+                            EN
+                          </span>
+                        )}
+                        <span className="truncate text-[#57534E]">{gloss}</span>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -622,15 +690,33 @@ export function ExamSelectionToolbar({
                   <span>Gợi ý Hán Việt</span>
                 </div>
                 <div className="flex flex-wrap gap-1">
-                  {lookupResult.componentKanji.slice(0, 5).map((k) => (
-                    <span
-                      key={k.character}
-                      className="inline-flex items-center gap-1 rounded-md border border-[#1E293B]/30 bg-[#FEF6D8] px-2 py-0.5 text-[11px] font-extrabold text-[#1E293B]"
-                    >
-                      <span>{k.character}</span>
-                      {k.hanViet && <span className="text-[#92400E]">({k.hanViet})</span>}
-                    </span>
-                  ))}
+                  {lookupResult.componentKanji.slice(0, 6).map((k) => {
+                    const meaningHint = k.meaningVi || k.meaningEn || '';
+                    return (
+                      <span
+                        key={k.character}
+                        title={
+                          [
+                            k.hanViet ? `Hán Việt: ${k.hanViet}` : null,
+                            meaningHint || null,
+                          ]
+                            .filter(Boolean)
+                            .join(' — ') || undefined
+                        }
+                        className="inline-flex items-center gap-1 rounded-md border border-[#1E293B]/30 bg-[#FEF6D8] px-2 py-0.5 text-[11px] font-extrabold text-[#1E293B]"
+                      >
+                        <span>{k.character}</span>
+                        {k.hanViet && (
+                          <span className="uppercase text-[#92400E]">({k.hanViet})</span>
+                        )}
+                        {!k.hanViet && meaningHint && (
+                          <span className="max-w-[96px] truncate font-semibold text-[#57534E]">
+                            {meaningHint}
+                          </span>
+                        )}
+                      </span>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -713,10 +799,10 @@ export function ExamSelectionToolbar({
         popover="manual"
         data-exam-selection-toolbar="true"
         style={popoverStyle}
-        className="kf-selection-popover"
+        className="kf-selection-popover max-w-[calc(100vw-16px)]"
       >
         {isOpen && activeSelection && (
-          <div className="flex flex-col items-center">
+          <div ref={contentWrapRef} className="flex max-w-[calc(100vw-16px)] flex-col items-center">
             {/* On touch bottom dock, render lookup card ABOVE the bar */}
             {!isFinePointer && lookupCard}
 
@@ -729,7 +815,7 @@ export function ExamSelectionToolbar({
               onKeyDown={handleToolbarKeyDown}
               onMouseDown={(e) => e.preventDefault()}
               onPointerDown={preserveSelectionOnPointerDown}
-              className={`flex flex-wrap items-center gap-1 rounded-2xl border-[1.5px] border-[#1E293B] bg-[#1E293B] px-1.5 py-1.5 text-white shadow-[3px_3px_0_#FACC15] ${
+              className={`flex max-w-[calc(100vw-16px)] flex-wrap items-center gap-1 rounded-2xl border-[1.5px] border-[#1E293B] bg-[#1E293B] px-1.5 py-1.5 text-white shadow-[3px_3px_0_#FACC15] ${
                 isFinePointer ? '' : 'w-full justify-between px-2 py-2'
               }`}
             >
