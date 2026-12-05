@@ -529,3 +529,223 @@ export interface ShadowingStatsDto {
   byLevel?: Record<string, { sessions: number; durationSeconds: number }>;
   recentLogs?: ShadowingLogItemDto[];
 }
+
+// JLPT Mock Exam Engine
+export type ExamMode = 'strict' | 'practice';
+export type ExamSectionType = 'vocab_kanji' | 'grammar_reading' | 'listening' | string;
+export type ExamSkillTag = 'kanji' | 'vocab' | 'grammar' | 'reading' | 'listening' | string;
+
+export interface ExamSectionSummaryDto {
+  id: string;
+  sectionType: ExamSectionType;
+  title: string;
+  durationMinutes: number;
+  maxScore: number;
+  sortOrder: number;
+  sectionAudioUrl?: string | null;
+  questionCount?: number;
+}
+
+export interface ExamLatestAttemptSummaryDto {
+  id: string;
+  examId?: string;
+  mode: ExamMode | string;
+  status: 'in_progress' | 'submitted' | string;
+  startedAt: string;
+  submittedAt?: string | null;
+  scoreSection1?: number | null;
+  scoreSection2?: number | null;
+  scoreSection3?: number | null;
+  totalScore?: number | null;
+  isPassed?: boolean | null;
+  answeredCount?: number;
+  xpEarned?: number | null;
+}
+
+export interface ExamListItemDto {
+  id: string;
+  slug?: string | null;
+  title: string;
+  jlptLevel: JlptLevel | string;
+  totalDurationMinutes: number;
+  passTotalScore: number;
+  passSectionMinScore: number;
+  isPublished?: boolean;
+  sectionCount?: number;
+  questionCount?: number;
+  sections: ExamSectionSummaryDto[];
+  latestAttempt?: ExamLatestAttemptSummaryDto | null;
+  inProgressAttempt?: ExamLatestAttemptSummaryDto | null;
+  createdAt?: string;
+}
+
+export interface ExamDiagnosticSectionDto {
+  sectionId: string;
+  sectionType: ExamSectionType;
+  title: string;
+  sortOrder?: number;
+  score: number;
+  maxScore: number;
+  correctCount: number;
+  totalCount: number;
+  passedMin: boolean;
+}
+
+export interface ExamDiagnosticSkillStatDto {
+  correct: number;
+  total: number;
+  accuracy: number;
+}
+
+export interface ExamDiagnosticDto {
+  passed: boolean;
+  totalScore: number;
+  maxTotalScore?: number;
+  passTotalScore: number;
+  passSectionMinScore: number;
+  failedSectionMin: boolean;
+  failedSections?: number[];
+  correctCount?: number;
+  totalCount?: number;
+  sections: ExamDiagnosticSectionDto[];
+  skills: Record<string, ExamDiagnosticSkillStatDto>;
+}
+
+export interface ExamMyAttemptDto extends ExamLatestAttemptSummaryDto {
+  examId: string;
+  examSlug?: string | null;
+  examTitle?: string;
+  jlptLevel?: JlptLevel | string;
+  passTotalScore?: number;
+  passSectionMinScore?: number;
+  failedSectionMin?: boolean;
+  questionCount?: number;
+  diagnosticJson?: ExamDiagnosticDto | null;
+  exam?: {
+    id: string;
+    slug?: string | null;
+    title: string;
+    jlptLevel: JlptLevel | string;
+    totalDurationMinutes?: number;
+    passTotalScore?: number;
+    passSectionMinScore?: number;
+  };
+}
+
+export interface ExamQuestionDto {
+  id: string;
+  sectionId?: string;
+  skillTag: ExamSkillTag;
+  mondai?: string | null;
+  mondaiInstruction?: string | null;
+  promptText: string;
+  passageText?: string | null;
+  imageUrl?: string | null;
+  audioUrl?: string | null;
+  audioStartMs?: number | null;
+  audioEndMs?: number | null;
+  optionsJson: string[];
+  options?: string[];
+  weight?: number;
+  sortOrder: number;
+}
+
+export interface ExamSavedAnswerDto {
+  questionId: string;
+  selectedOptionIndex: number | null;
+  audioPlayedCount?: number;
+}
+
+export interface ExamSectionWithQuestionsDto extends ExamSectionSummaryDto {
+  questions: ExamQuestionDto[];
+}
+
+export interface ExamMetaDto {
+  id: string;
+  slug?: string | null;
+  title: string;
+  jlptLevel: JlptLevel | string;
+  totalDurationMinutes: number;
+  passTotalScore: number;
+  passSectionMinScore: number;
+}
+
+export interface ExamStartResponseDto {
+  resumed?: boolean;
+  attempt: ExamLatestAttemptSummaryDto;
+  exam: ExamMetaDto;
+  sections: ExamSectionWithQuestionsDto[];
+  savedAnswers: ExamSavedAnswerDto[];
+}
+
+export interface SaveExamAnswersPayload {
+  answers: Array<{
+    questionId: string;
+    selectedOptionIndex?: number | null;
+    audioPlayedCount?: number;
+  }>;
+}
+
+export interface SaveExamAnswersResponseDto {
+  attemptId?: string;
+  savedCount?: number;
+  totalAnsweredCount?: number;
+  savedAt?: string;
+}
+
+export interface ExamSubmitResponseDto {
+  attemptId?: string;
+  examId?: string;
+  status?: string;
+  alreadySubmitted?: boolean;
+  submittedAt?: string;
+  scoreSection1?: number;
+  scoreSection2?: number;
+  scoreSection3?: number;
+  totalScore?: number;
+  isPassed?: boolean;
+  diagnosticJson?: ExamDiagnosticDto | null;
+  gamification?: {
+    xpEarned: number;
+    totalXp?: number;
+    streakUpdated?: boolean;
+    currentStreak?: number;
+    longestStreak?: number;
+  };
+}
+
+export interface ExamResultQuestionDto extends ExamQuestionDto {
+  selectedOptionIndex: number | null;
+  correctOptionIndex: number;
+  isCorrect: boolean;
+  explanationVi: string;
+  listeningScriptJson?: unknown;
+  audioPlayedCount?: number;
+  exportedToSrs?: boolean;
+}
+
+export interface ExamResultSectionDto extends ExamSectionSummaryDto {
+  score?: number;
+  correctCount?: number;
+  totalCount?: number;
+  passedMin?: boolean;
+  questions: ExamResultQuestionDto[];
+}
+
+export interface ExamResultResponseDto {
+  attempt: ExamLatestAttemptSummaryDto & { diagnosticJson?: ExamDiagnosticDto | null };
+  exam: ExamMetaDto;
+  diagnosticJson?: ExamDiagnosticDto | null;
+  diagnostic?: ExamDiagnosticDto | null;
+  missedCount?: number;
+  exportableMissedCount?: number;
+  sections: ExamResultSectionDto[];
+  xpEarned?: number;
+}
+
+export interface ExamExportSrsResponseDto {
+  deckId?: string;
+  addedCount: number;
+  skippedCount: number;
+  totalMissed?: number;
+}

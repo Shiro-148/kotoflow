@@ -7,6 +7,13 @@ import type {
   CreateSrsCardPayload,
   DictEntryDto,
   DictLookupResponseDto,
+  ExamExportSrsResponseDto,
+  ExamListItemDto,
+  ExamMode,
+  ExamMyAttemptDto,
+  ExamResultResponseDto,
+  ExamStartResponseDto,
+  ExamSubmitResponseDto,
   JlptLevel,
   KanjiDetailDto,
   LessonCompletePayload,
@@ -16,6 +23,8 @@ import type {
   ReadingArticleDetailDto,
   ReadingArticleSummaryDto,
   ReadingCompleteResultDto,
+  SaveExamAnswersPayload,
+  SaveExamAnswersResponseDto,
   ShadowingLogResultDto,
   ShadowingStatsDto,
   SrsCardDto,
@@ -34,6 +43,9 @@ export const API_BASE =
 
 export const API_ORIGIN = API_BASE.replace(/\/api\/v1\/?$/, '');
 
+export const MEDIA_ORIGIN =
+  process.env.NEXT_PUBLIC_MEDIA_BASE_URL?.replace(/\/$/, '') || API_ORIGIN;
+
 export function resolveMediaUrl(url?: string | null): string | null {
   if (!url) return null;
   const trimmed = url.trim();
@@ -41,7 +53,7 @@ export function resolveMediaUrl(url?: string | null): string | null {
   if (/^(https?:\/\/|blob:|data:)/i.test(trimmed)) {
     return trimmed;
   }
-  return `${API_ORIGIN}${trimmed.startsWith('/') ? trimmed : `/${trimmed}`}`;
+  return `${MEDIA_ORIGIN}${trimmed.startsWith('/') ? trimmed : `/${trimmed}`}`;
 }
 
 let accessTokenMemory: string | null = null;
@@ -442,5 +454,81 @@ export const readingApi = {
 
   getShadowingStats(): Promise<ShadowingStatsDto> {
     return apiFetch<ShadowingStatsDto>('/reading/shadowing/stats');
+  },
+};
+
+export const examsApi = {
+  async getExams(params?: { level?: string }): Promise<ExamListItemDto[]> {
+    const sp = new URLSearchParams();
+    if (params?.level && params.level !== 'ALL') sp.set('level', params.level);
+    const qs = sp.toString();
+    const res = await apiFetch<ExamListItemDto[] | { items?: ExamListItemDto[]; exams?: ExamListItemDto[] }>(
+      `/exams${qs ? `?${qs}` : ''}`,
+    );
+    if (Array.isArray(res)) return res;
+    return res?.items ?? res?.exams ?? [];
+  },
+
+  async getMyAttempts(): Promise<ExamMyAttemptDto[]> {
+    const res = await apiFetch<ExamMyAttemptDto[] | { items?: ExamMyAttemptDto[]; attempts?: ExamMyAttemptDto[] }>(
+      '/exams/my-attempts',
+    );
+    if (Array.isArray(res)) return res;
+    return res?.items ?? res?.attempts ?? [];
+  },
+
+  startExam(
+    examId: string,
+    payload?: { mode?: ExamMode; restart?: boolean },
+  ): Promise<ExamStartResponseDto> {
+    return apiFetch<ExamStartResponseDto>(`/exams/${encodeURIComponent(examId)}/start`, {
+      method: 'POST',
+      body: payload ?? { mode: 'strict' },
+    });
+  },
+
+  saveAnswers(
+    attemptId: string,
+    payload: SaveExamAnswersPayload,
+  ): Promise<SaveExamAnswersResponseDto> {
+    return apiFetch<SaveExamAnswersResponseDto>(
+      `/exams/attempts/${encodeURIComponent(attemptId)}/answers`,
+      {
+        method: 'PUT',
+        body: payload,
+      },
+    );
+  },
+
+  submitAttempt(
+    attemptId: string,
+    idempotencyKey?: string,
+  ): Promise<ExamSubmitResponseDto> {
+    return apiFetch<ExamSubmitResponseDto>(
+      `/exams/attempts/${encodeURIComponent(attemptId)}/submit`,
+      {
+        method: 'POST',
+        idempotencyKey: idempotencyKey || generateUuid(),
+      },
+    );
+  },
+
+  getAttemptResult(attemptId: string): Promise<ExamResultResponseDto> {
+    return apiFetch<ExamResultResponseDto>(
+      `/exams/attempts/${encodeURIComponent(attemptId)}/result`,
+    );
+  },
+
+  exportMissedToSrs(
+    attemptId: string,
+    payload?: { questionIds?: string[] },
+  ): Promise<ExamExportSrsResponseDto> {
+    return apiFetch<ExamExportSrsResponseDto>(
+      `/exams/attempts/${encodeURIComponent(attemptId)}/export-srs`,
+      {
+        method: 'POST',
+        body: payload ?? {},
+      },
+    );
   },
 };

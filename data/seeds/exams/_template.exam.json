@@ -1,0 +1,74 @@
+{
+  "slug": "jlpt-n3-2010-07",
+  "exam": {
+    "title": "Đề thi thử JLPT N3 — Tháng 07/2010",
+    "jlptLevel": "N3",
+    "totalDurationMinutes": 140,
+    "passTotalScore": 95,
+    "passSectionMinScore": 19
+  },
+  "sections": [
+    {
+      "sectionType": "vocab_kanji",
+      "title": "Phần 1: Kiến thức ngôn ngữ (Chữ Hán & Từ vựng)",
+      "durationMinutes": 30,
+      "maxScore": 60,
+      "sortOrder": 1,
+      "questions": [
+        {
+          "sortOrder": 1,
+          "mondai": "問題1",
+          "mondaiInstruction": "【　　】のことばの読み方として最もよいものを、1・2・3・4から一つえらびなさい。",
+          "skillTag": "kanji",
+          "promptText": "プレゼントはきれいな紙で【包んで】あった。",
+          "passageText": null,
+          "optionsJson": ["つつんで", "つづんで", "つうつんで", "つうづんで"],
+          "correctOptionIndex": 0,
+          "weight": 1.0,
+          "explanationVi": "Nghĩa: Món quà đã được bọc bằng giấy đẹp. 包む (つつむ) nghĩa là bọc, gói.",
+          "audioUrl": null,
+          "imageUrl": null,
+          "listeningScript": null
+        }
+      ]
+    },
+    {
+      "sectionType": "grammar_reading",
+      "title": "Phần 2: Ngữ pháp & Đọc hiểu (文法・読解)",
+      "durationMinutes": 70,
+      "maxScore": 60,
+      "sortOrder": 2,
+      "questions": []
+    },
+    {
+      "sectionType": "listening",
+      "title": "Phần 3: Nghe hiểu (聴解)",
+      "durationMinutes": 44,
+      "maxScore": 60,
+      "sortOrder": 3,
+      "sectionAudioUrl": "/media/exams/jlpt-n3-2010-07/listening.mp3",
+      "questions": [
+        {
+          "sortOrder": 1,
+          "mondai": "問題1",
+          "mondaiInstruction": "まず質問を聞いてください。それから話を聞いて、1から4の中から最もよいものを一つ選んでください。",
+          "skillTag": "listening",
+          "promptText": "加藤さんは何時ごろ着くと言っていますか。",
+          "passageText": null,
+          "optionsJson": ["4時ごろ", "4時半ごろ", "5時ごろ", "5時半ごろ"],
+          "correctOptionIndex": 3,
+          "weight": 1.0,
+          "explanationVi": "Anh Kato hẹn 4 giờ rưỡi nhưng báo có thể trễ khoảng 1 tiếng -> khoảng 5 giờ rưỡi mới tới.",
+          "audioUrl": null,
+          "audioStartMs": null,
+          "audioEndMs": null,
+          "imageUrl": "/media/exams/jlpt-n3-2010-07/image1.png",
+          "listeningScript": [
+            { "speaker": "narrator", "text": "留守番電話のメッセージを聞いています。加藤さんは何時ごろ着くと言っていますか。" },
+            { "speaker": "M", "text": "加藤です。今日、四時半に会う約束でしたが、一時間ぐらい遅れそうなんです。" }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -326,6 +326,7 @@ model SrsReviewLog {
 
 model Exam {
   id                   String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  slug                 String?  @unique @db.VarChar(100)
   title                String   @db.VarChar(200)
   jlptLevel            String   @map("jlpt_level") @db.VarChar(5)
   totalDurationMinutes Int      @map("total_duration_minutes") @db.SmallInt
@@ -342,13 +343,14 @@ model Exam {
 }
 
 model ExamSection {
-  id              String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  examId          String @map("exam_id") @db.Uuid
-  sectionType     String @map("section_type") @db.VarChar(30)
-  title           String @db.VarChar(180)
-  durationMinutes Int    @map("duration_minutes") @db.SmallInt
-  maxScore        Int    @default(60) @map("max_score") @db.SmallInt
-  sortOrder       Int    @default(0) @map("sort_order") @db.SmallInt
+  id              String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  examId          String  @map("exam_id") @db.Uuid
+  sectionType     String  @map("section_type") @db.VarChar(30)
+  title           String  @db.VarChar(180)
+  durationMinutes Int     @map("duration_minutes") @db.SmallInt
+  maxScore        Int     @default(60) @map("max_score") @db.SmallInt
+  sortOrder       Int     @default(0) @map("sort_order") @db.SmallInt
+  sectionAudioUrl String? @map("section_audio_url")
 
   exam      Exam           @relation(fields: [examId], references: [id], onDelete: Cascade)
   questions ExamQuestion[]
@@ -358,17 +360,23 @@ model ExamSection {
 }
 
 model ExamQuestion {
-  id                 String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  sectionId          String  @map("section_id") @db.Uuid
-  skillTag           String  @map("skill_tag") @db.VarChar(30)
-  promptText         String  @map("prompt_text")
-  passageText        String? @map("passage_text")
-  audioUrl           String? @map("audio_url")
-  optionsJson        Json    @map("options_json")
-  correctOptionIndex Int     @map("correct_option_index") @db.SmallInt
-  weight             Float   @default(1.0) @db.Real
-  explanationVi      String  @map("explanation_vi")
-  sortOrder          Int     @default(0) @map("sort_order") @db.SmallInt
+  id                  String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sectionId           String  @map("section_id") @db.Uuid
+  skillTag            String  @map("skill_tag") @db.VarChar(30)
+  mondai              String? @db.VarChar(40)
+  mondaiInstruction   String? @map("mondai_instruction")
+  promptText          String  @map("prompt_text")
+  passageText         String? @map("passage_text")
+  imageUrl            String? @map("image_url")
+  audioUrl            String? @map("audio_url")
+  audioStartMs        Int?    @map("audio_start_ms")
+  audioEndMs          Int?    @map("audio_end_ms")
+  listeningScriptJson Json?   @map("listening_script_json")
+  optionsJson         Json    @map("options_json")
+  correctOptionIndex  Int     @map("correct_option_index") @db.SmallInt
+  weight              Float   @default(1.0) @db.Real
+  explanationVi       String  @map("explanation_vi")
+  sortOrder           Int     @default(0) @map("sort_order") @db.SmallInt
 
   section ExamSection  @relation(fields: [sectionId], references: [id], onDelete: Cascade)
   answers ExamAnswer[]

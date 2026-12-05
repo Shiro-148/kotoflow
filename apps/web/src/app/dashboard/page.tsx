@@ -8,6 +8,7 @@ import {
   Brain,
   CheckCircle2,
   Circle,
+  ClipboardCheck,
   Flame,
   Headphones,
   Search,
@@ -319,6 +320,13 @@ function DashboardContent() {
                       Đọc &amp; Shadowing
                     </Link>
                     <Link
+                      href="/exams"
+                      className="inline-flex items-center gap-1.5 text-xs font-bold text-[#92400E] hover:text-[#1E293B]"
+                    >
+                      <ClipboardCheck className="h-3.5 w-3.5" />
+                      Thi thử JLPT
+                    </Link>
+                    <Link
                       href="/dictionary"
                       className="inline-flex items-center gap-1.5 text-xs font-bold text-[#57534E] hover:text-[#1E293B]"
                     >
@@ -437,6 +445,29 @@ function DashboardContent() {
                 className="kf-btn-ink inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-extrabold"
               >
                 Luyện Shadowing
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+            {/* JLPT Mock Exam Quick-Launch Strip */}
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FEF6D8] p-4">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-[1.5px] border-[#1E293B] bg-white">
+                  <ClipboardCheck className="h-5 w-5 text-[#92400E]" />
+                </div>
+                <div>
+                  <div className="text-sm font-extrabold text-[#1E293B]">
+                    Phòng Thi Thử JLPT N5–N2
+                  </div>
+                  <div className="text-xs font-semibold text-[#57534E]">
+                    Đề chuẩn 3 phần · Chấm điểm liệt 19/60 · Đẩy câu sai vào SRS
+                  </div>
+                </div>
+              </div>
+              <Link
+                href="/exams"
+                className="kf-btn-outline inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-extrabold"
+              >
+                Thi thử ngay
                 <ArrowRight className="h-3.5 w-3.5" />
               </Link>
             </div>

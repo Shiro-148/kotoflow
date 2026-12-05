@@ -4,6 +4,7 @@ import { AuthModule } from './auth/auth.module';
 import { PrismaModule } from './common/prisma.module';
 import { CurriculumModule } from './curriculum/curriculum.module';
 import { DictionaryModule } from './dictionary/dictionary.module';
+import { ExamsModule } from './exams/exams.module';
 import { HealthController } from './health/health.controller';
 import { OverviewController } from './overview/overview.controller';
 import { ReadingModule } from './reading/reading.module';
@@ -20,6 +21,7 @@ import { UsersModule } from './users/users.module';
     DictionaryModule,
     SrsModule,
     ReadingModule,
+    ExamsModule,
   ],
   controllers: [HealthController, OverviewController],
 })

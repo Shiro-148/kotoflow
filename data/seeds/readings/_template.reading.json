@@ -1,0 +1,21 @@
+{
+  "slug": "n3-daily-commute",
+  "title": "朝の通勤電車",
+  "titleVi": "Chuyến tàu đi làm buổi sáng",
+  "jlptLevel": "N3",
+  "topic": "daily_life",
+  "contentFormat": "article",
+  "audioUrl": null,
+  "sentences": [
+    {
+      "speaker": null,
+      "text": "東京の朝の電車はとても混んでいます。",
+      "meaning_vi": "Tàu điện buổi sáng ở Tokyo rất đông đúc."
+    },
+    {
+      "speaker": null,
+      "text": "私は毎日イヤホンで日本語のニュースを聞きながら会社へ行きます。",
+      "meaning_vi": "Mỗi ngày tôi vừa đeo tai nghe nghe tin tức tiếng Nhật vừa đi làm."
+    }
+  ]
+}

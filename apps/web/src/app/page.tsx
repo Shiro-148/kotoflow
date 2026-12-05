@@ -125,12 +125,13 @@ export default async function HomePage() {
             <span className="text-xl font-extrabold tracking-tight">KotoFlow</span>
           </div>
 
-          <nav className="hidden items-center gap-7 text-sm font-medium text-[#57534E] md:flex">
-            <Link href="/courses" className="hover:text-[#1E293B]">Lộ trình N5–N2</Link>
-            <Link href="/srs" className="hover:text-[#1E293B]">Ôn FSRS-5</Link>
-            <Link href="/reading" className="hover:text-[#1E293B]">Đọc &amp; Shadowing</Link>
-            <Link href="/dictionary" className="hover:text-[#1E293B]">Từ điển &amp; Kanji</Link>
-            <Link href="/dashboard" className="hover:text-[#1E293B]">Dashboard</Link>
+          <nav className="hidden items-center gap-5 text-sm font-medium text-[#57534E] lg:flex">
+            <Link href="/courses" className="whitespace-nowrap hover:text-[#1E293B]">Lộ trình N5–N2</Link>
+            <Link href="/srs" className="whitespace-nowrap hover:text-[#1E293B]">Ôn FSRS-5</Link>
+            <Link href="/reading" className="whitespace-nowrap hover:text-[#1E293B]">Đọc &amp; Shadowing</Link>
+            <Link href="/exams" className="whitespace-nowrap hover:text-[#1E293B]">Thi thử JLPT</Link>
+            <Link href="/dictionary" className="whitespace-nowrap hover:text-[#1E293B]">Từ điển &amp; Kanji</Link>
+            <Link href="/dashboard" className="whitespace-nowrap hover:text-[#1E293B]">Dashboard</Link>
           </nav>
 
           <div className="flex items-center gap-3 text-sm">
@@ -220,9 +221,13 @@ export default async function HomePage() {
             <div className="flex h-26 items-center justify-center rounded-bl-[28px] border-x-[1.5px] border-b-[1.5px] border-[#1E293B] bg-white">
               <Mic className="h-8 w-8 stroke-[1.5] text-[#1E293B]" />
             </div>
-            <div className="flex h-26 items-center justify-center rounded-br-[28px] border-r-[1.5px] border-b-[1.5px] border-[#1E293B] bg-[#FEF6D8]">
+            <Link
+              href="/exams"
+              title="Mở phòng thi thử JLPT N5–N2"
+              className="flex h-26 items-center justify-center rounded-br-[28px] border-r-[1.5px] border-b-[1.5px] border-[#1E293B] bg-[#FEF6D8] transition hover:bg-[#FACC15]"
+            >
               <ClipboardCheck className="h-8 w-8 stroke-[1.5] text-[#1E293B]" />
-            </div>
+            </Link>
           </div>
 
           {/* Right Vertical Metric Column */}

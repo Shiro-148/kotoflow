@@ -7,6 +7,7 @@ import {
   BookOpen,
   Brain,
   ChevronDown,
+  ClipboardCheck,
   Flame,
   Headphones,
   LayoutDashboard,
@@ -34,6 +35,7 @@ export function AppNavbar({ dueCountOverride }: { dueCountOverride?: number }) {
     { href: '/courses', label: 'Lộ trình', icon: BookOpen },
     { href: '/srs', label: 'Ôn FSRS', icon: Brain, badge: dueCount },
     { href: '/reading', label: 'Đọc & Shadowing', icon: Headphones },
+    { href: '/exams', label: 'Thi thử JLPT', icon: ClipboardCheck },
     { href: '/dictionary', label: 'Từ điển', icon: Search },
   ];
 
@@ -42,17 +44,19 @@ export function AppNavbar({ dueCountOverride }: { dueCountOverride?: number }) {
 
   return (
     <header className="sticky top-0 z-30 border-b-[1.5px] border-[#1E293B] bg-[#FCF9F0]/95 backdrop-blur">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
+      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
         {/* Brand */}
-        <Link href={isAuthenticated ? '/dashboard' : '/'} className="flex items-center gap-2.5">
+        <Link href={isAuthenticated ? '/dashboard' : '/'} className="flex shrink-0 items-center gap-2">
           <span className="flex h-9 w-9 items-center justify-center rounded-xl border-[1.5px] border-[#1E293B] bg-[#FACC15] text-base font-extrabold text-[#1E293B] shadow-[2px_2px_0_#1E293B]">
             言
           </span>
-          <span className="text-lg font-extrabold tracking-tight text-[#1E293B]">KotoFlow</span>
+          <span className="whitespace-nowrap text-lg font-extrabold tracking-tight text-[#1E293B]">
+            KotoFlow
+          </span>
         </Link>
 
         {/* Desktop Nav */}
-        <nav className="hidden items-center gap-1.5 md:flex">
+        <nav className="hidden items-center gap-1 lg:flex">
           {navLinks.map((item) => {
             const Icon = item.icon;
             const active = isActive(item.href);
@@ -60,13 +64,13 @@ export function AppNavbar({ dueCountOverride }: { dueCountOverride?: number }) {
               <Link
                 key={item.href}
                 href={item.href}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-bold transition-colors ${
+                className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 py-1.5 text-[13px] font-bold transition-colors xl:px-3 ${
                   active
                     ? 'border-[1.5px] border-[#1E293B] bg-[#FBF2D5] text-[#1E293B] shadow-[2px_2px_0_#1E293B]'
                     : 'text-[#57534E] hover:bg-[#FBF2D5]/60 hover:text-[#1E293B]'
                 }`}
               >
-                <Icon className="h-4 w-4 stroke-[1.8]" />
+                <Icon className="h-3.5 w-3.5 shrink-0 stroke-[1.9]" />
                 <span>{item.label}</span>
                 {typeof item.badge === 'number' && item.badge > 0 && (
                   <span className="ml-0.5 rounded-full border border-[#1E293B] bg-[#FACC15] px-1.5 py-0.2 text-[11px] font-extrabold text-[#1E293B]">
@@ -79,7 +83,7 @@ export function AppNavbar({ dueCountOverride }: { dueCountOverride?: number }) {
         </nav>
 
         {/* Right Controls */}
-        <div className="flex items-center gap-2.5">
+        <div className="flex shrink-0 items-center gap-2">
           {isAuthenticated ? (
             <>
               <div
@@ -167,7 +171,7 @@ export function AppNavbar({ dueCountOverride }: { dueCountOverride?: number }) {
           <button
             type="button"
             onClick={() => setMobileOpen((v) => !v)}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-xl border-[1.5px] border-[#1E293B] bg-white md:hidden"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-xl border-[1.5px] border-[#1E293B] bg-white lg:hidden"
             aria-label="Mở menu điều hướng"
           >
             {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
@@ -177,7 +181,7 @@ export function AppNavbar({ dueCountOverride }: { dueCountOverride?: number }) {
 
       {/* Mobile Nav */}
       {mobileOpen && (
-        <div className="border-t border-[#E7E0CC] bg-[#FCF9F0] px-4 py-3 md:hidden">
+        <div className="border-t border-[#E7E0CC] bg-[#FCF9F0] px-4 py-3 lg:hidden">
           <nav className="grid grid-cols-2 gap-2">
             {navLinks.map((item) => {
               const Icon = item.icon;

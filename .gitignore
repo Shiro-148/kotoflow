@@ -27,3 +27,14 @@ Thumbs.db
 coverage/
 playwright-report/
 test-results/
+
+# Raw source collections (docx, pdf, open-dataset archives)
+data/raw/
+# Private JLPT exam JSON datasets & exam media (keep local only; import to DB & cloud storage when deploying)
+data/seeds/exams/**/*.json
+!data/seeds/exams/_template.exam.json
+data/media/exams/**
+!data/media/exams/.gitkeep
+
+
+
