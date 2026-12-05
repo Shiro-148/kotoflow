@@ -1,6 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsBoolean,
   IsIn,
   IsInt,
@@ -55,6 +57,27 @@ export class GetDueCardsQueryDto {
   @Min(1)
   @Max(200)
   limit?: number;
+
+  @ApiPropertyOptional({ description: 'Filter due queue by exact tag' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  tag?: string;
+
+  @ApiPropertyOptional({ description: 'Filter due queue by sourceType (e.g. exam_note, exam, reading, custom)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  sourceType?: string;
+
+  @ApiPropertyOptional({
+    type: Boolean,
+    description: 'When true, bypasses the global daily new-card cap for focused deck review',
+  })
+  @IsOptional()
+  @Transform(toOptionalBoolean)
+  @IsBoolean()
+  ignoreNewLimit?: boolean;
 }
 
 export class CreateCardDto {
@@ -108,6 +131,14 @@ export class CreateCardDto {
   @IsString()
   @MaxLength(1000)
   audioUrl?: string;
+
+  @ApiPropertyOptional({ type: [String], example: ['exam:jlpt-n2-2025-12', 'N2', 'exam_note'] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  @MaxLength(60, { each: true })
+  tags?: string[];
 }
 
 export class UpdateCardDto {
@@ -152,6 +183,14 @@ export class UpdateCardDto {
   @IsOptional()
   @IsUUID()
   deckId?: string;
+
+  @ApiPropertyOptional({ type: [String], example: ['exam:jlpt-n2-2025-12', 'N2', 'exam_note'] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  @MaxLength(60, { each: true })
+  tags?: string[];
 }
 
 export class ReviewCardDto {
@@ -206,6 +245,18 @@ export class ListCardsQueryDto {
   @IsString()
   @MaxLength(120)
   q?: string;
+
+  @ApiPropertyOptional({ description: 'Filter cards containing an exact tag' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  tag?: string;
+
+  @ApiPropertyOptional({ description: 'Filter cards by sourceType (e.g. exam_note, exam, reading, custom)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  sourceType?: string;
 
   @ApiPropertyOptional({ default: 1, minimum: 1 })
   @IsOptional()

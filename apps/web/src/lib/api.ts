@@ -1,19 +1,31 @@
 import type {
   ApiEnvelope,
   AuthResponseDto,
+  CourseSearchResponseDto,
+  CourseSearchType,
   CourseSummaryDto,
   CourseTreeDto,
+  CreateExamNoteDto,
+  CreateExamNoteResponseDto,
   CreateShadowingLogPayload,
   CreateSrsCardPayload,
   DictEntryDto,
   DictLookupResponseDto,
+  EnrichExamNotesResponseDto,
+  EnrichTermResponseDto,
   ExamExportSrsResponseDto,
   ExamListItemDto,
   ExamMode,
   ExamMyAttemptDto,
+  ExamNoteDto,
+  ExamNotesListResponseDto,
   ExamResultResponseDto,
   ExamStartResponseDto,
   ExamSubmitResponseDto,
+  ExportExamNotesSrsDto,
+  ExportExamNotesSrsResponseDto,
+  ExportLessonSrsPayload,
+  ExportLessonSrsResponseDto,
   JlptLevel,
   KanjiDetailDto,
   LessonCompletePayload,
@@ -33,6 +45,7 @@ import type {
   SrsRating,
   SrsReviewResultDto,
   SrsStatsDto,
+  UpdateExamNoteDto,
   UpdateSettingsPayload,
   UpdateSrsCardPayload,
   UserMeDto,
@@ -281,6 +294,29 @@ export const curriculumApi = {
     return apiFetch<CourseTreeDto>(`/courses/${encodeURIComponent(code)}/tree`);
   },
 
+  searchCourse(
+    code: string,
+    params: {
+      q: string;
+      type?: CourseSearchType;
+      unitId?: string;
+      page?: number;
+      limit?: number;
+    },
+  ): Promise<CourseSearchResponseDto> {
+    const sp = new URLSearchParams();
+    if (params.q?.trim()) sp.set('q', params.q.trim());
+    if (params.type && params.type !== 'all') sp.set('type', params.type);
+    else if (params.type === 'all') sp.set('type', 'all');
+    if (params.unitId) sp.set('unitId', params.unitId);
+    if (params.page) sp.set('page', String(params.page));
+    if (params.limit) sp.set('limit', String(params.limit));
+    const qs = sp.toString();
+    return apiFetch<CourseSearchResponseDto>(
+      `/courses/${encodeURIComponent(code)}/search${qs ? `?${qs}` : ''}`,
+    );
+  },
+
   getLesson(id: string): Promise<LessonDetailDto> {
     return apiFetch<LessonDetailDto>(`/lessons/${encodeURIComponent(id)}`);
   },
@@ -290,6 +326,19 @@ export const curriculumApi = {
       method: 'POST',
       body: payload,
     });
+  },
+
+  exportLessonToSrs(
+    id: string,
+    payload?: ExportLessonSrsPayload,
+  ): Promise<ExportLessonSrsResponseDto> {
+    return apiFetch<ExportLessonSrsResponseDto>(
+      `/lessons/${encodeURIComponent(id)}/export-srs`,
+      {
+        method: 'POST',
+        body: payload ?? {},
+      },
+    );
   },
 };
 
@@ -312,6 +361,13 @@ export const dictionaryApi = {
     );
   },
 
+  enrich(text: string): Promise<EnrichTermResponseDto> {
+    return apiFetch<EnrichTermResponseDto>('/dictionary/enrich', {
+      method: 'POST',
+      body: { text },
+    });
+  },
+
   getKanji(character: string): Promise<KanjiDetailDto> {
     return apiFetch<KanjiDetailDto>(`/kanji/${encodeURIComponent(character)}`);
   },
@@ -329,10 +385,19 @@ export const srsApi = {
     });
   },
 
-  getDue(params?: { deckId?: string; limit?: number }): Promise<SrsDueResponseDto> {
+  getDue(params?: {
+    deckId?: string;
+    limit?: number;
+    tag?: string;
+    sourceType?: string;
+    ignoreNewLimit?: boolean;
+  }): Promise<SrsDueResponseDto> {
     const sp = new URLSearchParams();
     if (params?.deckId) sp.set('deckId', params.deckId);
     if (params?.limit) sp.set('limit', String(params.limit));
+    if (params?.tag?.trim()) sp.set('tag', params.tag.trim());
+    if (params?.sourceType && params.sourceType !== 'ALL') sp.set('sourceType', params.sourceType);
+    if (params?.ignoreNewLimit) sp.set('ignoreNewLimit', 'true');
     const qs = sp.toString();
     return apiFetch<SrsDueResponseDto>(`/srs/due${qs ? `?${qs}` : ''}`);
   },
@@ -344,6 +409,8 @@ export const srsApi = {
     suspended?: boolean;
     dueOnly?: boolean;
     q?: string;
+    tag?: string;
+    sourceType?: string;
     page?: number;
     limit?: number;
   }): Promise<{ cards: SrsCardDto[]; total: number }> {
@@ -354,6 +421,8 @@ export const srsApi = {
     if (params?.suspended !== undefined) sp.set('suspended', String(params.suspended));
     if (params?.dueOnly) sp.set('dueOnly', 'true');
     if (params?.q?.trim()) sp.set('q', params.q.trim());
+    if (params?.tag?.trim()) sp.set('tag', params.tag.trim());
+    if (params?.sourceType && params.sourceType !== 'ALL') sp.set('sourceType', params.sourceType);
     if (params?.page) sp.set('page', String(params.page));
     if (params?.limit) sp.set('limit', String(params.limit));
     const qs = sp.toString();
@@ -525,6 +594,71 @@ export const examsApi = {
   ): Promise<ExamExportSrsResponseDto> {
     return apiFetch<ExamExportSrsResponseDto>(
       `/exams/attempts/${encodeURIComponent(attemptId)}/export-srs`,
+      {
+        method: 'POST',
+        body: payload ?? {},
+      },
+    );
+  },
+
+  getNotes(
+    examId: string,
+    params?: { attemptId?: string; questionId?: string },
+  ): Promise<ExamNotesListResponseDto> {
+    const sp = new URLSearchParams();
+    if (params?.attemptId) sp.set('attemptId', params.attemptId);
+    if (params?.questionId) sp.set('questionId', params.questionId);
+    const qs = sp.toString();
+    return apiFetch<ExamNotesListResponseDto>(
+      `/exams/${encodeURIComponent(examId)}/notes${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  createNote(examId: string, payload: CreateExamNoteDto): Promise<CreateExamNoteResponseDto> {
+    return apiFetch<CreateExamNoteResponseDto>(`/exams/${encodeURIComponent(examId)}/notes`, {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  enrichNotes(examId: string): Promise<EnrichExamNotesResponseDto> {
+    return apiFetch<EnrichExamNotesResponseDto>(
+      `/exams/${encodeURIComponent(examId)}/notes/enrich`,
+      {
+        method: 'POST',
+      },
+    );
+  },
+
+  updateNote(
+    examId: string,
+    noteId: string,
+    payload: UpdateExamNoteDto,
+  ): Promise<ExamNoteDto> {
+    return apiFetch<ExamNoteDto>(
+      `/exams/${encodeURIComponent(examId)}/notes/${encodeURIComponent(noteId)}`,
+      {
+        method: 'PATCH',
+        body: payload,
+      },
+    );
+  },
+
+  deleteNote(examId: string, noteId: string): Promise<{ deleted: boolean; id: string }> {
+    return apiFetch<{ deleted: boolean; id: string }>(
+      `/exams/${encodeURIComponent(examId)}/notes/${encodeURIComponent(noteId)}`,
+      {
+        method: 'DELETE',
+      },
+    );
+  },
+
+  exportNotesToSrs(
+    examId: string,
+    payload?: ExportExamNotesSrsDto,
+  ): Promise<ExportExamNotesSrsResponseDto> {
+    return apiFetch<ExportExamNotesSrsResponseDto>(
+      `/exams/${encodeURIComponent(examId)}/notes/export-srs`,
       {
         method: 'POST',
         body: payload ?? {},

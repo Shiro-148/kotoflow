@@ -4,7 +4,12 @@ from contextlib import asynccontextmanager
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, Header, HTTPException
 
-from app.schemas.nlp import AnalyzeTextRequest, AnalyzeTextResponse
+from app.schemas.nlp import (
+    AnalyzeTextRequest,
+    AnalyzeTextResponse,
+    EnrichTermRequest,
+    EnrichTermResponse,
+)
 from app.schemas.tts import (
     SynthesizeArticleRequest,
     SynthesizeArticleResponse,
@@ -64,6 +69,17 @@ def analyze_japanese(req: AnalyzeTextRequest):
         "target_level": req.target_level,
         **result,
     }
+
+
+@app.post(
+    "/internal/nlp/enrich-term",
+    response_model=EnrichTermResponse,
+    dependencies=[Depends(verify_internal_key)],
+)
+def enrich_japanese_term(req: EnrichTermRequest):
+    if nlp_service is None:
+        raise HTTPException(status_code=503, detail="NLP engine not initialized")
+    return nlp_service.enrich_term(req.text)
 
 
 @app.post(

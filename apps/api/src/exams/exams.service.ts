@@ -2,18 +2,31 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { computeNextStreak, getLocalDateForDb } from '../common/date.util';
 import { ApiException } from '../common/http-exception.filter';
-import { PrismaService } from '../prisma/prisma.service';
 import {
+  DictionaryService,
+  normalizeJapaneseTerm,
+} from '../dictionary/dictionary.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { SrsService, normalizeCardTags } from '../srs/srs.service';
+import {
+  CreateExamNoteDto,
+  CreateExamNoteResponseDto,
+  EnrichExamNotesResponseDto,
   ExamAttemptResultDto,
   ExamAttemptStatus,
   ExamAttemptSummaryDto,
   ExamJlptLevel,
   ExamMode,
+  ExamNoteDto,
+  ExamNotesListResponseDto,
   ExamReviewQuestionDto,
   ExamReviewSectionDto,
   ExamSummaryDto,
+  ExportExamNotesSrsDto,
+  ExportExamNotesSrsResponseDto,
   ExportExamSrsDto,
   ExportExamSrsResponseDto,
+  ListExamNotesQueryDto,
   ListExamsQueryDto,
   ListMyAttemptsQueryDto,
   ListeningScriptLineDto,
@@ -23,6 +36,7 @@ import {
   StartExamDto,
   StartExamResponseDto,
   SubmitExamResponseDto,
+  UpdateExamNoteDto,
 } from './dto/exams.dto';
 import { ExamDiagnosticJson, gradeJlptExam } from './exam-scoring';
 
@@ -38,13 +52,36 @@ const LEVEL_RANK: Record<string, number> = {
 };
 
 const DEFAULT_TIMEZONE = 'Asia/Ho_Chi_Minh';
-const DEFAULT_SRS_RETENTION = 0.9;
 const EXAM_XP_PASSED = 50;
 const EXAM_XP_COMPLETED = 25;
+const FALLBACK_SRS_MEANING_VI = '(Chưa nhập nghĩa — bấm sửa trong SRS)';
+
+const EXAM_NOTE_INCLUDE = {
+  question: {
+    select: {
+      id: true,
+      sortOrder: true,
+      explanationVi: true,
+      section: {
+        select: {
+          sortOrder: true,
+        },
+      },
+    },
+  },
+} satisfies Prisma.ExamNoteInclude;
+
+type ExamNoteWithQuestion = Prisma.ExamNoteGetPayload<{
+  include: typeof EXAM_NOTE_INCLUDE;
+}>;
 
 @Injectable()
 export class ExamsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly dictionaryService: DictionaryService,
+    private readonly srsService: SrsService,
+  ) {}
 
   async listExams(
     query: ListExamsQueryDto,
@@ -53,6 +90,7 @@ export class ExamsService {
     const exams = await this.prisma.exam.findMany({
       where: {
         isPublished: true,
+        slug: { not: null },
         ...(query.level ? { jlptLevel: query.level } : {}),
       },
       include: {
@@ -158,6 +196,7 @@ export class ExamsService {
       const levelDiff =
         (LEVEL_RANK[a.jlptLevel] ?? 99) - (LEVEL_RANK[b.jlptLevel] ?? 99);
       if (levelDiff !== 0) return levelDiff;
+      if (a.slug && b.slug) return b.slug.localeCompare(a.slug);
       return a.title.localeCompare(b.title);
     });
 
@@ -976,7 +1015,7 @@ export class ExamsService {
       ? missedQuestions.filter((q) => requestedIds.has(q.id))
       : missedQuestions;
 
-    const deck = await this.ensureDefaultDeck(userId);
+    const deck = await this.srsService.ensureDefaultDeck(userId);
 
     if (targetQuestions.length === 0) {
       return {
@@ -1059,27 +1098,834 @@ export class ExamsService {
     };
   }
 
-  private async ensureDefaultDeck(userId: string) {
-    const existingDefault = await this.prisma.srsDeck.findFirst({
-      where: { userId, isDefault: true },
-      orderBy: { createdAt: 'asc' },
-    });
-    if (existingDefault) return existingDefault;
+  // ======================================================
+  // Exam Word Notes CRUD + Batch Enrich + Batch SRS Export
+  // ======================================================
 
-    const firstDeck = await this.prisma.srsDeck.findFirst({
-      where: { userId },
-      orderBy: { createdAt: 'asc' },
-    });
-    if (firstDeck) return firstDeck;
+  async getExamNotes(
+    examIdOrSlug: string,
+    userId: string,
+    query: ListExamNotesQueryDto,
+  ): Promise<ExamNotesListResponseDto> {
+    const exam = await this.resolveExamOrThrow(examIdOrSlug);
 
-    return this.prisma.srsDeck.create({
-      data: {
+    const [notes, linkedDeck, canExposeExplanationHint] = await Promise.all([
+      this.prisma.examNote.findMany({
+        where: {
+          userId,
+          examId: exam.id,
+          ...(query.attemptId ? { attemptId: query.attemptId } : {}),
+          ...(query.questionId ? { questionId: query.questionId } : {}),
+        },
+        include: EXAM_NOTE_INCLUDE,
+        orderBy: [{ createdAt: 'desc' }],
+      }),
+      this.srsService.findExamNotesDeckSummary(userId, exam.id),
+      this.canExposeExplanationHints(userId, exam.id, query.attemptId),
+    ]);
+
+    return {
+      examId: exam.id,
+      examSlug: exam.slug,
+      examTitle: exam.title,
+      linkedDeck,
+      notes: notes.map((note) =>
+        this.serializeExamNote(note, canExposeExplanationHint),
+      ),
+    };
+  }
+
+  async createExamNote(
+    examIdOrSlug: string,
+    userId: string,
+    dto: CreateExamNoteDto,
+  ): Promise<CreateExamNoteResponseDto> {
+    const exam = await this.resolveExamOrThrow(examIdOrSlug);
+
+    const surfaceText = (dto.surfaceText ?? '').trim().slice(0, 200);
+    if (!surfaceText) {
+      throw new ApiException(
+        'VALIDATION_ERROR',
+        'Từ vựng cần ghim không được để trống',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    const normalizedText = (
+      normalizeJapaneseTerm(surfaceText) || surfaceText
+    ).slice(0, 200);
+
+    if (dto.attemptId) {
+      const attempt = await this.prisma.examAttempt.findFirst({
+        where: { id: dto.attemptId, userId, examId: exam.id },
+        select: { id: true },
+      });
+      if (!attempt) {
+        throw new ApiException(
+          'EXAM_ATTEMPT_NOT_FOUND',
+          'Không tìm thấy lượt thi hợp lệ thuộc đề thi này',
+          HttpStatus.NOT_FOUND,
+        );
+      }
+    }
+
+    if (dto.questionId) {
+      const question = await this.prisma.examQuestion.findFirst({
+        where: { id: dto.questionId, section: { examId: exam.id } },
+        select: { id: true },
+      });
+      if (!question) {
+        throw new ApiException(
+          'INVALID_QUESTION_ID',
+          'Câu hỏi không thuộc đề thi này',
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+    }
+
+    const shouldAutoEnrich = dto.autoEnrich !== false;
+    const canExposeExplanationHint = shouldAutoEnrich
+      ? await this.canExposeExplanationHints(userId, exam.id, dto.attemptId)
+      : false;
+
+    const existing = await this.prisma.examNote.findUnique({
+      where: {
+        userId_examId_normalizedText: {
+          userId,
+          examId: exam.id,
+          normalizedText,
+        },
+      },
+      include: EXAM_NOTE_INCLUDE,
+    });
+
+    if (existing) {
+      const updateData: Prisma.ExamNoteUpdateInput = {};
+
+      if (typeof dto.userNote === 'string' && dto.userNote.trim()) {
+        updateData.userNote = dto.userNote.trim();
+      }
+      if (typeof dto.contextSentence === 'string' && dto.contextSentence.trim()) {
+        updateData.contextSentence = dto.contextSentence.trim();
+      }
+      if (typeof dto.lemma === 'string' && dto.lemma.trim()) {
+        updateData.lemma = dto.lemma.trim().slice(0, 200);
+      }
+      if (typeof dto.reading === 'string' && dto.reading.trim()) {
+        updateData.reading = dto.reading.trim().slice(0, 255);
+      }
+      if (typeof dto.meaningVi === 'string' && dto.meaningVi.trim()) {
+        updateData.meaningVi = dto.meaningVi.trim();
+      }
+      if (!existing.questionId && dto.questionId) {
+        updateData.question = { connect: { id: dto.questionId } };
+      }
+      if (!existing.attemptId && dto.attemptId) {
+        updateData.attempt = { connect: { id: dto.attemptId } };
+      }
+
+      if (shouldAutoEnrich && (!existing.reading || !existing.lemma)) {
+        const enriched = await this.dictionaryService.enrichTerm(normalizedText);
+        if (!existing.lemma && !updateData.lemma && enriched.lemma) {
+          updateData.lemma = enriched.lemma.slice(0, 200);
+        }
+        if (!existing.reading && !updateData.reading && enriched.reading) {
+          updateData.reading = enriched.reading.slice(0, 255);
+        }
+        if (
+          !existing.meaningVi &&
+          !updateData.meaningVi &&
+          enriched.dictFound &&
+          enriched.meaningsVi.length > 0
+        ) {
+          updateData.meaningVi = enriched.meaningsVi.join('; ');
+        }
+        if (!existing.pos && enriched.pos) {
+          updateData.pos = enriched.pos.slice(0, 30);
+        }
+        if (!existing.jlptLevel && enriched.jlptLevel) {
+          updateData.jlptLevel = enriched.jlptLevel.slice(0, 5);
+        }
+      }
+
+      const finalExisting =
+        Object.keys(updateData).length > 0
+          ? await this.prisma.examNote.update({
+              where: { id: existing.id },
+              data: updateData,
+              include: EXAM_NOTE_INCLUDE,
+            })
+          : existing;
+
+      return {
+        created: false,
+        note: this.serializeExamNote(finalExisting, canExposeExplanationHint),
+      };
+    }
+
+    let lemma: string | null = dto.lemma?.trim()
+      ? dto.lemma.trim().slice(0, 200)
+      : null;
+    let reading: string | null = dto.reading?.trim()
+      ? dto.reading.trim().slice(0, 255)
+      : null;
+    let meaningVi: string | null = dto.meaningVi?.trim() || null;
+    let pos: string | null = null;
+    let jlptLevel: string | null = null;
+
+    if (shouldAutoEnrich) {
+      const enriched = await this.dictionaryService.enrichTerm(normalizedText);
+      if (!lemma && enriched.lemma) {
+        lemma = enriched.lemma.slice(0, 200);
+      }
+      if (!reading && enriched.reading) {
+        reading = enriched.reading.slice(0, 255);
+      }
+      if (!meaningVi && enriched.dictFound && enriched.meaningsVi.length > 0) {
+        meaningVi = enriched.meaningsVi.join('; ');
+      }
+      if (enriched.pos) {
+        pos = enriched.pos.slice(0, 30);
+      }
+      if (enriched.jlptLevel) {
+        jlptLevel = enriched.jlptLevel.slice(0, 5);
+      }
+    }
+
+    try {
+      const created = await this.prisma.examNote.create({
+        data: {
+          userId,
+          examId: exam.id,
+          attemptId: dto.attemptId ?? null,
+          questionId: dto.questionId ?? null,
+          surfaceText,
+          normalizedText,
+          lemma,
+          reading,
+          meaningVi,
+          contextSentence: dto.contextSentence?.trim() || null,
+          userNote: dto.userNote?.trim() || null,
+          pos,
+          jlptLevel,
+        },
+        include: EXAM_NOTE_INCLUDE,
+      });
+
+      return {
+        created: true,
+        note: this.serializeExamNote(created, canExposeExplanationHint),
+      };
+    } catch (err) {
+      if (
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === 'P2002'
+      ) {
+        const raced = await this.prisma.examNote.findUniqueOrThrow({
+          where: {
+            userId_examId_normalizedText: {
+              userId,
+              examId: exam.id,
+              normalizedText,
+            },
+          },
+          include: EXAM_NOTE_INCLUDE,
+        });
+        return {
+          created: false,
+          note: this.serializeExamNote(raced, canExposeExplanationHint),
+        };
+      }
+      throw err;
+    }
+  }
+
+  async enrichExamNotes(
+    examIdOrSlug: string,
+    userId: string,
+  ): Promise<EnrichExamNotesResponseDto> {
+    const exam = await this.resolveExamOrThrow(examIdOrSlug);
+
+    const [notes, canExposeExplanationHint] = await Promise.all([
+      this.prisma.examNote.findMany({
+        where: { userId, examId: exam.id },
+        include: EXAM_NOTE_INCLUDE,
+        orderBy: [{ createdAt: 'desc' }],
+      }),
+      this.canExposeExplanationHints(userId, exam.id),
+    ]);
+
+    let enrichedCount = 0;
+    const updatedNotes: ExamNoteWithQuestion[] = [];
+
+    for (const note of notes) {
+      const needsEnrich = !note.reading?.trim() || !note.lemma?.trim();
+      if (!needsEnrich) {
+        updatedNotes.push(note);
+        continue;
+      }
+
+      const enriched = await this.dictionaryService.enrichTerm(
+        note.surfaceText || note.normalizedText,
+      );
+
+      const patch: Prisma.ExamNoteUpdateInput = {};
+      if (!note.lemma?.trim() && enriched.lemma) {
+        patch.lemma = enriched.lemma.slice(0, 200);
+      }
+      if (!note.reading?.trim() && enriched.reading) {
+        patch.reading = enriched.reading.slice(0, 255);
+      }
+      if (
+        !note.meaningVi?.trim() &&
+        enriched.dictFound &&
+        enriched.meaningsVi.length > 0
+      ) {
+        patch.meaningVi = enriched.meaningsVi.join('; ');
+      }
+      if (!note.pos?.trim() && enriched.pos) {
+        patch.pos = enriched.pos.slice(0, 30);
+      }
+      if (!note.jlptLevel?.trim() && enriched.jlptLevel) {
+        patch.jlptLevel = enriched.jlptLevel.slice(0, 5);
+      }
+
+      if (Object.keys(patch).length > 0) {
+        const saved = await this.prisma.examNote.update({
+          where: { id: note.id },
+          data: patch,
+          include: EXAM_NOTE_INCLUDE,
+        });
+        enrichedCount += 1;
+        updatedNotes.push(saved);
+      } else {
+        updatedNotes.push(note);
+      }
+    }
+
+    return {
+      enrichedCount,
+      notes: updatedNotes.map((note) =>
+        this.serializeExamNote(note, canExposeExplanationHint),
+      ),
+    };
+  }
+
+  async updateExamNote(
+    examIdOrSlug: string,
+    noteId: string,
+    userId: string,
+    dto: UpdateExamNoteDto,
+  ): Promise<ExamNoteDto> {
+    const exam = await this.resolveExamOrThrow(examIdOrSlug);
+
+    if (!UUID_REGEX.test(noteId)) {
+      throw new ApiException(
+        'EXAM_NOTE_NOT_FOUND',
+        'Không tìm thấy ghi chú từ vựng',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    const existing = await this.prisma.examNote.findFirst({
+      where: { id: noteId, userId, examId: exam.id },
+      include: EXAM_NOTE_INCLUDE,
+    });
+
+    if (!existing) {
+      throw new ApiException(
+        'EXAM_NOTE_NOT_FOUND',
+        'Không tìm thấy ghi chú từ vựng',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    const data: Prisma.ExamNoteUpdateInput = {};
+
+    if (dto.surfaceText !== undefined) {
+      const nextSurface = dto.surfaceText.trim().slice(0, 200);
+      if (!nextSurface) {
+        throw new ApiException(
+          'VALIDATION_ERROR',
+          'Từ vựng không được để trống',
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+      const nextNormalized = (
+        normalizeJapaneseTerm(nextSurface) || nextSurface
+      ).slice(0, 200);
+
+      if (nextNormalized !== existing.normalizedText) {
+        const conflict = await this.prisma.examNote.findUnique({
+          where: {
+            userId_examId_normalizedText: {
+              userId,
+              examId: exam.id,
+              normalizedText: nextNormalized,
+            },
+          },
+          select: { id: true },
+        });
+        if (conflict && conflict.id !== existing.id) {
+          throw new ApiException(
+            'EXAM_NOTE_DUPLICATE',
+            'Từ vựng này đã tồn tại trong sổ từ của đề thi',
+            HttpStatus.CONFLICT,
+          );
+        }
+      }
+
+      data.surfaceText = nextSurface;
+      data.normalizedText = nextNormalized;
+    }
+
+    if (dto.lemma !== undefined) {
+      data.lemma =
+        dto.lemma === null ? null : dto.lemma.trim().slice(0, 200) || null;
+    }
+    if (dto.reading !== undefined) {
+      data.reading =
+        dto.reading === null ? null : dto.reading.trim().slice(0, 255) || null;
+    }
+    if (dto.meaningVi !== undefined) {
+      data.meaningVi =
+        dto.meaningVi === null ? null : dto.meaningVi.trim() || null;
+    }
+    if (dto.contextSentence !== undefined) {
+      data.contextSentence =
+        dto.contextSentence === null
+          ? null
+          : dto.contextSentence.trim() || null;
+    }
+    if (dto.userNote !== undefined) {
+      data.userNote =
+        dto.userNote === null ? null : dto.userNote.trim() || null;
+    }
+
+    const [updated, canExposeExplanationHint] = await Promise.all([
+      Object.keys(data).length > 0
+        ? this.prisma.examNote.update({
+            where: { id: existing.id },
+            data,
+            include: EXAM_NOTE_INCLUDE,
+          })
+        : Promise.resolve(existing),
+      this.canExposeExplanationHints(userId, exam.id),
+    ]);
+
+    return this.serializeExamNote(updated, canExposeExplanationHint);
+  }
+
+  async deleteExamNote(
+    examIdOrSlug: string,
+    noteId: string,
+    userId: string,
+  ): Promise<{ deleted: true; id: string }> {
+    const exam = await this.resolveExamOrThrow(examIdOrSlug);
+
+    if (!UUID_REGEX.test(noteId)) {
+      throw new ApiException(
+        'EXAM_NOTE_NOT_FOUND',
+        'Không tìm thấy ghi chú từ vựng',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    const existing = await this.prisma.examNote.findFirst({
+      where: { id: noteId, userId, examId: exam.id },
+      select: { id: true },
+    });
+
+    if (!existing) {
+      throw new ApiException(
+        'EXAM_NOTE_NOT_FOUND',
+        'Không tìm thấy ghi chú từ vựng',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    await this.prisma.examNote.delete({
+      where: { id: existing.id },
+    });
+
+    return { deleted: true, id: existing.id };
+  }
+
+  async exportExamNotesToSrs(
+    examIdOrSlug: string,
+    userId: string,
+    dto: ExportExamNotesSrsDto,
+  ): Promise<ExportExamNotesSrsResponseDto> {
+    const exam = await this.resolveExamOrThrow(examIdOrSlug);
+
+    let deckId: string;
+    let deckName: string;
+    let createdDeck = false;
+
+    if (dto.deckId) {
+      const explicitDeck = await this.prisma.srsDeck.findFirst({
+        where: { id: dto.deckId, userId },
+        select: { id: true, name: true },
+      });
+      if (!explicitDeck) {
+        throw new ApiException(
+          'SRS_001',
+          'Không tìm thấy bộ thẻ hoặc bộ thẻ không thuộc người dùng',
+          HttpStatus.NOT_FOUND,
+        );
+      }
+      deckId = explicitDeck.id;
+      deckName = explicitDeck.name;
+    } else {
+      const resolved = await this.srsService.findOrCreateExamNotesDeck(
         userId,
-        name: 'Bộ thẻ chính JLPT N5–N2',
-        isDefault: true,
-        requestRetention: DEFAULT_SRS_RETENTION,
+        exam,
+        dto.deckName,
+      );
+      deckId = resolved.deck.id;
+      deckName = resolved.deck.name;
+      createdDeck = resolved.created;
+    }
+
+    const overrideMap = new Map(
+      (dto.items ?? []).map((item) => [item.noteId, item]),
+    );
+
+    const notes =
+      dto.noteIds !== undefined
+        ? dto.noteIds.length > 0
+          ? await this.prisma.examNote.findMany({
+              where: {
+                userId,
+                examId: exam.id,
+                id: { in: dto.noteIds },
+              },
+              orderBy: [{ createdAt: 'asc' }],
+            })
+          : []
+        : await this.prisma.examNote.findMany({
+            where: {
+              userId,
+              examId: exam.id,
+            },
+            orderBy: [{ createdAt: 'asc' }],
+          });
+
+    if (notes.length === 0) {
+      return {
+        deckId,
+        deckName,
+        createdDeck,
+        addedCount: 0,
+        updatedCount: 0,
+        skippedCount: 0,
+        missingMeaningIds: [],
+        cardIds: [],
+      };
+    }
+
+    // Apply inline edits from dto.items to ExamNote rows first
+    const hydratedNotes = await Promise.all(
+      notes.map(async (note) => {
+        const override = overrideMap.get(note.id);
+        if (!override) return note;
+
+        const patch: Prisma.ExamNoteUpdateInput = {};
+        if (typeof override.frontText === 'string' && override.frontText.trim()) {
+          patch.lemma = override.frontText.trim().slice(0, 200);
+        }
+        if (override.reading !== undefined) {
+          patch.reading =
+            override.reading === null
+              ? null
+              : override.reading.trim().slice(0, 255) || null;
+        }
+        if (override.meaningVi !== undefined) {
+          patch.meaningVi =
+            override.meaningVi === null
+              ? null
+              : override.meaningVi.trim() || null;
+        }
+        if (override.contextSentence !== undefined) {
+          patch.contextSentence =
+            override.contextSentence === null
+              ? null
+              : override.contextSentence.trim() || null;
+        }
+
+        if (Object.keys(patch).length === 0) return note;
+
+        return this.prisma.examNote.update({
+          where: { id: note.id },
+          data: patch,
+        });
+      }),
+    );
+
+    const noteIds = hydratedNotes.map((n) => n.id);
+    const linkedCardIds = hydratedNotes
+      .map((n) => n.srsCardId)
+      .filter((id): id is string => Boolean(id));
+
+    const existingCards = await this.prisma.srsCard.findMany({
+      where: {
+        userId,
+        OR: [
+          {
+            sourceType: 'exam_note',
+            sourceRefId: { in: noteIds },
+          },
+          ...(linkedCardIds.length > 0 ? [{ id: { in: linkedCardIds } }] : []),
+        ],
       },
     });
+
+    const cardBySourceRef = new Map(
+      existingCards
+        .filter((c) => c.sourceType === 'exam_note' && c.sourceRefId)
+        .map((c) => [c.sourceRefId as string, c]),
+    );
+    const cardById = new Map(existingCards.map((c) => [c.id, c]));
+
+    const cardTags = normalizeCardTags([
+      exam.slug ? `exam:${exam.slug}` : `exam:${exam.id}`,
+      exam.jlptLevel,
+      'exam_note',
+    ]);
+
+    const allowEmptyMeaning = dto.allowEmptyMeaning !== false;
+    const updateExisting = dto.updateExisting === true;
+
+    let addedCount = 0;
+    let updatedCount = 0;
+    let skippedCount = 0;
+    const missingMeaningIds: string[] = [];
+    const cardIds: string[] = [];
+
+    for (const note of hydratedNotes) {
+      const override = overrideMap.get(note.id);
+      const frontText = (
+        override?.frontText?.trim() ||
+        note.lemma?.trim() ||
+        note.surfaceText.trim()
+      ).slice(0, 500);
+
+      const reading =
+        (
+          (override?.reading !== undefined
+            ? override.reading?.trim() || null
+            : note.reading?.trim() || null) ?? null
+        )?.slice(0, 255) ?? null;
+
+      const rawMeaningVi = (
+        override?.meaningVi !== undefined
+          ? override.meaningVi?.trim() || ''
+          : note.meaningVi?.trim() || ''
+      ).slice(0, 1000);
+
+      const contextSentence =
+        (
+          (override?.contextSentence !== undefined
+            ? override.contextSentence?.trim() || null
+            : note.contextSentence?.trim() || null) ?? null
+        )?.slice(0, 1000) ?? null;
+
+      if (!rawMeaningVi && !allowEmptyMeaning) {
+        missingMeaningIds.push(note.id);
+        skippedCount += 1;
+        continue;
+      }
+
+      const meaningVi =
+        rawMeaningVi ||
+        note.userNote?.trim().slice(0, 1000) ||
+        FALLBACK_SRS_MEANING_VI;
+
+      const existingCard =
+        cardBySourceRef.get(note.id) ??
+        (note.srsCardId ? cardById.get(note.srsCardId) : undefined);
+
+      if (existingCard) {
+        if (updateExisting) {
+          const mergedTags = normalizeCardTags([
+            ...(existingCard.tags ?? []),
+            ...cardTags,
+          ]);
+          const updatedCard = await this.prisma.srsCard.update({
+            where: { id: existingCard.id },
+            data: {
+              deckId,
+              frontText,
+              reading,
+              meaningVi,
+              contextSentence,
+              tags: mergedTags,
+            },
+          });
+          if (note.srsCardId !== updatedCard.id) {
+            await this.prisma.examNote.update({
+              where: { id: note.id },
+              data: { srsCardId: updatedCard.id },
+            });
+          }
+          updatedCount += 1;
+          cardIds.push(updatedCard.id);
+        } else {
+          if (note.srsCardId !== existingCard.id) {
+            await this.prisma.examNote.update({
+              where: { id: note.id },
+              data: { srsCardId: existingCard.id },
+            });
+          }
+          skippedCount += 1;
+          cardIds.push(existingCard.id);
+        }
+        continue;
+      }
+
+      try {
+        const createdCard = await this.prisma.srsCard.create({
+          data: {
+            userId,
+            deckId,
+            sourceType: 'exam_note',
+            sourceRefId: note.id,
+            frontText,
+            reading,
+            meaningVi,
+            contextSentence,
+            tags: cardTags,
+            state: 0,
+            due: new Date(),
+          },
+        });
+        await this.prisma.examNote.update({
+          where: { id: note.id },
+          data: { srsCardId: createdCard.id },
+        });
+        cardBySourceRef.set(note.id, createdCard);
+        cardById.set(createdCard.id, createdCard);
+        addedCount += 1;
+        cardIds.push(createdCard.id);
+      } catch (err) {
+        if (
+          err instanceof Prisma.PrismaClientKnownRequestError &&
+          err.code === 'P2002'
+        ) {
+          const duplicateCard = await this.prisma.srsCard.findFirst({
+            where: {
+              userId,
+              sourceType: 'exam_note',
+              sourceRefId: note.id,
+            },
+          });
+          if (duplicateCard) {
+            await this.prisma.examNote.update({
+              where: { id: note.id },
+              data: { srsCardId: duplicateCard.id },
+            });
+            cardIds.push(duplicateCard.id);
+          }
+          skippedCount += 1;
+        } else {
+          throw err;
+        }
+      }
+    }
+
+    return {
+      deckId,
+      deckName,
+      createdDeck,
+      addedCount,
+      updatedCount,
+      skippedCount,
+      missingMeaningIds,
+      cardIds,
+    };
+  }
+
+  private async resolveExamOrThrow(examIdOrSlug: string) {
+    const exam = await this.prisma.exam.findFirst({
+      where: UUID_REGEX.test(examIdOrSlug)
+        ? { id: examIdOrSlug, isPublished: true }
+        : { slug: examIdOrSlug, isPublished: true },
+      select: {
+        id: true,
+        slug: true,
+        title: true,
+        jlptLevel: true,
+      },
+    });
+
+    if (!exam) {
+      throw new ApiException(
+        'EXAM_NOT_FOUND',
+        'Không tìm thấy đề thi thử',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    return exam;
+  }
+
+  private async canExposeExplanationHints(
+    userId: string,
+    examId: string,
+    attemptId?: string,
+  ): Promise<boolean> {
+    if (attemptId) {
+      const attempt = await this.prisma.examAttempt.findFirst({
+        where: { id: attemptId, userId, examId },
+        select: { status: true },
+      });
+      return attempt?.status === 'submitted';
+    }
+
+    const submittedAttempt = await this.prisma.examAttempt.findFirst({
+      where: { userId, examId, status: 'submitted' },
+      select: { id: true },
+    });
+    return Boolean(submittedAttempt);
+  }
+
+  private serializeExamNote(
+    note: ExamNoteWithQuestion,
+    canExposeExplanationHint: boolean,
+  ): ExamNoteDto {
+    const sectionSortOrder = note.question?.section?.sortOrder ?? null;
+    const questionSortOrder = note.question?.sortOrder ?? null;
+    const questionLabel =
+      sectionSortOrder !== null && questionSortOrder !== null
+        ? `P${sectionSortOrder} · Câu ${questionSortOrder}`
+        : null;
+
+    const rawHint = canExposeExplanationHint
+      ? note.question?.explanationVi?.trim() || null
+      : null;
+
+    return {
+      id: note.id,
+      examId: note.examId,
+      attemptId: note.attemptId,
+      questionId: note.questionId,
+      questionLabel,
+      sectionSortOrder,
+      questionSortOrder,
+      surfaceText: note.surfaceText,
+      normalizedText: note.normalizedText,
+      lemma: note.lemma,
+      reading: note.reading,
+      meaningVi: note.meaningVi,
+      contextSentence: note.contextSentence,
+      userNote: note.userNote,
+      pos: note.pos,
+      jlptLevel: note.jlptLevel,
+      srsCardId: note.srsCardId,
+      explanationHint: rawHint ? rawHint.slice(0, 300) : null,
+      createdAt: note.createdAt.toISOString(),
+      updatedAt: note.updatedAt.toISOString(),
+    };
   }
 
   private async buildAlreadySubmittedResponse(

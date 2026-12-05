@@ -1,0 +1,61 @@
+{
+  "courseCode": "JLPT-N2",
+  "jlptLevel": "N2",
+  "unit": {
+    "slug": "n2-sample-unit",
+    "title": "Chương mẫu N2 — Tên giáo trình hoặc chủ đề",
+    "description": "Mô tả ngắn gọn nội dung chương học JLPT N2.",
+    "sortOrder": 10
+  },
+  "syncToDict": true,
+  "lessons": [
+    {
+      "slug": "n2-sample-lesson-01",
+      "title": "Bài 1: Chủ đề mẫu (Từ vựng & Ngữ pháp)",
+      "lessonType": "mixed",
+      "estimatedMinutes": 15,
+      "sortOrder": 1,
+      "vocabItems": [
+        {
+          "word": "握手",
+          "reading": "あくしゅ",
+          "meaningVi": "bắt tay",
+          "partOfSpeech": "noun-suru",
+          "exampleJp": "会議の終わりに社長と握手をした。",
+          "exampleVi": "Cuối cuộc họp tôi đã bắt tay với giám đốc.",
+          "syncToDict": true
+        }
+      ],
+      "grammarPoints": [
+        {
+          "slug": "n2-sample-01-sai-ni",
+          "title": "～際（に）",
+          "structure": "［名］の・［動］辞書形／た形 ＋ 際（に）",
+          "meaningVi": "Khi ~, nhân dịp ~ (trang trọng)",
+          "explanationVi": "Dùng trong ngữ cảnh trang trọng để diễn tả thời điểm diễn ra một hành vi hoặc sự kiện quan trọng.",
+          "examples": [
+            {
+              "jp": "お帰りの【際】は、お忘れ物のないようご注意ください。",
+              "reading": "おかえりのさいは、おわすれもののないようごちゅういください。",
+              "vi": "Khi ra về, xin quý khách lưu ý không bỏ quên hành lý."
+            }
+          ]
+        }
+      ],
+      "quiz": [
+        {
+          "id": "n2-sample-01-q1",
+          "prompt": "Nghĩa tiếng Việt của từ 「握手（あくしゅ）」 là gì?",
+          "options": [
+            "bắt tay",
+            "bắt đầu",
+            "cải thiện",
+            "xác nhận"
+          ],
+          "correctOptionIndex": 0,
+          "explanationVi": "「握手（あくしゅ）」 mang nghĩa là bắt tay."
+        }
+      ]
+    }
+  ]
+}

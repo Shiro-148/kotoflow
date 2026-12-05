@@ -146,7 +146,7 @@ export function ExamPassageBox({
         compact ? 'p-4 text-sm' : 'p-5 text-[15px]'
       }`}
     >
-      <div className="mb-2.5 flex items-center gap-1.5 text-[11px] font-extrabold tracking-wide text-[#92400E] uppercase">
+      <div className="mb-2.5 flex select-none items-center gap-1.5 text-[11px] font-extrabold tracking-wide text-[#92400E] uppercase">
         <FileText className="h-3.5 w-3.5" />
         <span>Bài đọc / Tài liệu tham khảo</span>
       </div>
@@ -266,20 +266,23 @@ export function ExamListeningScriptCollapsible({
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs font-extrabold text-[#1E293B] hover:bg-[#FBF2D5]/70"
+        className="flex w-full select-none items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs font-extrabold text-[#1E293B] hover:bg-[#FBF2D5]/70"
       >
         <span>Script Nghe (M:/F:) · {turns.length} lượt thoại</span>
         {open ? <ChevronUp className="h-4 w-4 text-[#57534E]" /> : <ChevronDown className="h-4 w-4 text-[#57534E]" />}
       </button>
 
       {open && (
-        <div className="space-y-2 border-t border-[#E7E0CC] px-3.5 py-3 text-sm leading-relaxed text-[#1E293B]">
+        <div
+          data-exam-selectable="true"
+          className="space-y-2 border-t border-[#E7E0CC] px-3.5 py-3 text-sm leading-relaxed text-[#1E293B]"
+        >
           {turns.map((turn, idx) => {
             const meta = speakerBadgeMeta(turn.speaker);
             return (
               <div key={idx} className="flex items-start gap-2.5">
                 <span
-                  className={`mt-0.5 shrink-0 rounded-md border px-1.5 py-0.5 text-[11px] font-extrabold ${meta.style}`}
+                  className={`mt-0.5 shrink-0 select-none rounded-md border px-1.5 py-0.5 text-[11px] font-extrabold ${meta.style}`}
                 >
                   {meta.label}
                 </span>

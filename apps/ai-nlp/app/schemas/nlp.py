@@ -37,3 +37,24 @@ class AnalyzeTextResponse(BaseModel):
     target_level: JlptLevel = "N5"
     sentences: list[AnalyzedSentence]
     word_count: int
+
+
+class EnrichTermRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=200)
+
+
+class EnrichTermToken(BaseModel):
+    surface: str
+    lemma: str
+    reading: str
+    pos: str
+
+
+class EnrichTermResponse(BaseModel):
+    surface: str
+    lemma: str
+    reading: str
+    surface_reading: str
+    pos: str
+    ruby_segments: list[RubySegment]
+    tokens: list[EnrichTermToken]

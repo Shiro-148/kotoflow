@@ -36,5 +36,13 @@ data/seeds/exams/**/*.json
 data/media/exams/**
 !data/media/exams/.gitkeep
 
+# Private JLPT study-material / curriculum JSON datasets & vocab media (keep local only)
+data/seeds/courses/**/*.json
+!data/seeds/courses/_template.course.json
+data/seeds/curriculum/**/*.json
+!data/seeds/curriculum/_template.curriculum.json
+data/media/vocab/**
+!data/media/vocab/.gitkeep
+
 
 

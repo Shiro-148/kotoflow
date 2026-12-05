@@ -23,6 +23,18 @@ async function ensureCustomPostgresIndexes() {
     ON dict_entries USING GIN (romaji gin_trgm_ops);
   `);
   await prisma.$executeRawUnsafe(`
+    CREATE INDEX IF NOT EXISTS idx_vocab_word_trgm
+    ON vocab_items USING GIN (word gin_trgm_ops);
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE INDEX IF NOT EXISTS idx_vocab_reading_trgm
+    ON vocab_items USING GIN (reading gin_trgm_ops);
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE INDEX IF NOT EXISTS idx_grammar_title_trgm
+    ON grammar_points USING GIN (title gin_trgm_ops);
+  `);
+  await prisma.$executeRawUnsafe(`
     CREATE INDEX IF NOT EXISTS idx_srs_cards_leech
     ON srs_cards (user_id, is_leech) WHERE is_leech = true;
   `);
@@ -30,6 +42,10 @@ async function ensureCustomPostgresIndexes() {
     CREATE UNIQUE INDEX IF NOT EXISTS uq_srs_cards_source
     ON srs_cards (user_id, source_type, source_ref_id)
     WHERE source_ref_id IS NOT NULL;
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE INDEX IF NOT EXISTS idx_srs_cards_tags
+    ON srs_cards USING GIN (tags);
   `);
 }
 
@@ -2701,65 +2717,14 @@ async function main() {
     });
   }
 
-  // 9. Sample JLPT N2 Mock Exam
-  const existingExam = await prisma.exam.findFirst({
-    where: { title: 'Đề thi thử mẫu JLPT N2 — Số 01' },
+  // 9. Real JLPT Mock Exams are imported privately via `pnpm db:import-exams`
+  // from `data/seeds/exams/<level>/*.json` (gitignored). Remove legacy 1-question sample if present.
+  await prisma.exam.deleteMany({
+    where: {
+      slug: null,
+      title: 'Đề thi thử mẫu JLPT N2 — Số 01',
+    },
   });
-  if (!existingExam) {
-    await prisma.exam.create({
-      data: {
-        title: 'Đề thi thử mẫu JLPT N2 — Số 01',
-        jlptLevel: 'N2',
-        totalDurationMinutes: 155,
-        passTotalScore: 90,
-        passSectionMinScore: 19,
-        sections: {
-          create: [
-            {
-              sectionType: 'vocab_kanji',
-              title: 'Phần 1: Kiến thức ngôn ngữ (Chữ Hán, Từ vựng, Ngữ pháp)',
-              durationMinutes: 55,
-              maxScore: 60,
-              sortOrder: 1,
-              questions: {
-                create: [
-                  {
-                    skillTag: 'kanji',
-                    promptText:
-                      '新しいシステムを【導入】することになった。Cách đọc đúng của từ trong ngoặc là gì?',
-                    optionsJson: [
-                      'どうにゅう',
-                      'とうにゅう',
-                      'どういり',
-                      'とういり',
-                    ],
-                    correctOptionIndex: 0,
-                    explanationVi:
-                      '導入 (どうにゅう - ĐẠO NHẬP): áp dụng, đưa vào sử dụng (từ vựng chuẩn JLPT N2).',
-                    sortOrder: 1,
-                  },
-                ],
-              },
-            },
-            {
-              sectionType: 'grammar_reading',
-              title: 'Phần 2: Đọc hiểu (Dokkai)',
-              durationMinutes: 50,
-              maxScore: 60,
-              sortOrder: 2,
-            },
-            {
-              sectionType: 'listening',
-              title: 'Phần 3: Nghe hiểu (Choukai)',
-              durationMinutes: 50,
-              maxScore: 60,
-              sortOrder: 3,
-            },
-          ],
-        },
-      },
-    });
-  }
 
   // 10. Daily Quests & Badges
   const quests = [

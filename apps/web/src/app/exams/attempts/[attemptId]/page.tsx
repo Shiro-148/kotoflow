@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
@@ -10,10 +10,12 @@ import {
   ArrowRight,
   Award,
   BarChart3,
+  Bookmark,
   BookOpenCheck,
   Brain,
   CheckCircle2,
   ClipboardList,
+  Layers,
   Loader2,
   Plus,
   RotateCcw,
@@ -27,7 +29,11 @@ import {
   ExamPassageBox,
   ExamPromptText,
 } from '@/components/exam-content';
+import { ExamNotesDrawer, type DrawerFocusRequest } from '@/components/exam-notes-drawer';
+import { ExamSelectionToolbar } from '@/components/exam-selection-toolbar';
 import { JlptBadge } from '@/components/ui-helpers';
+import { useExamNotes } from '@/hooks/use-exam-notes';
+import { useTextSelection } from '@/hooks/use-text-selection';
 import { ApiError, examsApi, resolveMediaUrl } from '@/lib/api';
 import type {
   ExamDiagnosticDto,
@@ -58,10 +64,15 @@ function ExamResultContent() {
 
   const [reviewFilter, setReviewFilter] = useState<'all' | 'wrong'>('all');
   const [sectionFilter, setSectionFilter] = useState<string>('ALL');
+  const [notesDrawerOpen, setNotesDrawerOpen] = useState(false);
+  const [drawerFocusRequest, setDrawerFocusRequest] = useState<DrawerFocusRequest | null>(null);
+  const [exportModalNonce, setExportModalNonce] = useState(0);
+  const [highlightedQuestionId, setHighlightedQuestionId] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<{
     type: 'success' | 'error';
     text: string;
     addedCount?: number;
+    deckId?: string;
   } | null>(null);
 
   const resultQuery = useQuery({
@@ -95,6 +106,81 @@ function ExamResultContent() {
   });
 
   const data = resultQuery.data;
+
+  // Exam Word Notes (Review mode: auto-enriches unenriched Strict-pinned notes once on load!)
+  const examNotes = useExamNotes({
+    examId: data?.exam?.id ?? null,
+    attemptId,
+    examTitle: data?.exam?.title ?? '',
+    isStrictMode: false,
+    autoEnrichOnLoad: true,
+    enabled: Boolean(data?.exam?.id),
+  });
+
+  const { selection, isFinePointer, pointerInToolbarRef, clearSelection } = useTextSelection({
+    disabled: resultQuery.isLoading || !data,
+    resetKey: `${reviewFilter}-${sectionFilter}`,
+    stickyHeaderHeight: 68,
+  });
+
+  const handleOpenNoteInDrawer = useCallback(
+    (opts: { noteId: string; focusField?: 'userNote' | 'meaningVi' | 'card' }) => {
+      setNotesDrawerOpen(true);
+      setDrawerFocusRequest({
+        noteId: opts.noteId,
+        field: opts.focusField ?? 'card',
+        nonce: Date.now(),
+      });
+    },
+    [],
+  );
+
+  const handleSaveSingleSrs = useCallback(
+    async (input: {
+      surfaceText: string;
+      questionId?: string | null;
+      questionLabel?: string | null;
+      contextSentence?: string | null;
+      lemma?: string | null;
+      reading?: string | null;
+      meaningVi?: string | null;
+    }): Promise<{ status: 'added' | 'exists'; deckId?: string }> => {
+      const pinned = await examNotes.pinNote(input);
+      const res = await examNotes.exportToSrs({
+        noteIds: [pinned.note.id],
+        allowEmptyMeaning: true,
+      });
+      return {
+        status: res.addedCount > 0 ? 'added' : 'exists',
+        deckId: res.deckId,
+      };
+    },
+    [examNotes],
+  );
+
+  const handleJumpToQuestion = useCallback((questionId: string) => {
+    const scrollAndPulse = () => {
+      const target = document.getElementById(`question-${questionId}`);
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        setHighlightedQuestionId(questionId);
+        setTimeout(() => {
+          setHighlightedQuestionId((curr) => (curr === questionId ? null : curr));
+        }, 2200);
+      }
+    };
+
+    const existing = document.getElementById(`question-${questionId}`);
+    if (existing) {
+      scrollAndPulse();
+      return;
+    }
+
+    // Question was hidden by current filter -> reset filters and scroll on next frame
+    setReviewFilter('all');
+    setSectionFilter('ALL');
+    setTimeout(scrollAndPulse, 60);
+  }, []);
 
   const sortedSections = useMemo(() => {
     if (!data?.sections) return [];
@@ -266,11 +352,15 @@ function ExamResultContent() {
             </div>
             {toastMsg.type === 'success' && (
               <Link
-                href="/srs/review"
+                href={
+                  toastMsg.deckId
+                    ? `/srs/review?deckId=${encodeURIComponent(toastMsg.deckId)}&focus=1`
+                    : '/srs/review'
+                }
                 className="inline-flex items-center gap-1 rounded-xl border border-[#1E293B] bg-white px-3 py-1.5 text-xs font-extrabold text-[#1E293B] hover:bg-[#FBF2D5]"
               >
                 <Brain className="h-3.5 w-3.5" />
-                <span>Ôn FSRS ngay</span>
+                <span>{toastMsg.deckId ? 'Ôn ngay bộ từ đề này' : 'Ôn FSRS ngay'}</span>
                 <ArrowRight className="h-3.5 w-3.5" />
               </Link>
             )}
@@ -388,6 +478,50 @@ function ExamResultContent() {
                       </span>
                     </button>
                   )}
+
+                  {/* Sổ từ đề này Action Card alongside Missed Questions CTA */}
+                  <div className="rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] p-3.5 shadow-[3px_3px_0_#1E293B]">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#1E293B]">
+                        <Bookmark className="h-4 w-4 text-[#92400E]" />
+                        <span>Sổ từ đề này ({examNotes.notes.length} từ)</span>
+                      </div>
+                      {examNotes.linkedDeck && (
+                        <Link
+                          href={`/srs/review?deckId=${encodeURIComponent(examNotes.linkedDeck.id)}&focus=1`}
+                          className="inline-flex items-center gap-1 text-[11px] font-extrabold text-[#059669] hover:underline"
+                        >
+                          <Layers className="h-3 w-3" />
+                          <span>Ôn bộ này →</span>
+                        </Link>
+                      )}
+                    </div>
+
+                    <div className="mt-2.5 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setNotesDrawerOpen(true)}
+                        className="kf-btn-outline inline-flex flex-1 items-center justify-center gap-1.5 px-3 py-2 text-xs font-extrabold"
+                      >
+                        <Bookmark className="h-3.5 w-3.5 text-[#92400E]" />
+                        <span>Mở Sổ từ</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (examNotes.notes.length > 0) {
+                            setExportModalNonce((n) => n + 1);
+                          } else {
+                            setNotesDrawerOpen(true);
+                          }
+                        }}
+                        className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] bg-[#FACC15] px-3 py-2 text-xs font-extrabold text-[#1E293B] transition hover:bg-[#FDE047]"
+                      >
+                        <Brain className="h-3.5 w-3.5" />
+                        <span>Xuất bộ Flashcard (FSRS-5)</span>
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
             </section>
@@ -559,6 +693,19 @@ function ExamResultContent() {
                       </option>
                     ))}
                   </select>
+
+                  <button
+                    type="button"
+                    onClick={() => setNotesDrawerOpen((v) => !v)}
+                    className={`inline-flex items-center gap-1.5 rounded-xl border-[1.25px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition ${
+                      notesDrawerOpen
+                        ? 'bg-[#FACC15] text-[#1E293B]'
+                        : 'bg-[#FBF2D5] text-[#1E293B] hover:bg-[#FACC15]'
+                    }`}
+                  >
+                    <Bookmark className="h-3.5 w-3.5 text-[#92400E]" />
+                    <span>Sổ từ ({examNotes.notes.length})</span>
+                  </button>
                 </div>
               </div>
 
@@ -585,15 +732,26 @@ function ExamResultContent() {
                     const unanswered =
                       q.selectedOptionIndex === null || q.selectedOptionIndex === undefined;
 
+                    const questionLabel = `P${item.sectionIdx + 1} · Câu ${item.questionIdxInSection + 1}`;
+                    const isPulsed = highlightedQuestionId === q.id;
+
                     return (
                       <article
                         key={q.id}
-                        className={`rounded-2xl border-[1.5px] bg-white p-5 ${
-                          q.isCorrect ? 'border-[#D6CEB8]' : 'border-[#FCA5A5]'
+                        id={`question-${q.id}`}
+                        data-question-card="true"
+                        data-question-id={q.id}
+                        data-question-label={questionLabel}
+                        className={`scroll-mt-24 rounded-2xl border-[1.5px] bg-white p-5 transition ${
+                          isPulsed
+                            ? 'border-[#1E293B] ring-2 ring-[#FACC15]'
+                            : q.isCorrect
+                              ? 'border-[#D6CEB8]'
+                              : 'border-[#FCA5A5]'
                         }`}
                       >
                         {/* Top metadata row */}
-                        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                        <div className="mb-3 flex select-none flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="rounded-lg border border-[#1E293B] bg-[#FBF2D5] px-2.5 py-0.5 text-xs font-extrabold text-[#1E293B]">
                               Phần {item.sectionIdx + 1} · Câu {item.questionIdxInSection + 1}
@@ -637,10 +795,13 @@ function ExamResultContent() {
                         {/* Collapsible Passage for reading questions to keep review tidy */}
                         {q.passageText && (
                           <details className="mb-3 rounded-xl border border-[#E7E0CC] bg-[#FFFDF7]">
-                            <summary className="cursor-pointer px-3.5 py-2 text-xs font-extrabold text-[#92400E]">
+                            <summary className="cursor-pointer select-none px-3.5 py-2 text-xs font-extrabold text-[#92400E]">
                               Xem bài đọc / bảng thông tin của câu này
                             </summary>
-                            <div className="border-t border-[#E7E0CC] p-3">
+                            <div
+                              data-exam-selectable="true"
+                              className="border-t border-[#E7E0CC] p-3"
+                            >
                               <ExamPassageBox passageText={q.passageText} compact />
                             </div>
                           </details>
@@ -657,7 +818,9 @@ function ExamResultContent() {
                           </div>
                         )}
 
-                        <ExamPromptText text={q.promptText} className="mb-3.5" />
+                        <div data-exam-selectable="true" className="mb-3.5">
+                          <ExamPromptText text={q.promptText} />
+                        </div>
 
                         {/* Options Comparison */}
                         <div className="grid gap-2 sm:grid-cols-2">
@@ -678,13 +841,18 @@ function ExamResultContent() {
                                 className={`flex items-start justify-between gap-2 rounded-xl border px-3 py-2.5 text-sm ${boxStyle}`}
                               >
                                 <div className="flex items-start gap-2">
-                                  <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-current text-[11px] font-extrabold">
+                                  <span className="mt-0.5 flex h-5 w-5 shrink-0 select-none items-center justify-center rounded-full border border-current text-[11px] font-extrabold">
                                     {optIdx + 1}
                                   </span>
-                                  <span className="whitespace-pre-line font-medium">{optText}</span>
+                                  <span
+                                    data-exam-selectable="true"
+                                    className="select-text whitespace-pre-line font-medium"
+                                  >
+                                    {optText}
+                                  </span>
                                 </div>
 
-                                <div className="flex shrink-0 flex-col items-end gap-1">
+                                <div className="flex shrink-0 select-none flex-col items-end gap-1">
                                   {isCorrectChoice && (
                                     <span className="rounded bg-[#059669] px-1.5 py-0.5 text-[10px] font-extrabold text-white">
                                       Đáp án đúng
@@ -704,8 +872,10 @@ function ExamResultContent() {
                         {/* Vietnamese Explanation */}
                         {q.explanationVi && (
                           <div className="mt-3.5 rounded-xl border border-[#E7E0CC] bg-[#FEF9E7] px-4 py-3 text-sm leading-relaxed text-[#1E293B]">
-                            <span className="font-extrabold text-[#92400E]">Giải thích: </span>
-                            <span>{q.explanationVi}</span>
+                            <span className="select-none font-extrabold text-[#92400E]">
+                              Giải thích:{' '}
+                            </span>
+                            <span data-exam-selectable="true">{q.explanationVi}</span>
                           </div>
                         )}
 
@@ -722,6 +892,54 @@ function ExamResultContent() {
           </>
         )}
       </main>
+
+      {/* Review Mode Selection Toolbar + Exam Word Notes Drawer */}
+      {data?.exam && (
+        <>
+          <ExamSelectionToolbar
+            mode="review"
+            selection={selection}
+            isFinePointer={isFinePointer}
+            pointerInToolbarRef={pointerInToolbarRef}
+            stickyHeaderHeight={68}
+            findDuplicateNote={examNotes.findDuplicateNote}
+            onPinNote={examNotes.pinNote}
+            onOpenNoteInDrawer={handleOpenNoteInDrawer}
+            onSaveSingleSrs={handleSaveSingleSrs}
+            onClearSelection={() => clearSelection(false)}
+          />
+
+          <ExamNotesDrawer
+            open={notesDrawerOpen}
+            onClose={() => setNotesDrawerOpen(false)}
+            mode="review"
+            examTitle={data.exam.title}
+            notes={examNotes.notes}
+            linkedDeck={examNotes.linkedDeck}
+            isLoading={examNotes.isLoading}
+            isEnriching={examNotes.isEnriching}
+            isExporting={examNotes.isExporting}
+            error={examNotes.error}
+            focusRequest={drawerFocusRequest}
+            openExportModalNonce={exportModalNonce}
+            onUpdateNote={examNotes.updateNote}
+            onDeleteNote={examNotes.deleteNote}
+            onEnrichAllNotes={examNotes.enrichAllNotes}
+            onExportToSrs={examNotes.exportToSrs}
+            onJumpToQuestion={handleJumpToQuestion}
+            onExportSuccess={(res) => {
+              setToastMsg({
+                type: 'success',
+                text: `Đã xuất ${res.addedCount} thẻ vào "${res.deckName}"${
+                  res.skippedCount > 0 ? ` (bỏ qua ${res.skippedCount} thẻ trùng)` : ''
+                }!`,
+                addedCount: res.addedCount,
+                deckId: res.deckId,
+              });
+            }}
+          />
+        </>
+      )}
     </div>
   );
 }

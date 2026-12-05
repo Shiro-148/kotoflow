@@ -13,6 +13,7 @@ import {
 import {
   AlertTriangle,
   ArrowLeft,
+  Bookmark,
   Check,
   CheckCircle2,
   ChevronLeft,
@@ -34,7 +35,11 @@ import {
 } from 'lucide-react';
 import { RequireAuth } from '@/components/auth-provider';
 import { ExamPassageBox, ExamPromptText } from '@/components/exam-content';
+import { ExamNotesDrawer, type DrawerFocusRequest } from '@/components/exam-notes-drawer';
+import { ExamSelectionToolbar } from '@/components/exam-selection-toolbar';
 import { JlptBadge } from '@/components/ui-helpers';
+import { useExamNotes } from '@/hooks/use-exam-notes';
+import { useTextSelection } from '@/hooks/use-text-selection';
 import { ApiError, examsApi, generateUuid, resolveMediaUrl } from '@/lib/api';
 import type {
   ExamMode,
@@ -105,6 +110,11 @@ function ExamRunnerInner() {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [notesDrawerOpen, setNotesDrawerOpen] = useState(false);
+  const [drawerFocusRequest, setDrawerFocusRequest] = useState<DrawerFocusRequest | null>(null);
+
+  // Pointer drag start position to distinguish click vs text-drag selection on radio options
+  const optionPointerDownRef = useRef<{ x: number; y: number } | null>(null);
 
   // Listening Audio Player state
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -112,11 +122,16 @@ function ExamRunnerInner() {
   const [audioCurrentTime, setAudioCurrentTime] = useState(0);
   const [audioDuration, setAudioDuration] = useState(0);
   const [playbackRate, setPlaybackRate] = useState<0.85 | 1 | 1.25>(1);
-  const [strictAudioState, setStrictAudioState] = useState<'idle' | 'playing' | 'ended'>('idle');
+  const [strictAudioState, setStrictAudioState] = useState<
+    'idle' | 'playing' | 'paused' | 'ended'
+  >('idle');
   const strictMaxTimeRef = useRef(0);
 
-  // Refs for stable autosave, submit, & strict-mode double-mount guard
-  const startedRef = useRef(false);
+  // Refs for stable autosave, submit, & strict-mode double-mount deduplication
+  const startRequestRef = useRef<{
+    key: string;
+    promise: Promise<ExamStartResponseDto>;
+  } | null>(null);
   const dirtyQuestionIdsRef = useRef<Set<string>>(new Set());
   const answersMapRef = useRef(answersMap);
   const audioPlayedMapRef = useRef(audioPlayedMap);
@@ -141,6 +156,84 @@ function ExamRunnerInner() {
 
   const attemptMode: ExamMode =
     session?.attempt?.mode === 'practice' ? 'practice' : requestedMode;
+  const isStrictMode = attemptMode === 'strict';
+
+  const examNotes = useExamNotes({
+    examId: session?.exam?.id || examId,
+    attemptId: session?.attempt?.id ?? null,
+    examTitle: session?.exam?.title ?? '',
+    isStrictMode,
+    enabled: Boolean(session?.exam?.id),
+  });
+
+  const activeSection = sections[activeSectionIdx] ?? null;
+  const activeQuestions = activeSection?.questions ?? [];
+  const activeQuestionIdx = Math.min(
+    questionIdxBySection[activeSectionIdx] ?? 0,
+    Math.max(0, activeQuestions.length - 1),
+  );
+  const currentQuestion: ExamQuestionDto | null = activeQuestions[activeQuestionIdx] ?? null;
+  const currentQuestionLabel = currentQuestion
+    ? `P${activeSectionIdx + 1} · Câu ${activeQuestionIdx + 1}`
+    : null;
+
+  const { selection, isFinePointer, pointerInToolbarRef, clearSelection } = useTextSelection({
+    disabled: loading || !currentQuestion,
+    resetKey: `${activeSectionIdx}-${activeQuestionIdx}`,
+    stickyHeaderHeight: 112,
+  });
+
+  const handleOpenNoteInDrawer = useCallback(
+    (opts: { noteId: string; focusField?: 'userNote' | 'meaningVi' | 'card' }) => {
+      setNotesDrawerOpen(true);
+      setDrawerFocusRequest({
+        noteId: opts.noteId,
+        field: opts.focusField ?? 'card',
+        nonce: Date.now(),
+      });
+    },
+    [],
+  );
+
+  const handleJumpToQuestionById = useCallback(
+    (questionId: string) => {
+      for (let sIdx = 0; sIdx < sections.length; sIdx += 1) {
+        const qIdx = sections[sIdx].questions.findIndex((q) => q.id === questionId);
+        if (qIdx >= 0) {
+          setActiveSectionIdx(sIdx);
+          setQuestionIdxBySection((prev) => ({ ...prev, [sIdx]: qIdx }));
+          return;
+        }
+      }
+    },
+    [sections],
+  );
+
+  const handleSaveSingleSrs = useCallback(
+    async (input: {
+      surfaceText: string;
+      questionId?: string | null;
+      questionLabel?: string | null;
+      contextSentence?: string | null;
+      lemma?: string | null;
+      reading?: string | null;
+      meaningVi?: string | null;
+    }): Promise<{ status: 'added' | 'exists'; deckId?: string }> => {
+      if (isStrictMode) {
+        throw new Error('Không thể lưu trực tiếp Flashcard trong chế độ Strict.');
+      }
+      const pinned = await examNotes.pinNote(input);
+      const res = await examNotes.exportToSrs({
+        noteIds: [pinned.note.id],
+        allowEmptyMeaning: true,
+      });
+      return {
+        status: res.addedCount > 0 ? 'added' : 'exists',
+        deckId: res.deckId,
+      };
+    },
+    [isStrictMode, examNotes],
+  );
 
   const listeningSection = useMemo(
     () => sections.find((s) => s.sectionType === 'listening') ?? null,
@@ -154,17 +247,27 @@ function ExamRunnerInner() {
 
   const firstListeningQuestionId = listeningSection?.questions?.[0]?.id ?? null;
 
-  // Start or resume attempt on mount
+  // Start or resume attempt on mount (deduplicated across React Strict Mode double-mount)
   useEffect(() => {
-    if (!examId || startedRef.current) return;
-    startedRef.current = true;
+    if (!examId) return;
 
     let cancelled = false;
+    const requestKey = `${examId}:${requestedMode}:${requestedRestart ? '1' : '0'}`;
+
+    if (!startRequestRef.current || startRequestRef.current.key !== requestKey) {
+      startRequestRef.current = {
+        key: requestKey,
+        promise: examsApi.startExam(examId, {
+          mode: requestedMode,
+          restart: requestedRestart,
+        }),
+      };
+    }
+
     setLoading(true);
     setLoadError(null);
 
-    examsApi
-      .startExam(examId, { mode: requestedMode, restart: requestedRestart })
+    startRequestRef.current.promise
       .then((data) => {
         if (cancelled) return;
         setSession(data);
@@ -202,6 +305,9 @@ function ExamRunnerInner() {
       })
       .catch((err) => {
         if (cancelled) return;
+        if (startRequestRef.current?.key === requestKey) {
+          startRequestRef.current = null;
+        }
         const msg =
           err instanceof ApiError
             ? err.message
@@ -326,14 +432,6 @@ function ExamRunnerInner() {
     }
   }, [playbackRate, attemptMode]);
 
-  const activeSection = sections[activeSectionIdx] ?? null;
-  const activeQuestions = activeSection?.questions ?? [];
-  const activeQuestionIdx = Math.min(
-    questionIdxBySection[activeSectionIdx] ?? 0,
-    Math.max(0, activeQuestions.length - 1),
-  );
-  const currentQuestion: ExamQuestionDto | null = activeQuestions[activeQuestionIdx] ?? null;
-
   const setCurrentQuestionIndex = (sectionIndex: number, qIndex: number) => {
     setActiveSectionIdx(sectionIndex);
     setQuestionIdxBySection((prev) => ({ ...prev, [sectionIndex]: qIndex }));
@@ -373,20 +471,21 @@ function ExamRunnerInner() {
     if (!audio) return;
 
     if (attemptMode === 'strict') {
-      if (strictAudioState !== 'idle') return;
+      if (strictAudioState === 'ended') return;
+
+      // Pause if currently playing
+      if (!audio.paused) {
+        audio.pause();
+        setStrictAudioState('paused');
+        setAudioPlaying(false);
+        return;
+      }
+
+      // Start (from idle) or resume (from paused) without rewinding
       try {
         await audio.play();
         setStrictAudioState('playing');
         setAudioPlaying(true);
-        if (firstListeningQuestionId) {
-          setAudioPlayedMap((prev) => ({
-            ...prev,
-            [firstListeningQuestionId]: (prev[firstListeningQuestionId] ?? 0) + 1,
-          }));
-          dirtyQuestionIdsRef.current.add(firstListeningQuestionId);
-          setSaveStatus('dirty');
-          scheduleDebouncedSave();
-        }
       } catch {
         // Browser autoplay guard or load error
       }
@@ -516,16 +615,31 @@ function ExamRunnerInner() {
               e.currentTarget.currentTime = strictMaxTimeRef.current;
             }
           }}
-          onPause={() => {
-            // In strict mode prevent accidental pause resuming loop if not ended
-            if (attemptMode === 'practice') {
-              setAudioPlaying(false);
+          onPlay={() => {
+            setAudioPlaying(true);
+            if (attemptMode === 'strict') {
+              setStrictAudioState('playing');
+            }
+          }}
+          onPause={(e) => {
+            setAudioPlaying(false);
+            if (attemptMode === 'strict' && !e.currentTarget.ended) {
+              setStrictAudioState((prev) => (prev === 'ended' ? 'ended' : 'paused'));
             }
           }}
           onEnded={() => {
             setAudioPlaying(false);
             if (attemptMode === 'strict') {
               setStrictAudioState('ended');
+              if (firstListeningQuestionId) {
+                setAudioPlayedMap((prev) => ({
+                  ...prev,
+                  [firstListeningQuestionId]: (prev[firstListeningQuestionId] ?? 0) + 1,
+                }));
+                dirtyQuestionIdsRef.current.add(firstListeningQuestionId);
+                setSaveStatus('dirty');
+                scheduleDebouncedSave();
+              }
             }
           }}
         />
@@ -564,6 +678,19 @@ function ExamRunnerInner() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {/* Quick Pause button if audio is playing while user is on Section 1 or 2 */}
+              {audioPlaying && activeSection?.sectionType !== 'listening' && (
+                <button
+                  type="button"
+                  onClick={() => void handleAudioPlayToggle()}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#0284C7] bg-[#E0F2FE] px-2.5 py-1 text-[11px] font-extrabold text-[#075985] transition hover:bg-[#BAE6FD]"
+                  title="Tạm dừng băng nghe đang phát"
+                >
+                  <Volume2 className="h-3 w-3 animate-pulse" />
+                  <span>Tạm dừng nghe</span>
+                </button>
+              )}
+
               {/* Auto-save status pill */}
               <div
                 className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold ${
@@ -609,6 +736,22 @@ function ExamRunnerInner() {
                 <Clock className="h-4 w-4" />
                 <span>{remainingSeconds !== null ? formatCountdown(remainingSeconds) : '--:--'}</span>
               </div>
+
+              {/* Exam Word Notes Drawer Trigger */}
+              <button
+                type="button"
+                onClick={() => setNotesDrawerOpen((v) => !v)}
+                aria-expanded={notesDrawerOpen}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-extrabold transition ${
+                  notesDrawerOpen
+                    ? 'border-[#1E293B] bg-[#FACC15] text-[#1E293B]'
+                    : 'border-[#D6CEB8] bg-white text-[#1E293B] hover:border-[#1E293B] hover:bg-[#FBF2D5]'
+                }`}
+                title="Mở Sổ từ đề này"
+              >
+                <Bookmark className="h-3.5 w-3.5 text-[#92400E]" />
+                <span>Sổ từ ({examNotes.notes.length})</span>
+              </button>
 
               {/* Mobile Navigator Trigger */}
               <button
@@ -687,7 +830,7 @@ function ExamRunnerInner() {
                       </div>
                       <div className="text-xs font-medium text-[#57534E]">
                         {attemptMode === 'strict'
-                          ? 'Chế độ Strict: băng nghe chỉ phát 1 lần như thi thật'
+                          ? 'Chế độ Strict: băng nghe phát 1 lần (có thể tạm dừng / tiếp tục, không tua lại)'
                           : 'Chế độ Practice: có thể tạm dừng, tua và đổi tốc độ'}
                       </div>
                     </div>
@@ -724,13 +867,15 @@ function ExamRunnerInner() {
                     <button
                       type="button"
                       onClick={() => void handleAudioPlayToggle()}
-                      disabled={strictAudioState !== 'idle'}
+                      disabled={strictAudioState === 'ended'}
                       className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-xs font-extrabold transition ${
                         strictAudioState === 'idle'
                           ? 'border-[#1E293B] bg-[#1E293B] text-white hover:bg-[#0F172A]'
                           : strictAudioState === 'playing'
-                            ? 'cursor-not-allowed border-[#0284C7] bg-[#E0F2FE] text-[#075985]'
-                            : 'cursor-not-allowed border-[#D6CEB8] bg-[#F5F5F4] text-[#78716C]'
+                            ? 'border-[#0284C7] bg-[#E0F2FE] text-[#075985] hover:bg-[#BAE6FD]'
+                            : strictAudioState === 'paused'
+                              ? 'border-[#1E293B] bg-[#FACC15] text-[#1E293B] hover:bg-[#EAB308]'
+                              : 'cursor-not-allowed border-[#D6CEB8] bg-[#F5F5F4] text-[#78716C]'
                       }`}
                     >
                       {strictAudioState === 'idle' ? (
@@ -740,8 +885,13 @@ function ExamRunnerInner() {
                         </>
                       ) : strictAudioState === 'playing' ? (
                         <>
-                          <Volume2 className="h-3.5 w-3.5 animate-pulse" />
-                          <span>Đang phát (đã khóa tua lại)</span>
+                          <Pause className="h-3.5 w-3.5" />
+                          <span>Tạm dừng</span>
+                        </>
+                      ) : strictAudioState === 'paused' ? (
+                        <>
+                          <Play className="h-3.5 w-3.5 fill-current" />
+                          <span>Tiếp tục nghe</span>
                         </>
                       ) : (
                         <>
@@ -823,11 +973,16 @@ function ExamRunnerInner() {
 
             {/* Question Card — Calm & Distraction-Free */}
             {currentQuestion ? (
-              <article className="rounded-2xl border border-[#D6CEB8] bg-white p-5 sm:p-7">
+              <article
+                data-question-card="true"
+                data-question-id={currentQuestion.id}
+                data-question-label={currentQuestionLabel ?? undefined}
+                className="rounded-2xl border border-[#D6CEB8] bg-white p-5 sm:p-7"
+              >
                 {/* Mondai Header Strip */}
                 {(currentQuestion.mondai || currentQuestion.mondaiInstruction) && (
                   <div className="mb-5 rounded-xl border border-[#E7E0CC] bg-[#FCF9F0] px-4 py-3">
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex select-none flex-wrap items-center gap-2">
                       {currentQuestion.mondai && (
                         <span className="rounded-md border border-[#1E293B] bg-[#FBF2D5] px-2 py-0.5 text-xs font-extrabold text-[#1E293B]">
                           {currentQuestion.mondai}
@@ -838,7 +993,10 @@ function ExamRunnerInner() {
                       </span>
                     </div>
                     {currentQuestion.mondaiInstruction && (
-                      <p className="mt-1.5 text-sm leading-relaxed text-[#334155]">
+                      <p
+                        data-exam-selectable="true"
+                        className="mt-1.5 text-sm leading-relaxed text-[#334155]"
+                      >
                         {currentQuestion.mondaiInstruction}
                       </p>
                     )}
@@ -846,7 +1004,7 @@ function ExamRunnerInner() {
                 )}
 
                 {/* Question Number + Flag Action */}
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <div className="mb-4 flex select-none flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span className="inline-flex h-8 items-center rounded-lg border border-[#1E293B] bg-[#1E293B] px-3 text-xs font-extrabold text-white">
                       Câu {activeQuestionIdx + 1} / {activeQuestions.length}
@@ -878,7 +1036,7 @@ function ExamRunnerInner() {
 
                 {/* Reading Passage (with Markdown Table & 【...】 support) */}
                 {currentQuestion.passageText && (
-                  <div className="mb-5">
+                  <div data-exam-selectable="true" className="mb-5">
                     <ExamPassageBox passageText={currentQuestion.passageText} />
                   </div>
                 )}
@@ -896,29 +1054,55 @@ function ExamRunnerInner() {
                 )}
 
                 {/* Prompt Text with 【...】 Underlined Highlight */}
-                <div className="mb-6 rounded-xl border border-[#EFE8D5] bg-[#FFFDF7] px-4 py-4">
+                <div
+                  data-exam-selectable="true"
+                  className="mb-6 rounded-xl border border-[#EFE8D5] bg-[#FFFDF7] px-4 py-4"
+                >
                   <ExamPromptText text={currentQuestion.promptText} />
                 </div>
 
-                {/* Options List (3 or 4 radio choices) */}
+                {/* Options List (3 or 4 drag-selectable radio choices) */}
                 <div className="space-y-2.5" role="radiogroup" aria-label="Chọn đáp án">
                   {optionsList.map((optText, optIdx) => {
                     const selected = answersMap[currentQuestion.id] === optIdx;
                     return (
-                      <button
+                      <div
                         key={optIdx}
-                        type="button"
                         role="radio"
                         aria-checked={selected}
-                        onClick={() => handleSelectOption(currentQuestion.id, optIdx)}
-                        className={`flex w-full items-start gap-3 rounded-xl border px-4 py-3.5 text-left transition ${
+                        tabIndex={0}
+                        onPointerDown={(e) => {
+                          optionPointerDownRef.current = { x: e.clientX, y: e.clientY };
+                        }}
+                        onClick={(e) => {
+                          const start = optionPointerDownRef.current;
+                          optionPointerDownRef.current = null;
+                          if (
+                            start &&
+                            Math.hypot(e.clientX - start.x, e.clientY - start.y) > 4
+                          ) {
+                            return;
+                          }
+                          const sel = window.getSelection();
+                          if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) {
+                            return;
+                          }
+                          handleSelectOption(currentQuestion.id, optIdx);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === ' ' || e.key === 'Enter') {
+                            e.preventDefault();
+                            handleSelectOption(currentQuestion.id, optIdx);
+                          }
+                        }}
+                        className={`flex w-full cursor-pointer items-start gap-3 rounded-xl border px-4 py-3.5 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1E293B] ${
                           selected
                             ? 'border-[#1E293B] bg-[#FBF2D5] text-[#1E293B] ring-1 ring-[#1E293B]'
                             : 'border-[#D6CEB8] bg-white text-[#1E293B] hover:border-[#1E293B]/60 hover:bg-[#FCF9F0]'
                         }`}
                       >
                         <span
-                          className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-xs font-extrabold ${
+                          className={`mt-0.5 flex h-7 w-7 shrink-0 select-none items-center justify-center rounded-full border text-xs font-extrabold ${
                             selected
                               ? 'border-[#1E293B] bg-[#1E293B] text-white'
                               : 'border-[#CBD5E1] bg-[#FCF9F0] text-[#57534E]'
@@ -926,13 +1110,16 @@ function ExamRunnerInner() {
                         >
                           {optIdx + 1}
                         </span>
-                        <span className="flex-1 whitespace-pre-line pt-0.5 text-[15px] font-medium leading-relaxed">
+                        <span
+                          data-exam-selectable="true"
+                          className="flex-1 cursor-text select-text whitespace-pre-line pt-0.5 text-[15px] font-medium leading-relaxed"
+                        >
                           {optText}
                         </span>
                         {selected && (
-                          <CheckCircle2 className="mt-1 h-4.5 w-4.5 shrink-0 text-[#059669]" />
+                          <CheckCircle2 className="mt-1 h-4.5 w-4.5 shrink-0 select-none text-[#059669]" />
                         )}
-                      </button>
+                      </div>
                     );
                   })}
                 </div>
@@ -1059,6 +1246,28 @@ function ExamRunnerInner() {
                 <span>Nộp bài ({totalAnswered}/{totalQuestions})</span>
               </button>
             </div>
+
+            {/* Compact Sổ từ card under Question Navigator */}
+            <div className="mt-3 rounded-2xl border border-[#D6CEB8] bg-white p-3.5">
+              <button
+                type="button"
+                onClick={() => setNotesDrawerOpen((v) => !v)}
+                className="flex w-full items-center justify-between gap-2 rounded-xl border border-[#1E293B] bg-[#FBF2D5] px-3 py-2 text-xs font-extrabold text-[#1E293B] transition hover:bg-[#FACC15]"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Bookmark className="h-3.5 w-3.5 text-[#92400E]" />
+                  <span>Sổ từ đề này</span>
+                </span>
+                <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-extrabold text-[#1E293B]">
+                  {examNotes.notes.length}
+                </span>
+              </button>
+              <p className="mt-2 text-[11px] leading-relaxed text-[#57534E]">
+                {isStrictMode
+                  ? 'Bôi đen từ cần ghi nhớ để ghim lại. Nghĩa & Flashcard mở sau khi nộp bài.'
+                  : 'Bôi đen từ bất kỳ để tra nhanh, ghim vào Sổ từ hoặc lưu ngay thành Flashcard.'}
+              </p>
+            </div>
           </aside>
         </div>
       </main>
@@ -1125,10 +1334,55 @@ function ExamRunnerInner() {
         </div>
       )}
 
+      {/* Floating Selection Toolbar (Strict = Zero Spoilers, Practice = Full Assist) */}
+      <ExamSelectionToolbar
+        mode={attemptMode}
+        selection={selection}
+        isFinePointer={isFinePointer}
+        pointerInToolbarRef={pointerInToolbarRef}
+        stickyHeaderHeight={112}
+        findDuplicateNote={examNotes.findDuplicateNote}
+        onPinNote={examNotes.pinNote}
+        onOpenNoteInDrawer={handleOpenNoteInDrawer}
+        onSaveSingleSrs={!isStrictMode ? handleSaveSingleSrs : undefined}
+        onClearSelection={() => clearSelection(false)}
+      />
+
+      {/* Non-modal Desktop / Modal Mobile Exam Word Notes Drawer */}
+      <ExamNotesDrawer
+        open={notesDrawerOpen}
+        onClose={() => setNotesDrawerOpen(false)}
+        mode={attemptMode}
+        examTitle={session.exam.title}
+        notes={examNotes.notes}
+        linkedDeck={examNotes.linkedDeck}
+        isLoading={examNotes.isLoading}
+        isEnriching={examNotes.isEnriching}
+        isExporting={examNotes.isExporting}
+        error={examNotes.error}
+        focusRequest={drawerFocusRequest}
+        onUpdateNote={examNotes.updateNote}
+        onDeleteNote={examNotes.deleteNote}
+        onEnrichAllNotes={examNotes.enrichAllNotes}
+        onExportToSrs={examNotes.exportToSrs}
+        onJumpToQuestion={handleJumpToQuestionById}
+      />
+
       {/* Native <dialog closedby="any"> Submit Confirmation Modal */}
       <dialog
         ref={submitDialogRef}
         closedby="any"
+        onClick={(e) => {
+          if (
+            typeof HTMLDialogElement !== 'undefined' &&
+            'closedBy' in HTMLDialogElement.prototype
+          ) {
+            return;
+          }
+          if (e.target === e.currentTarget) {
+            submitDialogRef.current?.close();
+          }
+        }}
         className="m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] p-0 text-[#1E293B] shadow-[4px_4px_0_#1E293B] backdrop:bg-black/45"
       >
         <div className="p-6">

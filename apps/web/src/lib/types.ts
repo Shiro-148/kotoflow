@@ -110,12 +110,16 @@ export interface CourseSummaryDto {
 
 export interface LessonSummaryDto {
   id: string;
+  slug?: string | null;
   unitId?: string;
   title: string;
   lessonType: string;
   estimatedMinutes: number;
   sortOrder: number;
   itemCount?: number;
+  vocabCount?: number;
+  grammarCount?: number;
+  kanjiCount?: number;
   quizCount?: number;
   status: 'not_started' | 'in_progress' | 'completed' | string;
   quizScore?: number | null;
@@ -124,12 +128,16 @@ export interface LessonSummaryDto {
 
 export interface UnitTreeDto {
   id: string;
+  slug?: string | null;
   title: string;
   description: string;
   sortOrder: number;
   lessonCount?: number;
   completedLessons?: number;
   progressPercent?: number;
+  totalVocabCount?: number;
+  totalGrammarCount?: number;
+  totalKanjiCount?: number;
   lessons: LessonSummaryDto[];
 }
 
@@ -142,6 +150,9 @@ export interface CourseTreeDto {
   lessonCount: number;
   completedLessons: number;
   progressPercent: number;
+  totalVocabCount?: number;
+  totalGrammarCount?: number;
+  totalKanjiCount?: number;
   units: UnitTreeDto[];
 }
 
@@ -188,6 +199,13 @@ export interface GrammarPointDto {
   jlptLevel: string;
   examplesJson?: GrammarExampleDto[];
   examples?: GrammarExampleDto[];
+  inSrs?: boolean;
+}
+
+export interface LessonNavLinkDto {
+  id: string;
+  title: string;
+  unitTitle?: string;
 }
 
 export interface QuizQuestionDto {
@@ -200,10 +218,12 @@ export interface QuizQuestionDto {
 
 export interface LessonDetailDto {
   id: string;
+  slug?: string | null;
   title: string;
   lessonType: string;
   estimatedMinutes: number;
   sortOrder?: number;
+  unitSlug?: string | null;
   course: {
     id: string;
     code: string;
@@ -212,6 +232,7 @@ export interface LessonDetailDto {
   };
   unit: {
     id: string;
+    slug?: string | null;
     title: string;
     description: string;
   };
@@ -220,10 +241,49 @@ export interface LessonDetailDto {
     quizScore?: number | null;
     completedAt?: string | null;
   };
+  prevLesson?: LessonNavLinkDto | null;
+  nextLesson?: LessonNavLinkDto | null;
   vocab: VocabItemDto[];
   kanji: KanjiEntryDto[];
   grammar: GrammarPointDto[];
   quiz: QuizQuestionDto[];
+}
+
+export type CourseSearchType = 'all' | 'vocab' | 'grammar';
+
+export interface CourseSearchItemDto {
+  itemType: 'vocab' | 'grammar';
+  id: string;
+  title: string;
+  reading?: string | null;
+  structure?: string | null;
+  meaningVi: string;
+  partOfSpeech?: string | null;
+  lessonId: string;
+  lessonTitle: string;
+  unitId: string;
+  unitTitle: string;
+}
+
+export interface CourseSearchResponseDto {
+  total: number;
+  page?: number;
+  limit?: number;
+  items: CourseSearchItemDto[];
+}
+
+export interface ExportLessonSrsPayload {
+  deckId?: string;
+  deckName?: string;
+  includeTypes?: ('vocab' | 'kanji' | 'grammar')[];
+}
+
+export interface ExportLessonSrsResponseDto {
+  deckId: string;
+  deckName: string;
+  createdDeck: boolean;
+  addedCount: number;
+  skippedCount: number;
 }
 
 export interface LessonCompletePayload {
@@ -281,12 +341,39 @@ export interface KanjiDetailDto extends KanjiEntryDto {
   exampleWords?: DictEntryDto[];
 }
 
+export interface EnrichComponentMatchDto {
+  id?: string;
+  lemma: string;
+  reading?: string;
+  meaningsVi: string[];
+  meaningsEn?: string[];
+  jlptLevel?: string | null;
+}
+
+export interface EnrichTermResponseDto {
+  surface: string;
+  lemma: string;
+  reading: string;
+  surfaceReading?: string;
+  pos?: string | null;
+  jlptLevel?: string | null;
+  dictFound: boolean;
+  dictEntryId?: string | null;
+  meaningsVi: string[];
+  meaningsEn?: string[];
+  componentMatches?: EnrichComponentMatchDto[];
+  componentKanji?: KanjiEntryDto[];
+  enrichmentSource?: string;
+}
+
 // SRS FSRS-5
 export interface SrsDeckDto {
   id: string;
   name: string;
   isDefault: boolean;
   requestRetention: number;
+  sourceType?: string | null;
+  sourceRefId?: string | null;
   cardCount?: number;
   dueCount?: number;
 }
@@ -316,6 +403,7 @@ export interface SrsCardDto {
   meaningVi: string;
   contextSentence?: string | null;
   audioUrl?: string | null;
+  tags?: string[];
   state: SrsCardState;
   due: string;
   stability: number;
@@ -406,7 +494,10 @@ export interface CreateSrsCardPayload {
   meaningVi: string;
   contextSentence?: string;
   audioUrl?: string;
+  tags?: string[];
 }
+
+export type CreateSrsCardDto = CreateSrsCardPayload;
 
 export interface UpdateSrsCardPayload {
   frontText?: string;
@@ -414,9 +505,12 @@ export interface UpdateSrsCardPayload {
   meaningVi?: string;
   contextSentence?: string | null;
   audioUrl?: string | null;
+  tags?: string[];
   isSuspended?: boolean;
   deckId?: string;
 }
+
+export type UpdateSrsCardDto = UpdateSrsCardPayload;
 
 // Smart Reading, Listening & Shadowing Studio
 export interface ReadingTokenDto extends AnalyzedToken {
@@ -748,4 +842,102 @@ export interface ExamExportSrsResponseDto {
   addedCount: number;
   skippedCount: number;
   totalMissed?: number;
+}
+
+// Exam Word Notes & Per-Exam Flashcard Export
+export interface ExamNotesLinkedDeckDto {
+  id: string;
+  name: string;
+  cardCount: number;
+  dueCount: number;
+}
+
+export interface ExamNoteDto {
+  id: string;
+  examId: string;
+  attemptId?: string | null;
+  questionId?: string | null;
+  questionLabel?: string | null;
+  sectionSortOrder?: number | null;
+  questionSortOrder?: number | null;
+  surfaceText: string;
+  normalizedText: string;
+  lemma?: string | null;
+  reading?: string | null;
+  meaningVi?: string | null;
+  contextSentence?: string | null;
+  userNote?: string | null;
+  pos?: string | null;
+  jlptLevel?: string | null;
+  srsCardId?: string | null;
+  explanationHint?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ExamNotesListResponseDto {
+  examId: string;
+  examSlug?: string | null;
+  examTitle: string;
+  linkedDeck: ExamNotesLinkedDeckDto | null;
+  notes: ExamNoteDto[];
+}
+
+export interface CreateExamNoteDto {
+  surfaceText: string;
+  attemptId?: string;
+  questionId?: string;
+  lemma?: string;
+  reading?: string;
+  meaningVi?: string;
+  contextSentence?: string;
+  userNote?: string;
+  autoEnrich?: boolean;
+}
+
+export interface CreateExamNoteResponseDto {
+  created: boolean;
+  note: ExamNoteDto;
+}
+
+export interface EnrichExamNotesResponseDto {
+  enrichedCount: number;
+  notes: ExamNoteDto[];
+}
+
+export interface UpdateExamNoteDto {
+  surfaceText?: string;
+  lemma?: string | null;
+  reading?: string | null;
+  meaningVi?: string | null;
+  contextSentence?: string | null;
+  userNote?: string | null;
+}
+
+export interface ExportExamNoteItemOverrideDto {
+  noteId: string;
+  frontText?: string;
+  reading?: string | null;
+  meaningVi?: string | null;
+  contextSentence?: string | null;
+}
+
+export interface ExportExamNotesSrsDto {
+  noteIds?: string[];
+  deckId?: string;
+  deckName?: string;
+  updateExisting?: boolean;
+  allowEmptyMeaning?: boolean;
+  items?: ExportExamNoteItemOverrideDto[];
+}
+
+export interface ExportExamNotesSrsResponseDto {
+  deckId: string;
+  deckName: string;
+  createdDeck: boolean;
+  addedCount: number;
+  updatedCount: number;
+  skippedCount: number;
+  missingMeaningIds: string[];
+  cardIds: string[];
 }

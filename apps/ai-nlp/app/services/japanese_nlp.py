@@ -9,6 +9,16 @@ from sudachipy import dictionary, tokenizer
 
 KANJI_RE = re.compile(r"[\u4e00-\u9faf\u3400-\u4dbf々〆ヵヶ]")
 NON_KANJI_SPLIT_RE = re.compile(r"([^\u4e00-\u9faf\u3400-\u4dbf々〆ヵヶ]+)")
+JAPANESE_CHAR_RE = re.compile(
+    r"[\u3041-\u3096\u309d-\u309f\u30a1-\u30fa\u30fd-\u30ff\u4e00-\u9faf\u3400-\u4dbf々〆ヵヶ]"
+)
+TERM_WRAPPER_BRACKETS_RE = re.compile(r"[【】「」『』（）()［］\[\]]")
+TERM_EDGE_PUNCT_RE = re.compile(r"^[、。,.!?！？・\s\u3000]+|[、。,.!?！？・\s\u3000]+$")
+WHITESPACE_RUN_RE = re.compile(r"\s+")
+
+ASPECTUAL_SUBSIDIARY_VERBS = frozenset({"いる", "おる"})
+INFLECTION_PARTICLE_SUBPOS = frozenset({"接続助詞", "係助詞", "副助詞"})
+COMPOUND_STEM_POS = frozenset({"名詞", "動詞", "形容詞", "形状詞", "接頭辞", "接尾辞"})
 
 # Match optional dialogue speaker prefix at start of a line, e.g.:
 #   店員：いらっしゃいませ！
@@ -99,6 +109,20 @@ class JapaneseNlpService:
     @staticmethod
     def _has_kanji(text: str) -> bool:
         return bool(KANJI_RE.search(text))
+
+    @staticmethod
+    def _has_japanese(text: str) -> bool:
+        return bool(JAPANESE_CHAR_RE.search(text))
+
+    @staticmethod
+    def normalize_term(text: str) -> str:
+        """Trim whitespace and strip Japanese/ASCII wrapper brackets and edge punctuation."""
+        if not text:
+            return ""
+        cleaned = TERM_WRAPPER_BRACKETS_RE.sub("", text)
+        cleaned = WHITESPACE_RUN_RE.sub(" ", cleaned)
+        cleaned = TERM_EDGE_PUNCT_RE.sub("", cleaned).strip()
+        return cleaned
 
     @classmethod
     def extract_speaker_prefix(cls, line: str) -> tuple[str | None, str]:
@@ -307,3 +331,218 @@ class JapaneseNlpService:
             )
 
         return {"sentences": sentences_out, "word_count": total_words}
+
+    def _morpheme_reading(self, morpheme: Any) -> str:
+        """Return a clean Hiragana reading for a single SudachiPy morpheme."""
+        surface = morpheme.surface()
+        pos0 = morpheme.part_of_speech()[0]
+        if pos0 == "空白" or surface.isspace():
+            return ""
+
+        raw_kata = morpheme.reading_form()
+        if pos0 in ("補助記号", "記号") and (not raw_kata or raw_kata == "キゴウ"):
+            return ""
+
+        raw_hira = jaconv.kata2hira(raw_kata) if raw_kata else ""
+        resolved = self.resolve_reading(surface, raw_hira)
+        if not resolved and not self._has_kanji(surface):
+            return jaconv.kata2hira(surface)
+        return resolved
+
+    @staticmethod
+    def _is_inflection_tail(morphemes: list[Any], start_idx: int) -> bool:
+        """Return True when morphemes[start_idx:] are solely inflectional/aspectual auxiliaries."""
+        if start_idx >= len(morphemes):
+            return False
+
+        for idx in range(start_idx, len(morphemes)):
+            m = morphemes[idx]
+            pos = m.part_of_speech()
+            pos0 = pos[0]
+            pos1 = pos[1] if len(pos) > 1 else "*"
+
+            if pos0 == "助動詞":
+                continue
+
+            if pos0 == "助詞":
+                if pos1 in INFLECTION_PARTICLE_SUBPOS:
+                    continue
+                # Allow 格助詞 `に` after an auxiliary such as `〜ずに`
+                if pos1 == "格助詞" and m.surface() == "に" and idx > start_idx:
+                    continue
+                return False
+
+            if pos0 == "形容詞" and pos1 == "非自立可能" and m.dictionary_form() == "ない":
+                continue
+
+            if (
+                pos0 == "動詞"
+                and pos1 == "非自立可能"
+                and m.dictionary_form() in ASPECTUAL_SUBSIDIARY_VERBS
+                and idx > 0
+                and morphemes[idx - 1].part_of_speech()[0] == "助詞"
+                and morphemes[idx - 1].surface() in ("て", "で")
+            ):
+                continue
+
+            return False
+
+        return True
+
+    @classmethod
+    def _resolve_canonical_lemma(
+        cls, surface: str, morphemes: list[Any]
+    ) -> tuple[str, str]:
+        """Derive the canonical dictionary lemma and top-level English POS for a term."""
+        if not morphemes:
+            return surface, ""
+
+        if len(morphemes) == 1:
+            head = morphemes[0]
+            pos0 = head.part_of_speech()[0]
+            return head.dictionary_form(), POS_MAP.get(pos0, "other")
+
+        head = morphemes[0]
+        head_pos = head.part_of_speech()
+        head_pos0 = head_pos[0]
+        head_pos2 = head_pos[2] if len(head_pos) > 2 else "*"
+
+        is_verb_or_i_adj = head_pos0 in ("動詞", "形容詞")
+        is_na_adj = head_pos0 == "形状詞" or (
+            head_pos0 == "名詞" and head_pos2 == "形状詞可能"
+        )
+
+        # Case 1: Single predicate head + inflectional/aspectual tail
+        # e.g. 申し込んだ -> 申し込む, 取り組んでいる -> 取り組む, 美しくなかった -> 美しい, 乱れて -> 乱れる
+        if is_verb_or_i_adj and cls._is_inflection_tail(morphemes, 1):
+            return head.dictionary_form(), POS_MAP.get(head_pos0, "other")
+
+        if is_na_adj:
+            # Preserve adverbial `<na-adj> + に` forms such as 非常に / 急に / 確かに
+            if len(morphemes) == 2 and morphemes[1].surface() == "に":
+                return surface, "adverb"
+            if (
+                morphemes[1].part_of_speech()[0] == "助動詞"
+                and cls._is_inflection_tail(morphemes, 1)
+            ):
+                return head.dictionary_form(), "na-adjective"
+
+        # Case 2: Compound stem (no internal particles) ending in an inflected verb/adj suffix
+        # e.g. 導入しました -> 導入する, 参加している -> 参加する, 読みやすかった -> 読みやすい, 走り出した -> 走り出す
+        for idx in range(len(morphemes) - 1, 0, -1):
+            m = morphemes[idx]
+            pos = m.part_of_speech()
+            pos0 = pos[0]
+            pos1 = pos[1] if len(pos) > 1 else "*"
+
+            is_compound_verb_suffix = pos0 == "動詞" and pos1 == "非自立可能"
+            is_derivational_pred_suffix = pos0 == "接尾辞" and pos1 in (
+                "形容詞的",
+                "動詞的",
+            )
+            if not (is_compound_verb_suffix or is_derivational_pred_suffix):
+                continue
+
+            prefix_tokens = morphemes[:idx]
+            if not all(
+                t.part_of_speech()[0] in COMPOUND_STEM_POS for t in prefix_tokens
+            ):
+                continue
+
+            if idx == len(morphemes) - 1 or cls._is_inflection_tail(morphemes, idx + 1):
+                lemma = "".join(t.surface() for t in prefix_tokens) + m.dictionary_form()
+                out_pos = "i-adjective" if pos1 == "形容詞的" else "verb"
+                return lemma, out_pos
+
+        # Case 3: Noun compounds / prefix+word / nominalized derivations / multi-word phrases
+        has_particle_or_aux = any(
+            m.part_of_speech()[0] in ("助詞", "助動詞") for m in morphemes
+        )
+        if not has_particle_or_aux:
+            last_pos = morphemes[-1].part_of_speech()
+            last_pos0 = last_pos[0]
+            last_pos1 = last_pos[1] if len(last_pos) > 1 else "*"
+            if last_pos0 == "接尾辞" and last_pos1 == "名詞的":
+                return surface, "noun"
+            if all(
+                m.part_of_speech()[0] in ("名詞", "接頭辞", "接尾辞") for m in morphemes
+            ):
+                return surface, "noun"
+            if all(m.part_of_speech()[0] == "接頭辞" for m in morphemes[:-1]):
+                return surface, POS_MAP.get(last_pos0, "other")
+
+        return surface, "phrase"
+
+    def enrich_term(self, text: str) -> dict[str, Any]:
+        """Extract canonical dictionary lemma, exact lemma reading, surface reading, POS, ruby segments, and tokens."""
+        surface = self.normalize_term(text)
+        if not surface or not self._has_japanese(surface):
+            return {
+                "surface": surface,
+                "lemma": surface,
+                "reading": "",
+                "surface_reading": "",
+                "pos": "",
+                "ruby_segments": [],
+                "tokens": [],
+            }
+
+        # Pass 1: Analyze normalized surface
+        raw_morphemes = list(self._tokenizer.tokenize(surface, self._mode_c))
+        morphemes = [
+            m
+            for m in raw_morphemes
+            if m.part_of_speech()[0] != "空白" and not m.surface().isspace()
+        ]
+
+        tokens_out: list[dict[str, str]] = []
+        surface_reading_parts: list[str] = []
+        for m in morphemes:
+            tok_surface = m.surface()
+            tok_pos_en = POS_MAP.get(m.part_of_speech()[0], "other")
+            tok_reading = self._morpheme_reading(m)
+            surface_reading_parts.append(tok_reading)
+            tokens_out.append(
+                {
+                    "surface": tok_surface,
+                    "lemma": m.dictionary_form(),
+                    "reading": tok_reading,
+                    "pos": tok_pos_en,
+                }
+            )
+
+        if surface in JUKUJIKUN_READINGS:
+            surface_reading = JUKUJIKUN_READINGS[surface]
+        else:
+            surface_reading = "".join(surface_reading_parts)
+
+        lemma, pos = self._resolve_canonical_lemma(surface, morphemes)
+
+        # Pass 2: Tokenize canonical lemma so `reading` and `ruby_segments` match `lemma` exactly
+        if lemma in JUKUJIKUN_READINGS:
+            lemma_reading = JUKUJIKUN_READINGS[lemma]
+            ruby_segments = self.align_furigana(lemma, lemma_reading)
+        else:
+            lemma_morphemes = list(self._tokenizer.tokenize(lemma, self._mode_c))
+            lemma_reading_parts: list[str] = []
+            ruby_segments = []
+            for lm in lemma_morphemes:
+                lm_surface = lm.surface()
+                lm_reading = self._morpheme_reading(lm)
+                if lm_reading:
+                    lemma_reading_parts.append(lm_reading)
+                if lm_surface.isspace() or not self._has_kanji(lm_surface):
+                    ruby_segments.append({"text": lm_surface, "furigana": None})
+                else:
+                    ruby_segments.extend(self.align_furigana(lm_surface, lm_reading))
+            lemma_reading = "".join(lemma_reading_parts)
+
+        return {
+            "surface": surface,
+            "lemma": lemma,
+            "reading": lemma_reading,
+            "surface_reading": surface_reading,
+            "pos": pos,
+            "ruby_segments": ruby_segments,
+            "tokens": tokens_out,
+        }

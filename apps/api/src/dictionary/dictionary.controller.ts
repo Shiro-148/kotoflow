@@ -1,7 +1,19 @@
-import { Controller, Get, Param, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import { ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { OptionalJwtAuthGuard } from '../auth/optional-jwt-auth.guard';
 import { ok } from '../common/api-response';
 import { DictionaryService } from './dictionary.service';
+import { EnrichTermDto } from './dto/dictionary.dto';
 
 @ApiTags('Dictionary & Kanji')
 @Controller()
@@ -38,6 +50,18 @@ export class DictionaryController {
   @ApiQuery({ name: 'lemma', required: true, example: '食べる' })
   async lookup(@Query('lemma') lemma: string) {
     const data = await this.dictionaryService.lookup(lemma);
+    return ok(data);
+  }
+
+  @Post('dictionary/enrich')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(OptionalJwtAuthGuard)
+  @ApiOperation({
+    summary:
+      'Chuẩn hóa từ/cụm từ tiếng Nhật, phân tích lemma & Hiragana qua SudachiPy và tra cứu chính xác từ điển',
+  })
+  async enrich(@Body() dto: EnrichTermDto) {
+    const data = await this.dictionaryService.enrichTerm(dto.text);
     return ok(data);
   }
 

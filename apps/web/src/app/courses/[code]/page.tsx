@@ -2,24 +2,203 @@
 
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   ArrowLeft,
   ArrowRight,
+  BookA,
+  BookOpen,
   BookOpenCheck,
   CheckCircle2,
+  ChevronDown,
   Circle,
   Clock,
+  FileQuestion,
+  Layers,
+  Loader2,
   PlayCircle,
+  Search,
+  Sparkles,
+  X,
 } from 'lucide-react';
 import { AppNavbar } from '@/components/app-navbar';
 import { RequireAuth } from '@/components/auth-provider';
 import { JlptBadge } from '@/components/ui-helpers';
+import { useImeGuard } from '@/hooks/use-ime-guard';
 import { curriculumApi } from '@/lib/api';
+import type { CourseSearchType, LessonSummaryDto, UnitTreeDto } from '@/lib/types';
+
+const SEARCH_TYPE_OPTIONS: { value: CourseSearchType; label: string }[] = [
+  { value: 'all', label: 'Tất cả' },
+  { value: 'vocab', label: 'Từ vựng' },
+  { value: 'grammar', label: 'Ngữ pháp' },
+];
+
+function formatLessonTypeBadge(lessonType?: string | null): { label: string; style: string } {
+  const normalized = (lessonType || '').trim().toLowerCase();
+  switch (normalized) {
+    case 'vocab':
+    case 'vocabulary':
+      return {
+        label: 'Từ vựng',
+        style: 'border-[#0284C7]/40 bg-[#E0F2FE] text-[#075985]',
+      };
+    case 'grammar':
+      return {
+        label: 'Ngữ pháp',
+        style: 'border-[#D97706]/40 bg-[#FEF3C7] text-[#92400E]',
+      };
+    case 'kanji':
+      return {
+        label: 'Kanji',
+        style: 'border-[#E11D48]/40 bg-[#FFE4E6] text-[#9F1239]',
+      };
+    case 'mixed':
+    default:
+      return {
+        label: 'Tổng hợp',
+        style: 'border-[#1E293B]/25 bg-[#FBF2D5] text-[#1E293B]',
+      };
+  }
+}
+
+function formatPosLabel(pos?: string | null): string | null {
+  if (!pos) return null;
+  const raw = pos.trim();
+  if (!raw) return null;
+  const key = raw.toLowerCase();
+  const map: Record<string, string> = {
+    noun: 'Danh từ',
+    verb: 'Động từ',
+    'noun-suru': 'Danh/Động từ',
+    'suru-verb': 'Danh/Động từ',
+    'i-adj': 'Tính từ -i',
+    'adj-i': 'Tính từ -i',
+    'na-adj': 'Tính từ -na',
+    'adj-na': 'Tính từ -na',
+    adverb: 'Phó từ',
+    prefix: 'Tiền tố',
+    suffix: 'Hậu tố',
+    onomatopoeia: 'Tượng thanh/hình',
+    expression: 'Biểu đạt',
+    conjunction: 'Liên từ',
+    particle: 'Trợ từ',
+    counter: 'Lượng từ',
+    pronoun: 'Đại từ',
+  };
+  return map[key] ?? raw;
+}
+
+function getShortUnitTabLabel(unit: UnitTreeDto, jlptLevel?: string): string {
+  const slug = (unit.slug || '').toLowerCase();
+  const titleLower = unit.title.toLowerCase();
+
+  if (
+    slug.includes('grammar') ||
+    slug.includes('shinkanzen') ||
+    titleLower.startsWith('ngữ pháp')
+  ) {
+    return 'Ngữ pháp';
+  }
+  if (
+    slug.includes('goukaku') ||
+    titleLower.includes('theo chủ đề')
+  ) {
+    return 'Từ vựng theo chủ đề';
+  }
+  if (
+    slug.includes('chinh-phuc') ||
+    titleLower.includes('tổng hợp')
+  ) {
+    return 'Từ vựng tổng hợp';
+  }
+  if (slug.includes('tien-to') || titleLower.includes('tiền tố')) {
+    return 'Tiền tố & Hậu tố';
+  }
+  if (slug.includes('tuong-thanh') || titleLower.includes('tượng thanh')) {
+    return 'Tượng thanh – Tượng hình';
+  }
+  if (
+    unit.sortOrder === 1 &&
+    (titleLower.includes('nền tảng') || titleLower.includes('cốt lõi') || titleLower.includes('cơ bản'))
+  ) {
+    return `Nền tảng ${jlptLevel || ''}`.trim();
+  }
+
+  const cleaned = unit.title.replace(/^Chương\s*\d+\s*[:：\-–—]\s*/i, '').trim();
+  return cleaned.length > 28 ? `${cleaned.slice(0, 26)}…` : cleaned;
+}
+
+function getUnitTotals(unit: UnitTreeDto): {
+  lessonCount: number;
+  completedLessons: number;
+  progressPercent: number;
+  vocabCount: number;
+  grammarCount: number;
+  kanjiCount: number;
+} {
+  const lessonCount = unit.lessonCount ?? unit.lessons.length;
+  const completedLessons =
+    unit.completedLessons ?? unit.lessons.filter((l) => l.status === 'completed').length;
+  const progressPercent =
+    unit.progressPercent ??
+    (lessonCount > 0 ? Math.round((completedLessons / lessonCount) * 100) : 0);
+
+  const summedVocab = unit.lessons.reduce((sum, l) => sum + (l.vocabCount ?? 0), 0);
+  const summedGrammar = unit.lessons.reduce((sum, l) => sum + (l.grammarCount ?? 0), 0);
+  const summedKanji = unit.lessons.reduce((sum, l) => sum + (l.kanjiCount ?? 0), 0);
+
+  return {
+    lessonCount,
+    completedLessons,
+    progressPercent,
+    vocabCount: unit.totalVocabCount ?? summedVocab,
+    grammarCount: unit.totalGrammarCount ?? summedGrammar,
+    kanjiCount: unit.totalKanjiCount ?? summedKanji,
+  };
+}
+
+function getLessonItemBadges(lesson: LessonSummaryDto): string[] {
+  const badges: string[] = [];
+  if (typeof lesson.vocabCount === 'number' && lesson.vocabCount > 0) {
+    badges.push(`${lesson.vocabCount} từ`);
+  }
+  if (typeof lesson.grammarCount === 'number' && lesson.grammarCount > 0) {
+    badges.push(`${lesson.grammarCount} mẫu ngữ pháp`);
+  }
+  if (typeof lesson.kanjiCount === 'number' && lesson.kanjiCount > 0) {
+    badges.push(`${lesson.kanjiCount} Kanji`);
+  }
+  if (typeof lesson.quizCount === 'number' && lesson.quizCount > 0) {
+    badges.push(`${lesson.quizCount} câu quiz`);
+  }
+  if (badges.length === 0 && typeof lesson.itemCount === 'number' && lesson.itemCount > 0) {
+    badges.push(`${lesson.itemCount} mục học`);
+  }
+  return badges;
+}
 
 function CourseTreeContent() {
   const params = useParams<{ code: string }>();
   const code = decodeURIComponent(params.code || 'JLPT-N5');
+  const { isComposing, imeProps, guardEnter } = useImeGuard();
+
+  const [selectedUnitId, setSelectedUnitId] = useState<string>('all');
+  const [expandedUnitIds, setExpandedUnitIds] = useState<Set<string>>(() => new Set());
+  const initializedCourseRef = useRef<string | null>(null);
+  const tabsWrapRef = useRef<HTMLDivElement | null>(null);
+  const tabsScrollerRef = useRef<HTMLDivElement | null>(null);
+  const didDragTabsRef = useRef(false);
+  const scrollAnimRafRef = useRef<number | null>(null);
+  const wheelTargetRef = useRef<number | null>(null);
+
+  // In-course search state
+  const [searchInput, setSearchInput] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [searchType, setSearchType] = useState<CourseSearchType>('all');
+  const [searchPage, setSearchPage] = useState(1);
+  const SEARCH_LIMIT = 24;
 
   const { data: tree, isLoading, error } = useQuery({
     queryKey: ['course-tree', code],
@@ -27,14 +206,291 @@ function CourseTreeContent() {
     enabled: Boolean(code),
   });
 
-  const allLessons = (tree?.units ?? []).flatMap((u) => u.lessons);
+  // Start with all unit accordions collapsed so the user opens lessons on demand
+  useEffect(() => {
+    if (!tree) return;
+    if (initializedCourseRef.current !== tree.id) {
+      initializedCourseRef.current = tree.id;
+      setSelectedUnitId('all');
+      setExpandedUnitIds(new Set());
+      setSearchInput('');
+      setDebouncedQuery('');
+      setSearchPage(1);
+    }
+  }, [tree]);
+
+  // IME-safe 300ms debounce for in-course search
+  useEffect(() => {
+    if (isComposing) return;
+    const timer = setTimeout(() => {
+      setDebouncedQuery(searchInput.trim());
+      setSearchPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchInput, isComposing]);
+
+  const activeSearchUnitId = selectedUnitId === 'all' ? undefined : selectedUnitId;
+
+  const searchQuery = useQuery({
+    queryKey: ['course-search', code, debouncedQuery, searchType, activeSearchUnitId ?? 'all', searchPage],
+    queryFn: () =>
+      curriculumApi.searchCourse(code, {
+        q: debouncedQuery,
+        type: searchType,
+        unitId: activeSearchUnitId,
+        page: searchPage,
+        limit: SEARCH_LIMIT,
+      }),
+    enabled: Boolean(code) && debouncedQuery.length > 0,
+  });
+
+  const units = tree?.units ?? [];
+  const allLessons = useMemo(() => units.flatMap((u) => u.lessons), [units]);
   const completedCount =
-    tree?.completedLessons ??
-    allLessons.filter((l) => l.status === 'completed').length;
+    tree?.completedLessons ?? allLessons.filter((l) => l.status === 'completed').length;
   const totalCount = tree?.lessonCount ?? allLessons.length;
   const pct =
-    tree?.progressPercent ??
-    (totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0);
+    tree?.progressPercent ?? (totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0);
+
+  const courseTotals = useMemo(() => {
+    let vocab = 0;
+    let grammar = 0;
+    for (const unit of units) {
+      const totals = getUnitTotals(unit);
+      vocab += totals.vocabCount;
+      grammar += totals.grammarCount;
+    }
+    return {
+      vocab: tree?.totalVocabCount ?? vocab,
+      grammar: tree?.totalGrammarCount ?? grammar,
+    };
+  }, [tree?.totalVocabCount, tree?.totalGrammarCount, units]);
+
+  const visibleUnits = useMemo(() => {
+    if (selectedUnitId === 'all') return units;
+    return units.filter((u) => u.id === selectedUnitId);
+  }, [units, selectedUnitId]);
+
+  const selectedUnitObj = useMemo(
+    () => (selectedUnitId === 'all' ? null : units.find((u) => u.id === selectedUnitId) ?? null),
+    [units, selectedUnitId],
+  );
+
+  const allExpanded =
+    units.length > 0 && units.every((u) => expandedUnitIds.has(u.id));
+
+  function handleSelectUnitTab(unitId: string, tabEl?: HTMLButtonElement | null) {
+    setSelectedUnitId(unitId);
+    setSearchPage(1);
+    if (tabEl) {
+      tabEl.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+    }
+  }
+
+  function stopTabsScrollAnimation() {
+    if (scrollAnimRafRef.current !== null) {
+      cancelAnimationFrame(scrollAnimRafRef.current);
+      scrollAnimRafRef.current = null;
+    }
+    wheelTargetRef.current = null;
+  }
+
+  // Smooth rAF wheel scroll + lightweight GPU edge-fade state (0 React re-renders)
+  useEffect(() => {
+    const scroller = tabsScrollerRef.current;
+    const wrap = tabsWrapRef.current;
+    if (!scroller || !wrap || units.length <= 1) return;
+
+    const syncEdges = () => {
+      const maxScroll = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
+      const hasStart = scroller.scrollLeft > 4;
+      const hasEnd = maxScroll > 4 && scroller.scrollLeft < maxScroll - 4;
+      if (wrap.dataset.moreStart !== String(hasStart)) {
+        wrap.dataset.moreStart = String(hasStart);
+      }
+      if (wrap.dataset.moreEnd !== String(hasEnd)) {
+        wrap.dataset.moreEnd = String(hasEnd);
+      }
+    };
+
+    syncEdges();
+    const resizeObserver = new ResizeObserver(syncEdges);
+    resizeObserver.observe(scroller);
+    scroller.addEventListener('scroll', syncEdges, { passive: true });
+
+    const handleWheel = (e: WheelEvent) => {
+      const maxScroll = scroller.scrollWidth - scroller.clientWidth;
+      if (maxScroll <= 1) return;
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+        e.preventDefault();
+        const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const base = wheelTargetRef.current ?? scroller.scrollLeft;
+        const nextTarget = Math.max(0, Math.min(maxScroll, base + e.deltaY));
+        if (reducedMotion) {
+          scroller.scrollLeft = nextTarget;
+          return;
+        }
+        wheelTargetRef.current = nextTarget;
+        if (scrollAnimRafRef.current === null) {
+          const step = () => {
+            const target = wheelTargetRef.current;
+            if (target === null) {
+              scrollAnimRafRef.current = null;
+              return;
+            }
+            const diff = target - scroller.scrollLeft;
+            if (Math.abs(diff) < 0.75) {
+              scroller.scrollLeft = target;
+              wheelTargetRef.current = null;
+              scrollAnimRafRef.current = null;
+              return;
+            }
+            scroller.scrollLeft += diff * 0.22;
+            scrollAnimRafRef.current = requestAnimationFrame(step);
+          };
+          scrollAnimRafRef.current = requestAnimationFrame(step);
+        }
+      }
+    };
+
+    scroller.addEventListener('wheel', handleWheel, { passive: false });
+
+    return () => {
+      stopTabsScrollAnimation();
+      resizeObserver.disconnect();
+      scroller.removeEventListener('scroll', syncEdges);
+      scroller.removeEventListener('wheel', handleWheel);
+    };
+  }, [units.length]);
+
+  // 60/120fps mouse drag-to-scroll with rAF coalescing + natural inertia glide (0 React re-renders)
+  function handleTabsPointerDown(e: React.PointerEvent<HTMLDivElement>) {
+    if (e.pointerType !== 'mouse' || e.button !== 0) return;
+    const scroller = tabsScrollerRef.current;
+    if (!scroller || scroller.scrollWidth <= scroller.clientWidth) return;
+
+    stopTabsScrollAnimation();
+
+    const startX = e.clientX;
+    const startScrollLeft = scroller.scrollLeft;
+    let lastX = e.clientX;
+    let lastTime = performance.now();
+    let velocity = 0; // px per ms
+    let pendingScrollLeft = startScrollLeft;
+    let dragRaf: number | null = null;
+    let moved = false;
+    didDragTabsRef.current = false;
+
+    const flushDragScroll = () => {
+      dragRaf = null;
+      scroller.scrollLeft = pendingScrollLeft;
+    };
+
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      const now = performance.now();
+      const totalDx = moveEvent.clientX - startX;
+      if (!moved && Math.abs(totalDx) > 4) {
+        moved = true;
+        didDragTabsRef.current = true;
+        scroller.dataset.dragging = 'true';
+        document.body.style.cursor = 'grabbing';
+      }
+      if (moved) {
+        const dt = Math.max(1, now - lastTime);
+        const stepDx = moveEvent.clientX - lastX;
+        const instantVelocity = -stepDx / dt;
+        // Exponential smoothing for clean release velocity
+        velocity = velocity * 0.55 + instantVelocity * 0.45;
+        lastX = moveEvent.clientX;
+        lastTime = now;
+
+        pendingScrollLeft = startScrollLeft - totalDx;
+        if (dragRaf === null) {
+          dragRaf = requestAnimationFrame(flushDragScroll);
+        }
+      }
+    };
+
+    const onPointerUp = () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+
+      if (dragRaf !== null) {
+        cancelAnimationFrame(dragRaf);
+        dragRaf = null;
+        scroller.scrollLeft = pendingScrollLeft;
+      }
+
+      if (moved) {
+        delete scroller.dataset.dragging;
+        document.body.style.cursor = '';
+
+        // If pointer stopped moving > 70ms before release, skip momentum glide
+        const idleMs = performance.now() - lastTime;
+        const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (!reducedMotion && idleMs < 70 && Math.abs(velocity) > 0.12) {
+          let currentVel = Math.max(-2.6, Math.min(2.6, velocity));
+          let prevTs = performance.now();
+          const glide = (ts: number) => {
+            const dt = Math.min(32, Math.max(1, ts - prevTs));
+            prevTs = ts;
+            const prevScroll = scroller.scrollLeft;
+            scroller.scrollLeft = prevScroll + currentVel * dt;
+            // Friction decay (smooth ~0.92 per 16.67ms frame)
+            currentVel *= Math.pow(0.92, dt / 16.67);
+            const hitEdge = Math.abs(scroller.scrollLeft - prevScroll) < 0.05;
+            if (hitEdge || Math.abs(currentVel) < 0.03) {
+              scrollAnimRafRef.current = null;
+              return;
+            }
+            scrollAnimRafRef.current = requestAnimationFrame(glide);
+          };
+          scrollAnimRafRef.current = requestAnimationFrame(glide);
+        }
+
+        requestAnimationFrame(() => {
+          didDragTabsRef.current = false;
+        });
+      }
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+  }
+
+  function handleTabsClickCapture(e: React.MouseEvent<HTMLDivElement>) {
+    if (didDragTabsRef.current) {
+      e.preventDefault();
+      e.stopPropagation();
+      didDragTabsRef.current = false;
+    }
+  }
+
+  function handleToggleUnit(unitId: string, nextOpen: boolean) {
+    setExpandedUnitIds((prev) => {
+      const has = prev.has(unitId);
+      if (has === nextOpen) return prev;
+      const next = new Set(prev);
+      if (nextOpen) next.add(unitId);
+      else next.delete(unitId);
+      return next;
+    });
+  }
+
+  function handleToggleAllUnits() {
+    if (allExpanded) {
+      setExpandedUnitIds(new Set());
+    } else {
+      setExpandedUnitIds(new Set(units.map((u) => u.id)));
+    }
+  }
+
+  const isSearching = debouncedQuery.length > 0;
+  const searchResults = searchQuery.data?.items ?? [];
+  const searchTotal = searchQuery.data?.total ?? 0;
+  const searchTotalPages = Math.max(1, Math.ceil(searchTotal / SEARCH_LIMIT));
 
   return (
     <div className="min-h-screen bg-[#FCF9F0] text-[#1E293B]">
@@ -51,7 +507,8 @@ function CourseTreeContent() {
 
         {isLoading ? (
           <div className="space-y-4">
-            <div className="h-36 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-[#FBF2D5]" />
+            <div className="h-40 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-[#FBF2D5]" />
+            <div className="h-24 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white" />
             <div className="h-56 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white" />
           </div>
         ) : error || !tree ? (
@@ -61,13 +518,30 @@ function CourseTreeContent() {
         ) : (
           <>
             {/* Course Hero Card */}
-            <section className="kf-card kf-shadow mb-8 bg-[#FBF2D5] p-6 sm:p-7">
+            <section className="kf-card kf-shadow mb-6 bg-[#FBF2D5] p-6 sm:p-7">
               <div className="flex flex-wrap items-center gap-2.5">
                 <JlptBadge level={tree.jlptLevel} prefix="JLPT " />
                 <span className="rounded-md border border-[#1E293B] bg-white px-2.5 py-0.5 text-xs font-extrabold">
                   {tree.code}
                 </span>
+                <span className="inline-flex items-center gap-1 rounded-full border border-[#1E293B]/30 bg-[#FEF9E7] px-2.5 py-0.5 text-xs font-bold text-[#92400E]">
+                  <Layers className="h-3.5 w-3.5" />
+                  {units.length} chuyên đề học
+                </span>
+                {courseTotals.vocab > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-[#0284C7]/35 bg-[#E0F2FE] px-2.5 py-0.5 text-xs font-extrabold text-[#075985]">
+                    <BookA className="h-3.5 w-3.5" />
+                    {courseTotals.vocab.toLocaleString('vi-VN')} từ vựng
+                  </span>
+                )}
+                {courseTotals.grammar > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-[#D97706]/40 bg-[#FEF3C7] px-2.5 py-0.5 text-xs font-extrabold text-[#92400E]">
+                    <BookOpen className="h-3.5 w-3.5" />
+                    {courseTotals.grammar.toLocaleString('vi-VN')} mẫu ngữ pháp
+                  </span>
+                )}
               </div>
+
               <h1 className="mt-3 text-2xl font-extrabold tracking-tight text-[#1E293B] sm:text-3xl">
                 {tree.title}
               </h1>
@@ -76,7 +550,7 @@ function CourseTreeContent() {
               </p>
 
               <div className="mt-5 flex flex-wrap items-center gap-4">
-                <div className="flex flex-1 items-center gap-3 min-w-[220px]">
+                <div className="flex min-w-[220px] flex-1 items-center gap-3">
                   <div className="h-3.5 flex-1 overflow-hidden rounded-full border-[1.5px] border-[#1E293B] bg-white">
                     <div
                       className="h-full bg-[#059669] transition-all"
@@ -91,80 +565,457 @@ function CourseTreeContent() {
               </div>
             </section>
 
-            {/* Units & Lessons Tree */}
-            <div className="space-y-6">
-              {tree.units.map((unit, uIdx) => (
-                <section key={unit.id} className="kf-card kf-shadow overflow-hidden">
-                  <div className="border-b-[1.5px] border-[#1E293B] bg-[#FEF9E7] px-6 py-4">
-                    <div className="text-xs font-extrabold uppercase tracking-wider text-[#92400E]">
-                      Chương {uIdx + 1}
-                    </div>
-                    <h2 className="mt-0.5 text-lg font-extrabold text-[#1E293B]">{unit.title}</h2>
-                    {unit.description && (
-                      <p className="mt-1 text-xs text-[#57534E]">{unit.description}</p>
+            {/* In-Course IME-Safe Search Bar */}
+            <section className="kf-card kf-shadow mb-6 bg-white p-4 sm:p-5">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                <div className="relative flex-1">
+                  <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#57534E]" />
+                  <input
+                    type="search"
+                    value={searchInput}
+                    onChange={(e) => setSearchInput(e.target.value)}
+                    onKeyDown={guardEnter(() => {
+                      setDebouncedQuery(searchInput.trim());
+                      setSearchPage(1);
+                    })}
+                    {...imeProps}
+                    placeholder={`Tìm nhanh từ vựng, ngữ pháp trong ${tree.code} (Kanji, Kana hoặc nghĩa Việt)...`}
+                    aria-label="Tìm kiếm trong khóa học"
+                    className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] py-2.5 pl-10 pr-9 text-sm font-semibold text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:bg-white focus:ring-2 focus:ring-[#FACC15]"
+                  />
+                  {searchInput && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchInput('');
+                        setDebouncedQuery('');
+                        setSearchPage(1);
+                      }}
+                      aria-label="Xóa từ khóa tìm kiếm"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-[#57534E] hover:bg-[#FBF2D5] hover:text-[#1E293B]"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Loại nội dung tìm kiếm">
+                  {SEARCH_TYPE_OPTIONS.map((opt) => {
+                    const active = searchType === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => {
+                          setSearchType(opt.value);
+                          setSearchPage(1);
+                        }}
+                        className={`rounded-xl border-[1.5px] border-[#1E293B] px-3 py-2 text-xs font-extrabold transition ${
+                          active
+                            ? 'bg-[#1E293B] text-white shadow-[2px_2px_0_#FACC15]'
+                            : 'bg-white text-[#1E293B] hover:bg-[#FEF9E7]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {selectedUnitObj && isSearching && (
+                <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs font-semibold text-[#57534E]">
+                  <span>
+                    Đang lọc trong chuyên đề:{' '}
+                    <strong className="text-[#1E293B]">
+                      {getShortUnitTabLabel(selectedUnitObj, tree.jlptLevel)}
+                    </strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectUnitTab('all')}
+                    className="font-extrabold text-[#92400E] underline hover:text-[#1E293B]"
+                  >
+                    Tìm trên toàn khóa học
+                  </button>
+                </div>
+              )}
+            </section>
+
+            {/* Unit Filter Pills — Drag-to-Scroll, No Scrollbar */}
+            {units.length > 1 && (
+              <div ref={tabsWrapRef} className="kf-hscroll-wrap mb-6">
+                <div
+                  ref={tabsScrollerRef}
+                  role="tablist"
+                  aria-label="Lọc theo chuyên đề hoặc chương"
+                  onPointerDown={handleTabsPointerDown}
+                  onClickCapture={handleTabsClickCapture}
+                  className="kf-hscroll-tabs flex items-center gap-2 py-1"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={selectedUnitId === 'all'}
+                    onClick={(e) => handleSelectUnitTab('all', e.currentTarget)}
+                    draggable={false}
+                    className={`shrink-0 inline-flex items-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3.5 py-2 text-xs font-extrabold transition ${
+                      selectedUnitId === 'all'
+                        ? 'bg-[#1E293B] text-white shadow-[3px_3px_0_#FACC15]'
+                        : 'bg-white text-[#1E293B] hover:bg-[#FEF9E7]'
+                    }`}
+                  >
+                    <span>Tất cả</span>
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[10px] ${
+                        selectedUnitId === 'all'
+                          ? 'bg-[#FACC15] text-[#1E293B]'
+                          : 'bg-[#FBF2D5] text-[#92400E]'
+                      }`}
+                    >
+                      {totalCount}
+                    </span>
+                  </button>
+
+                  {units.map((unit) => {
+                    const active = selectedUnitId === unit.id;
+                    const count = unit.lessonCount ?? unit.lessons.length;
+                    return (
+                      <button
+                        key={unit.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={(e) => handleSelectUnitTab(unit.id, e.currentTarget)}
+                        draggable={false}
+                        title={unit.title}
+                        className={`shrink-0 inline-flex items-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3.5 py-2 text-xs font-extrabold transition ${
+                          active
+                            ? 'bg-[#1E293B] text-white shadow-[3px_3px_0_#FACC15]'
+                            : 'bg-white text-[#1E293B] hover:bg-[#FEF9E7]'
+                        }`}
+                      >
+                        <span>{getShortUnitTabLabel(unit, tree.jlptLevel)}</span>
+                        <span
+                          className={`rounded-full px-1.5 py-0.5 text-[10px] ${
+                            active
+                              ? 'bg-[#FACC15] text-[#1E293B]'
+                              : 'bg-[#FBF2D5] text-[#92400E]'
+                          }`}
+                        >
+                          {count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Instant Search Results Panel */}
+            {isSearching && (
+              <section className="kf-card kf-shadow mb-8 overflow-hidden bg-white">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b-[1.5px] border-[#1E293B] bg-[#FEF9E7] px-5 py-3.5">
+                  <div className="flex items-center gap-2 text-sm font-extrabold text-[#1E293B]">
+                    <Sparkles className="h-4 w-4 text-[#92400E]" />
+                    {searchQuery.isLoading ? (
+                      <span>Đang tìm kiếm &ldquo;{debouncedQuery}&rdquo;...</span>
+                    ) : (
+                      <span>
+                        Tìm thấy {searchTotal.toLocaleString('vi-VN')} kết quả cho &ldquo;
+                        {debouncedQuery}&rdquo;
+                      </span>
                     )}
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchInput('');
+                      setDebouncedQuery('');
+                      setSearchPage(1);
+                    }}
+                    className="text-xs font-extrabold text-[#57534E] underline hover:text-[#1E293B]"
+                  >
+                    Đóng tìm kiếm
+                  </button>
+                </div>
 
-                  <div className="divide-y divide-[#EFE8D5]">
-                    {unit.lessons.map((lesson, lIdx) => {
-                      const status = lesson.status ?? 'not_started';
-                      const quizScore = lesson.quizScore;
-                      const isDone = status === 'completed';
-                      const isInProgress = status === 'in_progress';
+                {searchQuery.isLoading ? (
+                  <div className="flex items-center justify-center gap-2 px-6 py-10 text-sm font-semibold text-[#57534E]">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Đang tra cứu dữ liệu khóa học...
+                  </div>
+                ) : searchQuery.error ? (
+                  <div className="px-6 py-6 text-sm font-semibold text-[#DC2626]">
+                    Không thể tìm kiếm lúc này. Vui lòng thử lại sau.
+                  </div>
+                ) : searchResults.length === 0 ? (
+                  <div className="px-6 py-10 text-center">
+                    <p className="text-sm font-bold text-[#1E293B]">
+                      Không tìm thấy kết quả nào khớp với &ldquo;{debouncedQuery}&rdquo;.
+                    </p>
+                    <p className="mt-1 text-xs text-[#57534E]">
+                      Thử nhập Kanji, Hiragana/Katakana, nghĩa tiếng Việt ngắn hơn hoặc bỏ bộ lọc chuyên đề.
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    <div className="divide-y divide-[#EFE8D5]">
+                      {searchResults.map((item) => {
+                        const isGrammar = item.itemType === 'grammar';
+                        const posLabel = !isGrammar ? formatPosLabel(item.partOfSpeech) : null;
+                        const targetHref = `/lessons/${encodeURIComponent(item.lessonId)}?tab=${item.itemType}&q=${encodeURIComponent(item.title)}`;
 
-                      return (
-                        <Link
-                          key={lesson.id}
-                          href={`/lessons/${encodeURIComponent(lesson.id)}`}
-                          className="flex flex-col justify-between gap-3 px-6 py-4 transition hover:bg-[#FCF9F0] sm:flex-row sm:items-center"
-                        >
-                          <div className="flex items-start gap-3.5">
-                            <div className="mt-0.5">
-                              {isDone ? (
-                                <CheckCircle2 className="h-5 w-5 text-[#059669]" />
-                              ) : isInProgress ? (
-                                <PlayCircle className="h-5 w-5 text-[#B45309]" />
-                              ) : (
-                                <Circle className="h-5 w-5 text-[#A8A29E]" />
-                              )}
-                            </div>
-                            <div>
+                        return (
+                          <Link
+                            key={`${item.itemType}-${item.id}-${item.lessonId}`}
+                            href={targetHref}
+                            className="flex flex-col justify-between gap-3 px-5 py-4 transition hover:bg-[#FCF9F0] sm:flex-row sm:items-center"
+                          >
+                            <div className="min-w-0 flex-1 space-y-1">
                               <div className="flex flex-wrap items-center gap-2">
-                                <span className="text-xs font-extrabold text-[#57534E]">
-                                  Bài {lIdx + 1}
+                                <span
+                                  className={`rounded-md border px-2 py-0.5 text-[11px] font-extrabold ${
+                                    isGrammar
+                                      ? 'border-[#D97706]/40 bg-[#FEF3C7] text-[#92400E]'
+                                      : 'border-[#0284C7]/40 bg-[#E0F2FE] text-[#075985]'
+                                  }`}
+                                >
+                                  {isGrammar ? 'Ngữ pháp' : 'Từ vựng'}
                                 </span>
-                                <span className="rounded-md border border-[#E7E0CC] bg-[#FCF9F0] px-2 py-0.5 text-[11px] font-bold uppercase text-[#57534E]">
-                                  {lesson.lessonType}
+                                <span className="text-base font-extrabold text-[#1E293B]">
+                                  {item.title}
                                 </span>
-                                {typeof quizScore === 'number' && (
-                                  <span className="inline-flex items-center gap-1 rounded-full border border-[#059669] bg-[#D1FAE5] px-2 py-0.5 text-[11px] font-extrabold text-[#065F46]">
-                                    <BookOpenCheck className="h-3 w-3" />
-                                    Quiz {quizScore}%
+                                {item.reading && item.reading !== item.title && (
+                                  <span className="text-xs font-bold text-[#92400E]">
+                                    ({item.reading})
+                                  </span>
+                                )}
+                                {posLabel && (
+                                  <span className="rounded-md border border-[#E7E0CC] bg-[#FCF9F0] px-2 py-0.5 text-[11px] font-bold text-[#57534E]">
+                                    {posLabel}
                                   </span>
                                 )}
                               </div>
-                              <h3 className="mt-1 text-base font-extrabold text-[#1E293B]">
-                                {lesson.title}
-                              </h3>
-                            </div>
-                          </div>
 
-                          <div className="flex items-center gap-3 self-end sm:self-center">
-                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#57534E]">
-                              <Clock className="h-3.5 w-3.5" />
-                              {lesson.estimatedMinutes} phút
-                            </span>
-                            <span className="kf-btn-outline inline-flex items-center gap-1 px-3.5 py-1.5 text-xs font-extrabold">
-                              {isDone ? 'Ôn lại' : 'Vào học'}
+                              {isGrammar && item.structure && (
+                                <div className="line-clamp-1 text-xs font-semibold text-[#92400E]">
+                                  {item.structure.replace(/\s+/g, ' ')}
+                                </div>
+                              )}
+
+                              <p className="text-sm font-semibold text-[#1E293B]">
+                                {item.meaningVi}
+                              </p>
+
+                              <div className="text-[11px] font-semibold text-[#57534E]">
+                                {item.unitTitle} · {item.lessonTitle}
+                              </div>
+                            </div>
+
+                            <span className="kf-btn-outline inline-flex shrink-0 items-center gap-1 self-end px-3 py-1.5 text-xs font-extrabold sm:self-center">
+                              Vào bài học
                               <ArrowRight className="h-3.5 w-3.5" />
                             </span>
+                          </Link>
+                        );
+                      })}
+                    </div>
+
+                    {searchTotalPages > 1 && (
+                      <div className="flex items-center justify-between border-t border-[#EFE8D5] bg-[#FCF9F0] px-5 py-3 text-xs font-bold">
+                        <span className="text-[#57534E]">
+                          Trang {searchPage} / {searchTotalPages}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={searchPage <= 1}
+                            onClick={() => setSearchPage((p) => Math.max(1, p - 1))}
+                            className="rounded-lg border border-[#1E293B] bg-white px-3 py-1.5 font-extrabold text-[#1E293B] disabled:opacity-40"
+                          >
+                            Trước
+                          </button>
+                          <button
+                            type="button"
+                            disabled={searchPage >= searchTotalPages}
+                            onClick={() => setSearchPage((p) => Math.min(searchTotalPages, p + 1))}
+                            className="rounded-lg border border-[#1E293B] bg-white px-3 py-1.5 font-extrabold text-[#1E293B] disabled:opacity-40"
+                          >
+                            Tiếp
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+              </section>
+            )}
+
+            {/* Accordion Controls when viewing All */}
+            {selectedUnitId === 'all' && units.length > 2 && (
+              <div className="mb-3 flex items-center justify-between">
+                <span className="text-xs font-bold text-[#57534E]">
+                  Hiển thị {units.length} chuyên đề · Nhấn vào tiêu đề để đóng/mở nhanh
+                </span>
+                <button
+                  type="button"
+                  onClick={handleToggleAllUnits}
+                  className="rounded-lg border border-[#1E293B]/40 bg-white px-3 py-1 text-xs font-extrabold text-[#1E293B] transition hover:bg-[#FEF9E7]"
+                >
+                  {allExpanded ? 'Thu gọn tất cả' : 'Mở tất cả'}
+                </button>
+              </div>
+            )}
+
+            {/* Collapsible Unit Accordions */}
+            <div className="space-y-5">
+              {visibleUnits.map((unit) => {
+                const uIdx = units.findIndex((u) => u.id === unit.id);
+                const totals = getUnitTotals(unit);
+                const isOpen = expandedUnitIds.has(unit.id);
+
+                return (
+                  <details
+                    key={unit.id}
+                    open={isOpen}
+                    onToggle={(e) => {
+                      handleToggleUnit(unit.id, e.currentTarget.open);
+                    }}
+                    className="kf-card kf-shadow group overflow-hidden"
+                  >
+                    <summary className="list-none cursor-pointer select-none bg-[#FEF9E7] px-5 py-4 transition hover:bg-[#FBF2D5] sm:px-6 [&::-webkit-details-marker]:hidden">
+                      <div className="flex items-start justify-between gap-4">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-xs font-extrabold uppercase tracking-wider text-[#92400E]">
+                              Chương {uIdx + 1}
+                            </span>
+                            <span className="rounded-full border border-[#1E293B]/25 bg-white px-2 py-0.5 text-[11px] font-extrabold text-[#1E293B]">
+                              {totals.lessonCount} bài học
+                            </span>
+                            {totals.vocabCount > 0 && (
+                              <span className="rounded-full border border-[#0284C7]/35 bg-[#E0F2FE] px-2 py-0.5 text-[11px] font-extrabold text-[#075985]">
+                                {totals.vocabCount.toLocaleString('vi-VN')} từ vựng
+                              </span>
+                            )}
+                            {totals.grammarCount > 0 && (
+                              <span className="rounded-full border border-[#D97706]/40 bg-[#FEF3C7] px-2 py-0.5 text-[11px] font-extrabold text-[#92400E]">
+                                {totals.grammarCount.toLocaleString('vi-VN')} ngữ pháp
+                              </span>
+                            )}
+                            {totals.kanjiCount > 0 && (
+                              <span className="rounded-full border border-[#E11D48]/35 bg-[#FFE4E6] px-2 py-0.5 text-[11px] font-extrabold text-[#9F1239]">
+                                {totals.kanjiCount.toLocaleString('vi-VN')} Kanji
+                              </span>
+                            )}
                           </div>
-                        </Link>
-                      );
-                    })}
-                  </div>
-                </section>
-              ))}
+
+                          <h2 className="mt-1 text-lg font-extrabold text-[#1E293B]">
+                            {unit.title}
+                          </h2>
+                          {unit.description && (
+                            <p className="mt-1 text-xs leading-relaxed text-[#57534E]">
+                              {unit.description}
+                            </p>
+                          )}
+
+                          {/* Unit Progress Bar */}
+                          <div className="mt-3 flex flex-wrap items-center gap-3">
+                            <div className="h-2.5 w-44 overflow-hidden rounded-full border border-[#1E293B] bg-white sm:w-56">
+                              <div
+                                className="h-full bg-[#059669] transition-all"
+                                style={{ width: `${totals.progressPercent}%` }}
+                              />
+                            </div>
+                            <span className="text-xs font-extrabold text-[#1E293B]">
+                              {totals.completedLessons}/{totals.lessonCount} bài ({totals.progressPercent}%)
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#1E293B] bg-white text-[#1E293B] transition group-open:bg-[#1E293B] group-open:text-white">
+                          <ChevronDown className="h-4 w-4 transition-transform duration-200 group-open:rotate-180" />
+                        </div>
+                      </div>
+                    </summary>
+
+                    <div className="divide-y divide-[#EFE8D5] border-t-[1.5px] border-[#1E293B] bg-white">
+                      {unit.lessons.map((lesson, lIdx) => {
+                        const status = lesson.status ?? 'not_started';
+                        const quizScore = lesson.quizScore;
+                        const isDone = status === 'completed';
+                        const isInProgress = status === 'in_progress';
+                        const typeMeta = formatLessonTypeBadge(lesson.lessonType);
+                        const itemBadges = getLessonItemBadges(lesson);
+
+                        return (
+                          <Link
+                            key={lesson.id}
+                            href={`/lessons/${encodeURIComponent(lesson.id)}`}
+                            className="flex flex-col justify-between gap-3 px-5 py-4 transition hover:bg-[#FCF9F0] sm:flex-row sm:items-center sm:px-6"
+                          >
+                            <div className="flex min-w-0 items-start gap-3.5">
+                              <div className="mt-0.5 shrink-0">
+                                {isDone ? (
+                                  <CheckCircle2 className="h-5 w-5 text-[#059669]" />
+                                ) : isInProgress ? (
+                                  <PlayCircle className="h-5 w-5 text-[#B45309]" />
+                                ) : (
+                                  <Circle className="h-5 w-5 text-[#A8A29E]" />
+                                )}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="text-xs font-extrabold text-[#57534E]">
+                                    Bài {lIdx + 1}
+                                  </span>
+                                  <span
+                                    className={`rounded-md border px-2 py-0.5 text-[11px] font-extrabold ${typeMeta.style}`}
+                                  >
+                                    {typeMeta.label}
+                                  </span>
+                                  {itemBadges.map((badge) => (
+                                    <span
+                                      key={badge}
+                                      className="inline-flex items-center gap-1 rounded-md border border-[#E7E0CC] bg-[#FCF9F0] px-2 py-0.5 text-[11px] font-bold text-[#57534E]"
+                                    >
+                                      {badge.includes('quiz') && (
+                                        <FileQuestion className="h-3 w-3 text-[#92400E]" />
+                                      )}
+                                      {badge}
+                                    </span>
+                                  ))}
+                                  {typeof quizScore === 'number' && (
+                                    <span className="inline-flex items-center gap-1 rounded-full border border-[#059669] bg-[#D1FAE5] px-2 py-0.5 text-[11px] font-extrabold text-[#065F46]">
+                                      <BookOpenCheck className="h-3 w-3" />
+                                      Quiz {quizScore}%
+                                    </span>
+                                  )}
+                                </div>
+                                <h3 className="mt-1 text-base font-extrabold text-[#1E293B]">
+                                  {lesson.title}
+                                </h3>
+                              </div>
+                            </div>
+
+                            <div className="flex shrink-0 items-center gap-3 self-end sm:self-center">
+                              <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#57534E]">
+                                <Clock className="h-3.5 w-3.5" />
+                                {lesson.estimatedMinutes} phút
+                              </span>
+                              <span className="kf-btn-outline inline-flex items-center gap-1 px-3.5 py-1.5 text-xs font-extrabold">
+                                {isDone ? 'Ôn lại' : 'Vào học'}
+                                <ArrowRight className="h-3.5 w-3.5" />
+                              </span>
+                            </div>
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  </details>
+                );
+              })}
             </div>
           </>
         )}

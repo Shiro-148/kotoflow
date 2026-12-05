@@ -88,3 +88,144 @@ body {
   font-weight: 500;
   user-select: none;
 }
+
+/* Native Modal Dialog Scroll Containment */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Top-layer Manual Popover for Exam Selection Toolbar */
+.kf-selection-popover[popover] {
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  overflow: visible;
+  max-width: none;
+  max-height: none;
+  color: var(--ink-primary);
+}
+
+.kf-selection-popover[popover]:not(:popover-open) {
+  display: none;
+}
+
+.kf-selection-popover[popover]:popover-open {
+  display: block;
+}
+
+/* Non-modal Right-Docked Exam Notes Drawer (Desktop/Tablet >= 640px) */
+.kf-notes-drawer-popover[popover] {
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-left: 1.5px solid var(--ink-primary);
+  background: var(--bg-cream);
+  color: var(--ink-primary);
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(400px, 92dvw);
+  height: 100dvh;
+  max-width: 92dvw;
+  max-height: 100dvh;
+  box-shadow: -6px 0 28px rgba(30, 41, 59, 0.14);
+  overscroll-behavior: contain;
+}
+
+.kf-notes-drawer-popover[popover]:not(:popover-open) {
+  display: none;
+}
+
+.kf-notes-drawer-popover[popover]:popover-open {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Modal Exam Notes Drawer (Mobile < 640px via showModal()) */
+.kf-notes-drawer-modal:modal {
+  margin: 0 0 0 auto;
+  padding: 0;
+  border: none;
+  border-left: 1.5px solid var(--ink-primary);
+  background: var(--bg-cream);
+  color: var(--ink-primary);
+  width: min(400px, 100dvw);
+  height: 100dvh;
+  max-width: 100dvw;
+  max-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overscroll-behavior: contain;
+}
+
+.kf-notes-drawer-modal::backdrop {
+  background: rgba(15, 23, 42, 0.45);
+  backdrop-filter: blur(2px);
+}
+
+/* Horizontal Drag-Scrollable Tab Strip (Scrollbar-free + GPU-Composited Edge Fades) */
+.kf-hscroll-wrap {
+  position: relative;
+}
+
+.kf-hscroll-wrap::before,
+.kf-hscroll-wrap::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2.25rem;
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+
+.kf-hscroll-wrap::before {
+  left: 0;
+  background: linear-gradient(to right, var(--bg-cream) 20%, transparent);
+}
+
+.kf-hscroll-wrap::after {
+  right: 0;
+  background: linear-gradient(to left, var(--bg-cream) 20%, transparent);
+}
+
+.kf-hscroll-wrap[data-more-start="true"]::before {
+  opacity: 1;
+}
+
+.kf-hscroll-wrap[data-more-end="true"]::after {
+  opacity: 1;
+}
+
+.kf-hscroll-tabs {
+  overflow-x: auto;
+  overflow-y: visible;
+  scrollbar-width: none;
+  scroll-padding-inline: 2.25rem;
+  overscroll-behavior-x: contain;
+  will-change: scroll-position;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.kf-hscroll-tabs[data-dragging="true"] {
+  cursor: grabbing;
+}
+
+.kf-hscroll-tabs[data-dragging="true"] > * {
+  pointer-events: none;
+}
+
+@supports not (scrollbar-width: none) {
+  .kf-hscroll-tabs::-webkit-scrollbar {
+    display: none;
+  }
+}

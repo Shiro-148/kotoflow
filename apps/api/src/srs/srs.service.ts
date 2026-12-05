@@ -1,5 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { Prisma, SrsCard } from '@prisma/client';
+import { Prisma, SrsCard, SrsDeck } from '@prisma/client';
 import type { SrsCardState } from '@kotoflow/shared-types';
 import { computeNextStreak, getDateStringInTimezone, getLocalDateForDb } from '../common/date.util';
 import { ApiException } from '../common/http-exception.filter';
@@ -36,6 +36,7 @@ export interface SerializedSrsCard {
   meaningVi: string;
   contextSentence: string | null;
   audioUrl: string | null;
+  tags: string[];
   state: SrsCardState;
   due: string;
   stability: number;
@@ -71,6 +72,20 @@ export interface ReviewResponsePayload {
 
 function isValidUuid(id: string): boolean {
   return UUID_REGEX.test(id);
+}
+
+export function normalizeCardTags(raw?: string[]): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    const cleaned = String(item ?? '').trim().slice(0, 60);
+    if (!cleaned || seen.has(cleaned)) continue;
+    seen.add(cleaned);
+    out.push(cleaned);
+    if (out.length >= 20) break;
+  }
+  return out;
 }
 
 function getTimezoneOffsetMs(timezone: string, refDate: Date): number {
@@ -133,6 +148,7 @@ function serializeCard(
     meaningVi: card.meaningVi,
     contextSentence: card.contextSentence,
     audioUrl: card.audioUrl,
+    tags: card.tags ?? [],
     state: card.state as SrsCardState,
     due: card.due.toISOString(),
     stability: Number(card.stability.toFixed(4)),
@@ -157,7 +173,7 @@ export class SrsService {
     private readonly redis: SrsRedisService,
   ) {}
 
-  private async ensureDefaultDeck(userId: string) {
+  async ensureDefaultDeck(userId: string) {
     const existingDefault = await this.prisma.srsDeck.findFirst({
       where: { userId, isDefault: true },
       orderBy: { createdAt: 'asc' },
@@ -178,6 +194,94 @@ export class SrsService {
         requestRetention: DEFAULT_REQUEST_RETENTION,
       },
     });
+  }
+
+  async findOrCreateExamNotesDeck(
+    userId: string,
+    exam: { id: string; title: string; slug?: string | null },
+    customName?: string,
+  ): Promise<{ deck: SrsDeck; created: boolean }> {
+    const trimmedCustom = customName?.trim()
+      ? customName.trim().slice(0, 120)
+      : null;
+
+    const existing = await this.prisma.srsDeck.findFirst({
+      where: {
+        userId,
+        sourceType: 'exam_notes',
+        sourceRefId: exam.id,
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+
+    if (existing) {
+      if (trimmedCustom && trimmedCustom !== existing.name) {
+        const updated = await this.prisma.srsDeck.update({
+          where: { id: existing.id },
+          data: { name: trimmedCustom },
+        });
+        return { deck: updated, created: false };
+      }
+      return { deck: existing, created: false };
+    }
+
+    // Ensure the user has a primary default deck before creating a secondary exam deck
+    await this.ensureDefaultDeck(userId);
+
+    const defaultName = `Sổ từ: ${exam.title}`.slice(0, 120);
+    const deck = await this.prisma.srsDeck.create({
+      data: {
+        userId,
+        name: trimmedCustom || defaultName,
+        isDefault: false,
+        requestRetention: DEFAULT_REQUEST_RETENTION,
+        sourceType: 'exam_notes',
+        sourceRefId: exam.id,
+      },
+    });
+
+    return { deck, created: true };
+  }
+
+  async findExamNotesDeckSummary(
+    userId: string,
+    examId: string,
+  ): Promise<{
+    id: string;
+    name: string;
+    cardCount: number;
+    dueCount: number;
+  } | null> {
+    const deck = await this.prisma.srsDeck.findFirst({
+      where: {
+        userId,
+        sourceType: 'exam_notes',
+        sourceRefId: examId,
+      },
+      orderBy: { createdAt: 'asc' },
+      include: {
+        _count: { select: { cards: true } },
+      },
+    });
+
+    if (!deck) return null;
+
+    const now = new Date();
+    const dueCount = await this.prisma.srsCard.count({
+      where: {
+        userId,
+        deckId: deck.id,
+        isSuspended: false,
+        OR: [{ state: 0 }, { state: { in: [1, 2, 3] }, due: { lte: now } }],
+      },
+    });
+
+    return {
+      id: deck.id,
+      name: deck.name,
+      cardCount: deck._count.cards,
+      dueCount,
+    };
   }
 
   private async getUserStudyContext(userId: string) {
@@ -233,6 +337,8 @@ export class SrsService {
       name: deck.name,
       isDefault: deck.isDefault,
       requestRetention: Number(deck.requestRetention.toFixed(2)),
+      sourceType: deck.sourceType,
+      sourceRefId: deck.sourceRefId,
       createdAt: deck.createdAt.toISOString(),
       cardCount: deck._count.cards,
       dueCount: dueCountByDeck.get(deck.id) ?? 0,
@@ -258,6 +364,8 @@ export class SrsService {
       name: deck.name,
       isDefault: deck.isDefault,
       requestRetention: Number(deck.requestRetention.toFixed(2)),
+      sourceType: deck.sourceType,
+      sourceRefId: deck.sourceRefId,
       createdAt: deck.createdAt.toISOString(),
       cardCount: 0,
       dueCount: 0,
@@ -290,6 +398,10 @@ export class SrsService {
       userId,
       isSuspended: false,
       ...(query.deckId ? { deckId: query.deckId } : {}),
+      ...(query.tag?.trim() ? { tags: { has: query.tag.trim() } } : {}),
+      ...(query.sourceType?.trim()
+        ? { sourceType: query.sourceType.trim() }
+        : {}),
     };
 
     const [newReviewedToday, learningAndRelearningCards, reviewCards] = await Promise.all([
@@ -320,20 +432,27 @@ export class SrsService {
       }),
     ]);
 
-    const newRemainingToday = Math.max(0, dailyNewCards - newReviewedToday);
+    const globalNewRemainingToday = Math.max(0, dailyNewCards - newReviewedToday);
+    const effectiveNewTake = query.ignoreNewLimit
+      ? limit
+      : globalNewRemainingToday;
 
     const newCards =
-      newRemainingToday > 0
+      effectiveNewTake > 0
         ? await this.prisma.srsCard.findMany({
             where: {
               ...baseWhere,
               state: 0,
             },
             orderBy: { createdAt: 'asc' },
-            take: newRemainingToday,
+            take: effectiveNewTake,
             include: { deck: { select: { requestRetention: true } } },
           })
         : [];
+
+    const newRemainingToday = query.ignoreNewLimit
+      ? Math.max(globalNewRemainingToday, newCards.length)
+      : globalNewRemainingToday;
 
     // Priority order: due Learning/Relearning -> due Review -> capped New
     const combined = [...learningAndRelearningCards, ...reviewCards, ...newCards];
@@ -423,6 +542,7 @@ export class SrsService {
           meaningVi: dto.meaningVi.trim(),
           contextSentence: dto.contextSentence?.trim() || null,
           audioUrl: dto.audioUrl?.trim() || null,
+          tags: normalizeCardTags(dto.tags),
           state: 0,
           due: new Date(),
         },
@@ -701,6 +821,12 @@ export class SrsService {
         OR: [{ state: 0 }, { state: { in: [1, 2, 3] }, due: { lte: now } }],
       });
     }
+    if (query.tag?.trim()) {
+      andFilters.push({ tags: { has: query.tag.trim() } });
+    }
+    if (query.sourceType?.trim()) {
+      andFilters.push({ sourceType: query.sourceType.trim() });
+    }
     if (query.q?.trim()) {
       const keyword = query.q.trim();
       andFilters.push({
@@ -786,6 +912,7 @@ export class SrsService {
     }
     if (dto.isSuspended !== undefined) data.isSuspended = dto.isSuspended;
     if (dto.deckId !== undefined) data.deck = { connect: { id: dto.deckId } };
+    if (dto.tags !== undefined) data.tags = normalizeCardTags(dto.tags);
 
     const updated = await this.prisma.srsCard.update({
       where: { id: existing.id },

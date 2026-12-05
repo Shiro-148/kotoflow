@@ -7,19 +7,70 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   ArrowLeft,
+  BookOpen,
   CheckCircle2,
   Eye,
   EyeOff,
   Flame,
   Keyboard,
+  Layers,
   RefreshCw,
   Sparkles,
+  Tag,
   Trophy,
 } from 'lucide-react';
 import { RequireAuth, useAuth } from '@/components/auth-provider';
 import { formatSrsStateLabel } from '@/components/ui-helpers';
 import { ApiError, generateUuid, srsApi } from '@/lib/api';
 import type { IntervalPreviewsMap, SrsCardDto, SrsRating } from '@/lib/types';
+
+function formatSourceTypeBadge(sourceType?: string | null): { label: string; style: string } {
+  switch (sourceType) {
+    case 'exam_note':
+      return {
+        label: 'Sổ từ đề thi',
+        style: 'bg-[#FEF3C7] text-[#92400E] border-[#1E293B]',
+      };
+    case 'exam':
+    case 'exam_wrong':
+      return {
+        label: 'Câu sai đề thi',
+        style: 'bg-[#FFE4E6] text-[#9F1239] border-[#1E293B]',
+      };
+    case 'reading':
+      return {
+        label: 'Bài đọc',
+        style: 'bg-[#E0F2FE] text-[#075985] border-[#1E293B]',
+      };
+    case 'custom':
+      return {
+        label: 'Tự tạo',
+        style: 'bg-[#F3E8FF] text-[#6B21A8] border-[#1E293B]',
+      };
+    case 'lesson':
+    case 'vocab':
+      return {
+        label: 'Bài học',
+        style: 'bg-[#D1FAE5] text-[#065F46] border-[#1E293B]',
+      };
+    case 'kanji':
+      return {
+        label: 'Kanji',
+        style: 'bg-[#FBF2D5] text-[#92400E] border-[#1E293B]',
+      };
+    case 'dictionary':
+    case 'dict':
+      return {
+        label: 'Từ điển',
+        style: 'bg-[#E0F2FE] text-[#075985] border-[#1E293B]',
+      };
+    default:
+      return {
+        label: sourceType || 'Khác',
+        style: 'bg-[#FBF2D5] text-[#57534E] border-[#1E293B]',
+      };
+  }
+}
 
 function extractPreviewLabel(previews: IntervalPreviewsMap | undefined, rating: SrsRating): string {
   const defaults: Record<SrsRating, string> = {
@@ -82,15 +133,36 @@ const RATING_BUTTONS: {
   },
 ];
 
-function ReviewSessionContent() {
-  const searchParams = useSearchParams();
-  const deckId = searchParams.get('deckId') || undefined;
+function ReviewSessionContent({
+  deckId,
+  focusParam,
+}: {
+  deckId?: string;
+  focusParam?: string;
+}) {
   const queryClient = useQueryClient();
   const { user, refreshUser } = useAuth();
 
+  const isFocus = focusParam === '1' || focusParam === 'true' || Boolean(deckId);
+  const srsBackHref = deckId ? `/srs?deckId=${encodeURIComponent(deckId)}` : '/srs';
+
+  const decksQuery = useQuery({
+    queryKey: ['srs', 'decks'],
+    queryFn: () => srsApi.getDecks(),
+    enabled: Boolean(deckId),
+  });
+
+  const activeDeck = deckId ? decksQuery.data?.find((d) => d.id === deckId) ?? null : null;
+
   const dueQuery = useQuery({
-    queryKey: ['srs', 'due', 'session', deckId],
-    queryFn: () => srsApi.getDue({ deckId, limit: 50 }),
+    queryKey: ['srs', 'due', 'session', deckId ?? 'all', focusParam ?? ''],
+    queryFn: () =>
+      deckId
+        ? srsApi.getDue({ deckId, limit: 30, ignoreNewLimit: true })
+        : srsApi.getDue({
+            limit: 50,
+            ignoreNewLimit: focusParam === '1' || focusParam === 'true' ? true : undefined,
+          }),
     staleTime: 0,
   });
 
@@ -123,7 +195,8 @@ function ReviewSessionContent() {
   const currentCard = queue[currentIdx] ?? null;
   const isFinished = initialized && (queue.length === 0 || currentIdx >= queue.length);
   const totalCount = queue.length;
-  const progressPct = totalCount > 0 ? Math.min(100, Math.round((currentIdx / totalCount) * 100)) : 100;
+  const progressPct =
+    totalCount > 0 ? Math.min(100, Math.round((currentIdx / totalCount) * 100)) : 100;
 
   const remainingCards = queue.slice(currentIdx);
   const remNew = remainingCards.filter((c) => c.state === 0).length;
@@ -161,6 +234,7 @@ function ReviewSessionContent() {
         idempotencyKeyRef.current = generateUuid();
 
         void queryClient.invalidateQueries({ queryKey: ['srs', 'stats'] });
+        void queryClient.invalidateQueries({ queryKey: ['srs', 'decks'] });
         void queryClient.invalidateQueries({ queryKey: ['users', 'me'] });
         if (currentIdx + 1 >= queue.length) {
           void refreshUser();
@@ -178,11 +252,26 @@ function ReviewSessionContent() {
     [currentCard, isFlipped, submitting, currentIdx, queue.length, queryClient, refreshUser],
   );
 
-  // Keyboard shortcuts: Space to flip, 1-4 to rate
+  // Keyboard shortcuts: Space to flip, 1-4 to rate (guarded against IME & open dialogs)
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
+      if (e.isComposing || e.keyCode === 229) {
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) {
+        return;
+      }
+      if (typeof document !== 'undefined' && document.querySelector('dialog[open]')) {
+        return;
+      }
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
         return;
       }
       if (isFinished || !currentCard) return;
@@ -228,13 +317,16 @@ function ReviewSessionContent() {
     void dueQuery.refetch();
   }
 
+  const currentSourceBadge = currentCard ? formatSourceTypeBadge(currentCard.sourceType) : null;
+  const currentCardTags = currentCard?.tags ?? [];
+
   return (
     <div className="flex min-h-screen flex-col bg-[#FCF9F0] text-[#1E293B]">
       {/* Distraction-free Top Progress Bar — Spec 05 Màn 3 */}
       <header className="border-b-[1.5px] border-[#1E293B] bg-[#FCF9F0]">
         <div className="mx-auto flex h-16 max-w-4xl items-center justify-between gap-4 px-4 sm:px-6">
           <Link
-            href="/srs"
+            href={srsBackHref}
             className="inline-flex items-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3 py-1.5 text-xs font-extrabold text-[#1E293B] shadow-[2px_2px_0_#1E293B] hover:bg-[#FBF2D5]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
@@ -265,6 +357,38 @@ function ReviewSessionContent() {
             </span>
           </div>
         </div>
+
+        {/* Active Deck Context Pill Bar */}
+        {deckId && (
+          <div className="border-t border-[#E7E0CC] bg-[#FBF2D5]/80">
+            <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-2 px-4 py-2 sm:px-6">
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-[#1E293B] bg-white px-3 py-0.5 text-xs font-extrabold text-[#1E293B]">
+                  {activeDeck?.sourceType === 'exam_notes' ? (
+                    <BookOpen className="h-3.5 w-3.5 shrink-0 text-[#92400E]" />
+                  ) : (
+                    <Layers className="h-3.5 w-3.5 shrink-0 text-[#0369A1]" />
+                  )}
+                  <span className="truncate">
+                    Bộ thẻ: {activeDeck?.name ?? (decksQuery.isLoading ? 'Đang tải...' : 'Bộ thẻ đã chọn')}
+                  </span>
+                </span>
+                {isFocus && (
+                  <span className="hidden rounded-full border border-[#1E293B]/30 bg-[#FACC15] px-2 py-0.5 text-[10px] font-extrabold text-[#1E293B] sm:inline-flex">
+                    Ôn tập trung
+                  </span>
+                )}
+              </div>
+
+              <Link
+                href="/srs/review"
+                className="text-[11px] font-extrabold text-[#57534E] underline decoration-[#1E293B]/40 underline-offset-2 hover:text-[#1E293B]"
+              >
+                Chuyển sang ôn tất cả
+              </Link>
+            </div>
+          </div>
+        )}
       </header>
 
       {/* Main Centered Stage */}
@@ -285,7 +409,7 @@ function ReviewSessionContent() {
             </button>
           </div>
         ) : isFinished ? (
-          /* Completion Celebration Summary */
+          /* Completion Celebration / Empty Deck Summary */
           <section className="kf-card kf-shadow w-full max-w-xl bg-[#FBF2D5] p-8 text-center">
             <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FACC15] shadow-[3px_3px_0_#1E293B]">
               {reviewedCount > 0 ? (
@@ -295,15 +419,28 @@ function ReviewSessionContent() {
               )}
             </div>
 
+            {deckId && activeDeck && (
+              <div className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-[#1E293B] bg-white px-3 py-1 text-xs font-extrabold text-[#1E293B]">
+                <BookOpen className="h-3.5 w-3.5 text-[#92400E]" />
+                {activeDeck.name}
+              </div>
+            )}
+
             <h1 className="mt-4 text-2xl font-extrabold tracking-tight text-[#1E293B] sm:text-3xl">
               {reviewedCount > 0
-                ? 'Xuất sắc! Hoàn thành phiên ôn FSRS-5'
-                : 'Không còn thẻ đến hạn lúc này!'}
+                ? deckId
+                  ? 'Xuất sắc! Đã ôn xong bộ thẻ này'
+                  : 'Xuất sắc! Hoàn thành phiên ôn FSRS-5'
+                : deckId
+                  ? 'Bộ thẻ này không còn thẻ đến hạn!'
+                  : 'Không còn thẻ đến hạn lúc này!'}
             </h1>
             <p className="mt-2 text-sm text-[#57534E]">
               {reviewedCount > 0
                 ? 'Mỗi lượt ôn đúng thời điểm giúp thuật toán FSRS-5 kéo dài độ ổn định trí nhớ của bạn.'
-                : 'Bạn đã xử lý xong toàn bộ thẻ đến hạn hôm nay. Hãy học thêm bài mới hoặc tra từ điển.'}
+                : deckId
+                  ? `Bạn đã hoàn tất toàn bộ thẻ đến hạn trong ${activeDeck ? `"${activeDeck.name}"` : 'bộ thẻ này'}. Hãy quay lại xem danh sách thẻ hoặc chuyển sang ôn các bộ thẻ khác.`
+                  : 'Bạn đã xử lý xong toàn bộ thẻ đến hạn hôm nay. Hãy học thêm bài mới hoặc tra từ điển.'}
             </p>
 
             {reviewedCount > 0 && (
@@ -334,20 +471,44 @@ function ReviewSessionContent() {
             )}
 
             <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
-              <Link href="/dashboard" className="kf-btn-ink px-5 py-2.5 text-sm font-extrabold">
-                Về Dashboard
-              </Link>
-              <Link href="/srs" className="kf-btn-outline px-4 py-2.5 text-sm font-bold">
-                Xem thống kê SRS
-              </Link>
-              <button
-                type="button"
-                onClick={reloadSession}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#1E293B]/30 bg-white px-4 py-2.5 text-xs font-bold text-[#57534E] hover:border-[#1E293B] hover:text-[#1E293B]"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                Kiểm tra thẻ đến hạn mới
-              </button>
+              {deckId ? (
+                <>
+                  <Link href={srsBackHref} className="kf-btn-ink px-5 py-2.5 text-sm font-extrabold">
+                    Quay lại bộ thẻ
+                  </Link>
+                  <Link
+                    href="/srs/review"
+                    className="kf-btn-outline px-4 py-2.5 text-sm font-bold"
+                  >
+                    Ôn tất cả bộ thẻ khác
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={reloadSession}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#1E293B]/30 bg-white px-4 py-2.5 text-xs font-bold text-[#57534E] hover:border-[#1E293B] hover:text-[#1E293B]"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    Kiểm tra thẻ đến hạn mới
+                  </button>
+                </>
+              ) : (
+                <>
+                  <Link href="/dashboard" className="kf-btn-ink px-5 py-2.5 text-sm font-extrabold">
+                    Về Dashboard
+                  </Link>
+                  <Link href={srsBackHref} className="kf-btn-outline px-4 py-2.5 text-sm font-bold">
+                    Xem thống kê SRS
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={reloadSession}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#1E293B]/30 bg-white px-4 py-2.5 text-xs font-bold text-[#57534E] hover:border-[#1E293B] hover:text-[#1E293B]"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    Kiểm tra thẻ đến hạn mới
+                  </button>
+                </>
+              )}
             </div>
           </section>
         ) : currentCard ? (
@@ -370,9 +531,13 @@ function ReviewSessionContent() {
               {/* Card Top Metadata Row */}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-full border border-[#1E293B] bg-[#FBF2D5] px-2.5 py-0.5 text-[11px] font-extrabold uppercase text-[#92400E]">
-                    {currentCard.sourceType}
-                  </span>
+                  {currentSourceBadge && (
+                    <span
+                      className={`rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${currentSourceBadge.style}`}
+                    >
+                      {currentSourceBadge.label}
+                    </span>
+                  )}
                   <span
                     className={`rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${
                       formatSrsStateLabel(currentCard.state).style
@@ -426,7 +591,11 @@ function ReviewSessionContent() {
 
                 {!isFlipped && (
                   <p className="mt-8 text-xs font-semibold text-[#A8A29E]">
-                    Nhấn phím <kbd className="rounded border border-[#1E293B]/40 bg-[#FCF9F0] px-1.5 py-0.5 font-mono text-[#1E293B]">Space</kbd> hoặc bấm vào thẻ để lật đáp án
+                    Nhấn phím{' '}
+                    <kbd className="rounded border border-[#1E293B]/40 bg-[#FCF9F0] px-1.5 py-0.5 font-mono text-[#1E293B]">
+                      Space
+                    </kbd>{' '}
+                    hoặc bấm vào thẻ để lật đáp án
                   </p>
                 )}
               </div>
@@ -452,11 +621,26 @@ function ReviewSessionContent() {
                     </div>
                   )}
 
+                  {currentCardTags.length > 0 && (
+                    <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5">
+                      {currentCardTags.map((tag) => (
+                        <span
+                          key={tag}
+                          className="inline-flex items-center gap-1 rounded-full border border-[#1E293B]/25 bg-[#FCF9F0] px-2.5 py-0.5 text-[11px] font-bold text-[#57534E]"
+                        >
+                          <Tag className="h-3 w-3 text-[#92400E]" />
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
                   {currentCard.isLeech && (
                     <div className="mt-5 flex items-start gap-2.5 rounded-xl border-[1.5px] border-[#DC2626] bg-[#FEE2E2] px-4 py-3 text-xs font-bold text-[#991B1B]">
                       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                       <div>
-                        Thẻ hay quên (Leech — đã quên {currentCard.lapses} lần): Hãy đọc to câu ví dụ, liên tưởng âm Hán Việt hoặc tạm dừng thẻ nếu chưa cần thiết.
+                        Thẻ hay quên (Leech — đã quên {currentCard.lapses} lần): Hãy đọc to câu ví
+                        dụ, liên tưởng âm Hán Việt hoặc tạm dừng thẻ nếu chưa cần thiết.
                       </div>
                     </div>
                   )}
@@ -479,10 +663,7 @@ function ReviewSessionContent() {
               <div>
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                   {RATING_BUTTONS.map((btn) => {
-                    const preview = extractPreviewLabel(
-                      currentCard.intervalPreviews,
-                      btn.rating,
-                    );
+                    const preview = extractPreviewLabel(currentCard.intervalPreviews, btn.rating);
                     return (
                       <button
                         key={btn.rating}
@@ -508,9 +689,12 @@ function ReviewSessionContent() {
 
                 <div className="mt-4 flex items-center justify-center gap-2 text-xs font-semibold text-[#57534E]">
                   <Keyboard className="h-3.5 w-3.5" />
-                  Phím tắt: <kbd className="rounded border border-[#1E293B]/30 bg-white px-1.5">Space</kbd> lật thẻ ·{' '}
+                  Phím tắt:{' '}
+                  <kbd className="rounded border border-[#1E293B]/30 bg-white px-1.5">Space</kbd> lật
+                  thẻ ·{' '}
                   <kbd className="rounded border border-[#1E293B]/30 bg-white px-1.5">1</kbd>–
-                  <kbd className="rounded border border-[#1E293B]/30 bg-white px-1.5">4</kbd> chấm điểm FSRS-5
+                  <kbd className="rounded border border-[#1E293B]/30 bg-white px-1.5">4</kbd> chấm
+                  điểm FSRS-5
                 </div>
               </div>
             )}
@@ -518,6 +702,20 @@ function ReviewSessionContent() {
         ) : null}
       </main>
     </div>
+  );
+}
+
+function ReviewSessionBoundary() {
+  const searchParams = useSearchParams();
+  const deckId = searchParams.get('deckId') || undefined;
+  const focusParam = searchParams.get('focus') || undefined;
+
+  return (
+    <ReviewSessionContent
+      key={`${deckId ?? 'all'}:${focusParam ?? ''}`}
+      deckId={deckId}
+      focusParam={focusParam}
+    />
   );
 }
 
@@ -531,7 +729,7 @@ export default function SrsReviewPage() {
           </div>
         }
       >
-        <ReviewSessionContent />
+        <ReviewSessionBoundary />
       </Suspense>
     </RequireAuth>
   );

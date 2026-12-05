@@ -6,9 +6,12 @@ import {
   IsIn,
   IsInt,
   IsOptional,
+  IsString,
   IsUUID,
   Max,
+  MaxLength,
   Min,
+  MinLength,
   ValidateNested,
 } from 'class-validator';
 import type { ExamDiagnosticJson } from '../exam-scoring';
@@ -101,6 +104,189 @@ export class ExportExamSrsDto {
   @IsArray()
   @IsUUID(undefined, { each: true })
   questionIds?: string[];
+}
+
+// ======================================================
+// Exam Word Notes DTOs
+// ======================================================
+
+export class ListExamNotesQueryDto {
+  @ApiPropertyOptional({ format: 'uuid', description: 'Lọc theo lượt thi cụ thể' })
+  @IsOptional()
+  @IsUUID()
+  attemptId?: string;
+
+  @ApiPropertyOptional({ format: 'uuid', description: 'Lọc theo câu hỏi cụ thể' })
+  @IsOptional()
+  @IsUUID()
+  questionId?: string;
+}
+
+export class CreateExamNoteDto {
+  @ApiProperty({ example: '申し込んだ', minLength: 1, maxLength: 200 })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(200)
+  surfaceText!: string;
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  attemptId?: string;
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  questionId?: string;
+
+  @ApiPropertyOptional({ example: '申し込む', maxLength: 200 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  lemma?: string;
+
+  @ApiPropertyOptional({ example: 'もうしこむ', maxLength: 255 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  reading?: string;
+
+  @ApiPropertyOptional({ example: 'đăng ký, nộp đơn', maxLength: 1000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  meaningVi?: string;
+
+  @ApiPropertyOptional({ example: '昨日、試験に申し込んだ。', maxLength: 1000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  contextSentence?: string;
+
+  @ApiPropertyOptional({ example: 'Hay nhầm với 申し込み', maxLength: 1000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  userNote?: string;
+
+  @ApiPropertyOptional({
+    default: true,
+    description:
+      'Nếu false (Strict mode), không gọi AI-NLP/từ điển và không tự điền cách đọc/nghĩa',
+  })
+  @IsOptional()
+  @IsBoolean()
+  autoEnrich?: boolean;
+}
+
+export class UpdateExamNoteDto {
+  @ApiPropertyOptional({ example: '申し込んだ', minLength: 1, maxLength: 200 })
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(200)
+  surfaceText?: string;
+
+  @ApiPropertyOptional({ nullable: true, example: '申し込む', maxLength: 200 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  lemma?: string | null;
+
+  @ApiPropertyOptional({ nullable: true, example: 'もうしこむ', maxLength: 255 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  reading?: string | null;
+
+  @ApiPropertyOptional({ nullable: true, example: 'đăng ký', maxLength: 1000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  meaningVi?: string | null;
+
+  @ApiPropertyOptional({ nullable: true, maxLength: 1000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  contextSentence?: string | null;
+
+  @ApiPropertyOptional({ nullable: true, maxLength: 1000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  userNote?: string | null;
+}
+
+export class ExportExamNoteItemOverrideDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  noteId!: string;
+
+  @ApiPropertyOptional({ minLength: 1, maxLength: 500 })
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(500)
+  frontText?: string;
+
+  @ApiPropertyOptional({ nullable: true, maxLength: 255 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  reading?: string | null;
+
+  @ApiPropertyOptional({ nullable: true, maxLength: 1000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  meaningVi?: string | null;
+
+  @ApiPropertyOptional({ nullable: true, maxLength: 1000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  contextSentence?: string | null;
+}
+
+export class ExportExamNotesSrsDto {
+  @ApiPropertyOptional({
+    type: [String],
+    description: 'Danh sách noteId muốn xuất (bỏ trống sẽ xuất toàn bộ sổ từ của đề)',
+  })
+  @IsOptional()
+  @IsArray()
+  @IsUUID(undefined, { each: true })
+  noteIds?: string[];
+
+  @ApiPropertyOptional({ format: 'uuid', description: 'Bộ thẻ đích tùy chọn (nếu không truyền sẽ tự tìm/tạo bộ thẻ theo đề)' })
+  @IsOptional()
+  @IsUUID()
+  deckId?: string;
+
+  @ApiPropertyOptional({ example: 'Sổ từ: JLPT N2 — 12/2025', maxLength: 120 })
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(120)
+  deckName?: string;
+
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  updateExisting?: boolean;
+
+  @ApiPropertyOptional({ default: true })
+  @IsOptional()
+  @IsBoolean()
+  allowEmptyMeaning?: boolean;
+
+  @ApiPropertyOptional({ type: [ExportExamNoteItemOverrideDto] })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ExportExamNoteItemOverrideDto)
+  items?: ExportExamNoteItemOverrideDto[];
 }
 
 // ======================================================
@@ -319,4 +505,63 @@ export interface ExportExamSrsResponseDto {
   addedCount: number;
   skippedCount: number;
   totalMissed: number;
+}
+
+export interface ExamNotesLinkedDeckDto {
+  id: string;
+  name: string;
+  cardCount: number;
+  dueCount: number;
+}
+
+export interface ExamNoteDto {
+  id: string;
+  examId: string;
+  attemptId: string | null;
+  questionId: string | null;
+  questionLabel: string | null;
+  sectionSortOrder: number | null;
+  questionSortOrder: number | null;
+  surfaceText: string;
+  normalizedText: string;
+  lemma: string | null;
+  reading: string | null;
+  meaningVi: string | null;
+  contextSentence: string | null;
+  userNote: string | null;
+  pos: string | null;
+  jlptLevel: string | null;
+  srsCardId: string | null;
+  explanationHint: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ExamNotesListResponseDto {
+  examId: string;
+  examSlug: string | null;
+  examTitle: string;
+  linkedDeck: ExamNotesLinkedDeckDto | null;
+  notes: ExamNoteDto[];
+}
+
+export interface CreateExamNoteResponseDto {
+  created: boolean;
+  note: ExamNoteDto;
+}
+
+export interface EnrichExamNotesResponseDto {
+  enrichedCount: number;
+  notes: ExamNoteDto[];
+}
+
+export interface ExportExamNotesSrsResponseDto {
+  deckId: string;
+  deckName: string;
+  createdDeck: boolean;
+  addedCount: number;
+  updatedCount: number;
+  skippedCount: number;
+  missingMeaningIds: string[];
+  cardIds: string[];
 }

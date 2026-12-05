@@ -1,38 +1,119 @@
 'use client';
 
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
-import { useState } from 'react';
+import { useParams, useSearchParams } from 'next/navigation';
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
+  ArrowRight,
   BookA,
   BookOpen,
   Check,
   CheckCircle2,
   ClipboardCheck,
+  Eye,
+  EyeOff,
   Languages,
+  Layers,
+  Loader2,
   Plus,
+  Search,
   Sparkles,
   Trophy,
+  Volume2,
+  X,
 } from 'lucide-react';
 import { AppNavbar } from '@/components/app-navbar';
 import { RequireAuth, useAuth } from '@/components/auth-provider';
+import { renderHighlightedJpText } from '@/components/exam-content';
 import { JlptBadge } from '@/components/ui-helpers';
+import { useImeGuard } from '@/hooks/use-ime-guard';
 import { ApiError, curriculumApi, srsApi } from '@/lib/api';
-import type { KanjiEntryDto, LessonCompleteResultDto, VocabItemDto } from '@/lib/types';
+import type {
+  ExportLessonSrsResponseDto,
+  GrammarPointDto,
+  KanjiEntryDto,
+  LessonCompleteResultDto,
+  VocabItemDto,
+} from '@/lib/types';
 
 type LessonTab = 'vocab' | 'kanji' | 'grammar' | 'quiz';
 
+const POS_VI_MAP: Record<string, string> = {
+  noun: 'Danh từ',
+  verb: 'Động từ',
+  'noun-suru': 'Danh/Động từ',
+  'suru-verb': 'Danh/Động từ',
+  'i-adj': 'Tính từ -i',
+  'adj-i': 'Tính từ -i',
+  'na-adj': 'Tính từ -na',
+  'adj-na': 'Tính từ -na',
+  adverb: 'Phó từ',
+  prefix: 'Tiền tố',
+  suffix: 'Hậu tố',
+  onomatopoeia: 'Tượng thanh/hình',
+  expression: 'Biểu đạt',
+  conjunction: 'Liên từ',
+  particle: 'Trợ từ',
+  counter: 'Lượng từ',
+  pronoun: 'Đại từ',
+};
+
+function formatPosBadge(pos?: string | null): string {
+  if (!pos) return '';
+  const trimmed = pos.trim();
+  if (!trimmed) return '';
+  return POS_VI_MAP[trimmed.toLowerCase()] ?? trimmed;
+}
+
+function stripBracketsForSpeech(text: string): string {
+  return text
+    .replace(/<br\s*\/?>/gi, '。')
+    .replace(/[【】]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function splitExplanationBlocks(explanationVi: string): {
+  mainText: string;
+  noteText: string | null;
+} {
+  const normalized = (explanationVi || '').replace(/\r\n/g, '\n').trim();
+  if (!normalized) return { mainText: '', noteText: null };
+
+  const idx = normalized.search(/(?:^|\n)\s*※/);
+  if (idx === -1) {
+    return { mainText: normalized, noteText: null };
+  }
+  const mainPart = normalized.slice(0, idx).trim();
+  const notePart = normalized.slice(idx).trim();
+  return { mainText: mainPart, noteText: notePart || null };
+}
+
 function LessonStudyContent() {
   const params = useParams<{ id: string }>();
+  const searchParams = useSearchParams();
   const lessonId = decodeURIComponent(params.id || '');
+  const urlTab = searchParams.get('tab');
+  const urlQuery = (searchParams.get('q') || '').trim();
+
   const queryClient = useQueryClient();
   const { refreshUser } = useAuth();
+  const { imeProps, guardEnter } = useImeGuard();
 
-  const [activeTab, setActiveTab] = useState<LessonTab>('vocab');
+  const [selectedTab, setSelectedTab] = useState<LessonTab | null>(null);
   const [addedKeys, setAddedKeys] = useState<Record<string, 'added' | 'exists'>>({});
   const [srsNotice, setSrsNotice] = useState<string | null>(null);
+  const [exportResult, setExportResult] = useState<ExportLessonSrsResponseDto | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [speakingKey, setSpeakingKey] = useState<string | null>(null);
+
+  // Vocab / Grammar in-lesson filter + recall toggle
+  const [vocabFilter, setVocabFilter] = useState(urlQuery);
+  const [grammarFilter, setGrammarFilter] = useState(urlTab === 'grammar' ? urlQuery : '');
+  const [hideMeanings, setHideMeanings] = useState(false);
+  const [revealedIds, setRevealedIds] = useState<Set<string>>(() => new Set());
 
   // Quiz state
   const [answers, setAnswers] = useState<Record<number, number>>({});
@@ -40,21 +121,79 @@ function LessonStudyContent() {
   const [quizResult, setQuizResult] = useState<LessonCompleteResultDto | null>(null);
   const [quizError, setQuizError] = useState<string | null>(null);
 
+  // Reset per-lesson transient UI state whenever navigating to another lesson
+  useEffect(() => {
+    setSelectedTab(null);
+    setAddedKeys({});
+    setSrsNotice(null);
+    setExportResult(null);
+    setExportError(null);
+    setAnswers({});
+    setQuizResult(null);
+    setQuizError(null);
+    setHideMeanings(false);
+    setRevealedIds(new Set());
+    setVocabFilter(urlTab === 'grammar' ? '' : urlQuery);
+    setGrammarFilter(urlTab === 'grammar' ? urlQuery : '');
+
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // ignore
+      }
+    }
+    setSpeakingKey(null);
+  }, [lessonId, urlTab, urlQuery]);
+
+  // Cancel any active speech synthesis when leaving page
+  useEffect(() => {
+    return () => {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        try {
+          window.speechSynthesis.cancel();
+        } catch {
+          // ignore
+        }
+      }
+    };
+  }, []);
+
   const { data: lesson, isLoading, error } = useQuery({
     queryKey: ['lesson', lessonId],
     queryFn: () => curriculumApi.getLesson(lessonId),
     enabled: Boolean(lessonId),
   });
 
+  const speakJapanese = useCallback((key: string, text: string) => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const clean = stripBracketsForSpeech(text);
+    if (!clean) return;
+    try {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(clean);
+      utter.lang = 'ja-JP';
+      utter.rate = 0.92;
+      utter.onstart = () => setSpeakingKey(key);
+      utter.onend = () => setSpeakingKey((cur) => (cur === key ? null : cur));
+      utter.onerror = () => setSpeakingKey((cur) => (cur === key ? null : cur));
+      setSpeakingKey(key);
+      window.speechSynthesis.speak(utter);
+    } catch {
+      setSpeakingKey(null);
+    }
+  }, []);
+
   const addSrsMutation = useMutation({
     mutationFn: async (input: {
       key: string;
-      sourceType: 'vocab' | 'kanji';
+      sourceType: 'vocab' | 'kanji' | 'grammar';
       sourceRefId: string;
       frontText: string;
       reading?: string;
       meaningVi: string;
       contextSentence?: string;
+      tags?: string[];
     }) => {
       try {
         await srsApi.createCard({
@@ -64,6 +203,7 @@ function LessonStudyContent() {
           reading: input.reading,
           meaningVi: input.meaningVi,
           contextSentence: input.contextSentence,
+          tags: input.tags,
         });
         return { key: input.key, status: 'added' as const, label: input.frontText };
       } catch (err) {
@@ -84,6 +224,23 @@ function LessonStudyContent() {
     },
     onError: (err) => {
       setSrsNotice(err instanceof ApiError ? err.message : 'Không thể thêm thẻ SRS lúc này.');
+    },
+  });
+
+  const exportLessonMutation = useMutation({
+    mutationFn: () => curriculumApi.exportLessonToSrs(lessonId),
+    onSuccess: (res) => {
+      setExportResult(res);
+      setExportError(null);
+      void queryClient.invalidateQueries({ queryKey: ['lesson', lessonId] });
+      void queryClient.invalidateQueries({ queryKey: ['srs'] });
+    },
+    onError: (err) => {
+      setExportError(
+        err instanceof ApiError
+          ? err.message
+          : 'Không thể lưu cả bài học vào bộ thẻ FSRS-5 lúc này.',
+      );
     },
   });
 
@@ -110,17 +267,95 @@ function LessonStudyContent() {
   const quizQuestions = lesson?.quiz ?? [];
   const course = lesson?.course;
 
+  const totalExportableItems =
+    vocabItems.length + kanjiEntries.length + grammarPoints.length;
+
+  // Dynamically hide empty content tabs (keep Quiz/Complete tab always available)
+  const visibleTabs = useMemo(() => {
+    const allTabs: { id: LessonTab; label: string; count: number; icon: typeof BookOpen }[] = [
+      { id: 'vocab', label: 'Từ vựng', count: vocabItems.length, icon: BookA },
+      { id: 'grammar', label: 'Ngữ pháp', count: grammarPoints.length, icon: BookOpen },
+      { id: 'kanji', label: 'Kanji', count: kanjiEntries.length, icon: Languages },
+      {
+        id: 'quiz',
+        label: quizQuestions.length > 0 ? 'Kiểm tra nhanh' : 'Hoàn thành',
+        count: quizQuestions.length,
+        icon: ClipboardCheck,
+      },
+    ];
+    return allTabs.filter((t) => t.id === 'quiz' || t.count > 0);
+  }, [vocabItems.length, grammarPoints.length, kanjiEntries.length, quizQuestions.length]);
+
+  // Auto-select valid URL ?tab= or first non-empty tab (never hardcode 'vocab'!)
+  const defaultTab = useMemo<LessonTab>(() => {
+    if (!lesson) return 'quiz';
+    if (urlTab === 'vocab' && vocabItems.length > 0) return 'vocab';
+    if (urlTab === 'grammar' && grammarPoints.length > 0) return 'grammar';
+    if (urlTab === 'kanji' && kanjiEntries.length > 0) return 'kanji';
+    if (urlTab === 'quiz') return 'quiz';
+    if (vocabItems.length > 0) return 'vocab';
+    if (grammarPoints.length > 0) return 'grammar';
+    if (kanjiEntries.length > 0) return 'kanji';
+    return 'quiz';
+  }, [lesson, urlTab, vocabItems.length, grammarPoints.length, kanjiEntries.length]);
+
+  const activeTab: LessonTab =
+    selectedTab && visibleTabs.some((t) => t.id === selectedTab)
+      ? selectedTab
+      : defaultTab;
+
+  const filteredVocab = useMemo(() => {
+    const q = vocabFilter.trim().toLowerCase();
+    if (!q) return vocabItems;
+    return vocabItems.filter((v) => {
+      const posLabel = formatPosBadge(v.partOfSpeech).toLowerCase();
+      return (
+        v.word.toLowerCase().includes(q) ||
+        (v.reading || '').toLowerCase().includes(q) ||
+        v.meaningVi.toLowerCase().includes(q) ||
+        (v.exampleJp || '').toLowerCase().includes(q) ||
+        (v.exampleVi || '').toLowerCase().includes(q) ||
+        (v.partOfSpeech || '').toLowerCase().includes(q) ||
+        posLabel.includes(q)
+      );
+    });
+  }, [vocabItems, vocabFilter]);
+
+  const filteredGrammar = useMemo(() => {
+    const q = grammarFilter.trim().toLowerCase();
+    if (!q) return grammarPoints;
+    return grammarPoints.filter((g) => {
+      return (
+        g.title.toLowerCase().includes(q) ||
+        (g.structure || '').toLowerCase().includes(q) ||
+        g.meaningVi.toLowerCase().includes(q) ||
+        (g.explanationVi || '').toLowerCase().includes(q)
+      );
+    });
+  }, [grammarPoints, grammarFilter]);
+
+  function toggleRevealMeaning(id: string) {
+    setRevealedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
   function handleAddVocab(v: VocabItemDto) {
+    const context = v.exampleJp
+      ? `${stripBracketsForSpeech(v.exampleJp)}${v.exampleVi ? ` (${v.exampleVi})` : ''}`.slice(0, 1000)
+      : undefined;
     addSrsMutation.mutate({
       key: `vocab-${v.id}`,
       sourceType: 'vocab',
       sourceRefId: v.id,
-      frontText: v.word,
-      reading: v.reading,
-      meaningVi: v.meaningVi,
-      contextSentence: v.exampleJp
-        ? `${v.exampleJp}${v.exampleVi ? ` (${v.exampleVi})` : ''}`
-        : undefined,
+      frontText: v.word.slice(0, 500),
+      reading: v.reading ? v.reading.slice(0, 250) : undefined,
+      meaningVi: v.meaningVi.slice(0, 1000),
+      contextSentence: context,
+      tags: [course?.jlptLevel || v.jlptLevel, 'vocab'].filter((t): t is string => Boolean(t)),
     });
   }
 
@@ -136,8 +371,34 @@ function LessonStudyContent() {
       sourceType: 'kanji',
       sourceRefId: k.character,
       frontText: k.character,
-      reading: readingParts || undefined,
-      meaningVi: `${k.hanViet ? `[${k.hanViet}] ` : ''}${k.meaningVi}`,
+      reading: readingParts ? readingParts.slice(0, 250) : undefined,
+      meaningVi: `${k.hanViet ? `[${k.hanViet}] ` : ''}${k.meaningVi}`.slice(0, 1000),
+      tags: [course?.jlptLevel || k.jlptLevel || '', 'kanji'].filter(Boolean),
+    });
+  }
+
+  function handleAddGrammar(g: GrammarPointDto) {
+    const examples = g.examplesJson ?? g.examples ?? [];
+    const firstEx = examples[0];
+    const contextSentence = firstEx
+      ? `${stripBracketsForSpeech(firstEx.jp)}${firstEx.vi ? ` (${firstEx.vi})` : ''}`.slice(
+          0,
+          1000,
+        )
+      : undefined;
+    const compactStructure = g.structure
+      ? g.structure.replace(/\s+/g, ' ').trim().slice(0, 250)
+      : undefined;
+
+    addSrsMutation.mutate({
+      key: `grammar-${g.id}`,
+      sourceType: 'grammar',
+      sourceRefId: g.id,
+      frontText: g.title.slice(0, 500),
+      reading: compactStructure || undefined,
+      meaningVi: g.meaningVi.slice(0, 1000),
+      contextSentence,
+      tags: [course?.jlptLevel || g.jlptLevel, 'grammar'].filter((t): t is string => Boolean(t)),
     });
   }
 
@@ -151,12 +412,22 @@ function LessonStudyContent() {
     completeMutation.mutate({ answers: ordered, addToSrs });
   }
 
-  const tabs: { id: LessonTab; label: string; count: number; icon: typeof BookOpen }[] = [
-    { id: 'vocab', label: 'Từ vựng', count: vocabItems.length, icon: BookA },
-    { id: 'kanji', label: 'Kanji', count: kanjiEntries.length, icon: Languages },
-    { id: 'grammar', label: 'Ngữ pháp', count: grammarPoints.length, icon: BookOpen },
-    { id: 'quiz', label: 'Kiểm tra nhanh', count: quizQuestions.length, icon: ClipboardCheck },
-  ];
+  const headerMetaParts = useMemo(() => {
+    if (!lesson) return [];
+    const parts: string[] = [`Thời lượng ước tính: ${lesson.estimatedMinutes} phút`];
+    if (vocabItems.length > 0) parts.push(`${vocabItems.length} từ vựng`);
+    if (grammarPoints.length > 0) parts.push(`${grammarPoints.length} mẫu ngữ pháp`);
+    if (kanjiEntries.length > 0) parts.push(`${kanjiEntries.length} Kanji`);
+    if (quizQuestions.length > 0) parts.push(`${quizQuestions.length} câu quiz`);
+    return parts;
+  }, [lesson, vocabItems.length, grammarPoints.length, kanjiEntries.length, quizQuestions.length]);
+
+  const tabGridClass =
+    visibleTabs.length <= 2
+      ? 'grid-cols-2'
+      : visibleTabs.length === 3
+        ? 'grid-cols-3'
+        : 'grid-cols-2 sm:grid-cols-4';
 
   return (
     <div className="min-h-screen bg-[#FCF9F0] text-[#1E293B]">
@@ -184,7 +455,7 @@ function LessonStudyContent() {
 
         {isLoading ? (
           <div className="space-y-4">
-            <div className="h-28 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-[#FBF2D5]" />
+            <div className="h-32 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-[#FBF2D5]" />
             <div className="h-72 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white" />
           </div>
         ) : error || !lesson ? (
@@ -193,28 +464,93 @@ function LessonStudyContent() {
           </div>
         ) : (
           <>
-            {/* Lesson Header */}
+            {/* Lesson Header + 1-Click Export to FSRS-5 CTA */}
             <section className="kf-card kf-shadow mb-6 bg-[#FBF2D5] p-6">
-              <div className="flex flex-wrap items-center gap-2">
-                {course?.jlptLevel && <JlptBadge level={course.jlptLevel} prefix="JLPT " />}
-                {lesson.unit?.title && (
-                  <span className="text-xs font-bold text-[#92400E]">{lesson.unit.title}</span>
+              <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {course?.jlptLevel && <JlptBadge level={course.jlptLevel} prefix="JLPT " />}
+                    {lesson.unit?.title && (
+                      <span className="text-xs font-bold text-[#92400E]">{lesson.unit.title}</span>
+                    )}
+                  </div>
+                  <h1 className="mt-2 text-2xl font-extrabold tracking-tight text-[#1E293B] sm:text-3xl">
+                    {lesson.title}
+                  </h1>
+                  <p className="mt-1.5 text-xs font-semibold text-[#57534E]">
+                    {headerMetaParts.join(' · ')}
+                  </p>
+                </div>
+
+                {totalExportableItems > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => exportLessonMutation.mutate()}
+                    disabled={exportLessonMutation.isPending}
+                    className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border-[1.5px] border-[#1E293B] bg-[#FACC15] px-4 py-2.5 text-xs font-extrabold text-[#1E293B] shadow-[3px_3px_0_#1E293B] transition hover:bg-[#FDE047] active:translate-y-0.5 disabled:opacity-60"
+                  >
+                    {exportLessonMutation.isPending ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Layers className="h-4 w-4" />
+                    )}
+                    <span>
+                      {exportLessonMutation.isPending
+                        ? 'Đang lưu vào Flashcard...'
+                        : 'Lưu cả bài vào Flashcard (FSRS-5)'}
+                    </span>
+                  </button>
                 )}
               </div>
-              <h1 className="mt-2 text-2xl font-extrabold tracking-tight text-[#1E293B] sm:text-3xl">
-                {lesson.title}
-              </h1>
-              <p className="mt-1 text-xs font-semibold text-[#57534E]">
-                Thời lượng ước tính: {lesson.estimatedMinutes} phút · {vocabItems.length} từ vựng ·{' '}
-                {kanjiEntries.length} Kanji · {grammarPoints.length} ngữ pháp
-              </p>
             </section>
 
-            {/* SRS Toast Banner */}
+            {/* 1-Click Lesson SRS Export Feedback Banner */}
+            {exportResult && (
+              <div className="mb-5 flex flex-col justify-between gap-3 rounded-2xl border-[1.5px] border-[#1E293B] bg-[#D1FAE5] px-4 py-3.5 text-sm font-bold text-[#065F46] shadow-[3px_3px_0_#1E293B] sm:flex-row sm:items-center">
+                <span className="flex items-start gap-2 sm:items-center">
+                  <Sparkles className="mt-0.5 h-4 w-4 shrink-0 sm:mt-0" />
+                  <span>
+                    Đã thêm {exportResult.addedCount} thẻ vào bộ &apos;{exportResult.deckName}&apos;
+                    {' '}(bỏ qua {exportResult.skippedCount} thẻ trùng)
+                  </span>
+                </span>
+                <div className="flex shrink-0 items-center gap-3 self-end sm:self-center">
+                  <Link
+                    href={`/srs/review?deckId=${encodeURIComponent(exportResult.deckId)}&focus=1`}
+                    className="kf-btn-ink inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-extrabold"
+                  >
+                    <span>Ôn ngay bộ bài này</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => setExportResult(null)}
+                    className="text-xs font-extrabold underline"
+                  >
+                    Đóng
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {exportError && (
+              <div className="mb-5 flex items-center justify-between gap-3 rounded-xl border-[1.5px] border-[#DC2626] bg-[#FEE2E2] px-4 py-2.5 text-sm font-bold text-[#991B1B]">
+                <span>{exportError}</span>
+                <button
+                  type="button"
+                  onClick={() => setExportError(null)}
+                  className="text-xs font-extrabold underline"
+                >
+                  Đóng
+                </button>
+              </div>
+            )}
+
+            {/* Single-Card SRS Toast Banner */}
             {srsNotice && (
               <div className="mb-5 flex items-center justify-between gap-3 rounded-xl border-[1.5px] border-[#1E293B] bg-[#D1FAE5] px-4 py-2.5 text-sm font-bold text-[#065F46]">
                 <span className="flex items-center gap-2">
-                  <Sparkles className="h-4 w-4" />
+                  <Sparkles className="h-4 w-4 shrink-0" />
                   {srsNotice}
                 </span>
                 <button
@@ -227,12 +563,9 @@ function LessonStudyContent() {
               </div>
             )}
 
-            {/* 4 Study Tabs */}
-            <div
-              role="tablist"
-              className="mb-6 grid grid-cols-2 gap-2.5 sm:grid-cols-4"
-            >
-              {tabs.map((tab) => {
+            {/* Dynamic Non-Empty Study Tabs */}
+            <div role="tablist" className={`mb-6 grid gap-2.5 ${tabGridClass}`}>
+              {visibleTabs.map((tab) => {
                 const Icon = tab.icon;
                 const active = activeTab === tab.id;
                 return (
@@ -241,22 +574,24 @@ function LessonStudyContent() {
                     type="button"
                     role="tab"
                     aria-selected={active}
-                    onClick={() => setActiveTab(tab.id)}
+                    onClick={() => setSelectedTab(tab.id)}
                     className={`flex items-center justify-center gap-2 rounded-xl border-[1.5px] px-3.5 py-3 text-sm font-extrabold transition ${
                       active
                         ? 'border-[#1E293B] bg-[#1E293B] text-white shadow-[3px_3px_0_#FACC15]'
                         : 'border-[#1E293B] bg-white text-[#1E293B] hover:bg-[#FEF6D8]'
                     }`}
                   >
-                    <Icon className="h-4 w-4" />
+                    <Icon className="h-4 w-4 shrink-0" />
                     <span>{tab.label}</span>
-                    <span
-                      className={`rounded-full px-1.5 py-0.5 text-[11px] ${
-                        active ? 'bg-[#FACC15] text-[#1E293B]' : 'bg-[#FBF2D5] text-[#92400E]'
-                      }`}
-                    >
-                      {tab.count}
-                    </span>
+                    {(tab.count > 0 || tab.id !== 'quiz') && (
+                      <span
+                        className={`rounded-full px-1.5 py-0.5 text-[11px] ${
+                          active ? 'bg-[#FACC15] text-[#1E293B]' : 'bg-[#FBF2D5] text-[#92400E]'
+                        }`}
+                      >
+                        {tab.count}
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -265,39 +600,179 @@ function LessonStudyContent() {
             {/* TAB 1: TỪ VỰNG */}
             {activeTab === 'vocab' && (
               <div className="space-y-4">
-                {vocabItems.length === 0 ? (
-                  <div className="kf-card p-6 text-sm text-[#57534E]">
-                    Bài học này chưa có mục từ vựng riêng.
+                {/* In-Lesson Search Filter + Self-Test Recall Toggle */}
+                {vocabItems.length > 0 && (
+                  <div className="kf-card flex flex-col gap-3 bg-white p-3.5 sm:flex-row sm:items-center">
+                    <div className="relative flex-1">
+                      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#57534E]" />
+                      <input
+                        type="search"
+                        value={vocabFilter}
+                        onChange={(e) => setVocabFilter(e.target.value)}
+                        onKeyDown={guardEnter(() => undefined)}
+                        {...imeProps}
+                        placeholder="Lọc từ vựng trong bài (Kanji, Kana, nghĩa Việt, từ loại)..."
+                        aria-label="Lọc từ vựng trong bài"
+                        className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] py-2 pl-9 pr-8 text-sm font-semibold text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:bg-white focus:ring-2 focus:ring-[#FACC15]"
+                      />
+                      {vocabFilter && (
+                        <button
+                          type="button"
+                          onClick={() => setVocabFilter('')}
+                          aria-label="Xóa bộ lọc từ vựng"
+                          className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-[#57534E] hover:bg-[#FBF2D5] hover:text-[#1E293B]"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-end">
+                      {vocabFilter.trim() && (
+                        <span className="text-xs font-bold text-[#57534E]">
+                          {filteredVocab.length}/{vocabItems.length} từ
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        aria-pressed={hideMeanings}
+                        onClick={() => {
+                          setHideMeanings((v) => !v);
+                          setRevealedIds(new Set());
+                        }}
+                        className={`inline-flex items-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3.5 py-2 text-xs font-extrabold transition ${
+                          hideMeanings
+                            ? 'bg-[#1E293B] text-white shadow-[2px_2px_0_#FACC15]'
+                            : 'bg-[#FEF9E7] text-[#1E293B] hover:bg-[#FBF2D5]'
+                        }`}
+                      >
+                        {hideMeanings ? (
+                          <Eye className="h-3.5 w-3.5" />
+                        ) : (
+                          <EyeOff className="h-3.5 w-3.5" />
+                        )}
+                        <span>{hideMeanings ? 'Hiện lại tất cả nghĩa' : 'Ẩn nghĩa (Tự ôn)'}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {filteredVocab.length === 0 ? (
+                  <div className="kf-card p-6 text-sm font-semibold text-[#57534E]">
+                    {vocabFilter.trim()
+                      ? `Không có từ vựng nào khớp với "${vocabFilter.trim()}".`
+                      : 'Bài học này chưa có mục từ vựng riêng.'}
                   </div>
                 ) : (
-                  vocabItems.map((v) => {
+                  filteredVocab.map((v) => {
                     const key = `vocab-${v.id}`;
                     const status = addedKeys[key] ?? (v.inSrs ? 'exists' : undefined);
+                    const isMeaningBlurred = hideMeanings && !revealedIds.has(v.id);
+                    const isUrlHighlighted =
+                      Boolean(urlQuery) &&
+                      (v.word === urlQuery ||
+                        v.word.includes(urlQuery) ||
+                        v.reading === urlQuery);
+                    const posLabel = formatPosBadge(v.partOfSpeech);
+                    const wordSpeechKey = `vocab-word-${v.id}`;
+                    const exSpeechKey = `vocab-ex-${v.id}`;
+
                     return (
                       <article
                         key={v.id}
-                        className="kf-card kf-shadow flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-start"
+                        className={`kf-card kf-shadow flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-start ${
+                          isUrlHighlighted ? 'ring-2 ring-[#FACC15] ring-offset-2 ring-offset-[#FCF9F0]' : ''
+                        }`}
                       >
-                        <div className="space-y-2">
-                          <div className="flex flex-wrap items-baseline gap-3">
+                        <div className="min-w-0 flex-1 space-y-2">
+                          <div className="flex flex-wrap items-center gap-2.5">
                             <span className="jp-furigana text-2xl font-extrabold text-[#1E293B]">
                               <ruby>
                                 {v.word}
                                 {v.reading && v.reading !== v.word && <rt>{v.reading}</rt>}
                               </ruby>
                             </span>
-                            <span className="rounded-md border border-[#E7E0CC] bg-[#FCF9F0] px-2 py-0.5 text-xs font-bold text-[#57534E]">
-                              {v.partOfSpeech}
-                            </span>
+                            <button
+                              type="button"
+                              onClick={() => speakJapanese(wordSpeechKey, v.reading || v.word)}
+                              aria-label={`Nghe phát âm ${v.word}`}
+                              title="Nghe phát âm tiếng Nhật"
+                              className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#1E293B]/30 transition ${
+                                speakingKey === wordSpeechKey
+                                  ? 'bg-[#FACC15] text-[#1E293B]'
+                                  : 'bg-[#FCF9F0] text-[#57534E] hover:bg-[#FEF9E7] hover:text-[#1E293B]'
+                              }`}
+                            >
+                              <Volume2 className="h-4 w-4" />
+                            </button>
+                            {posLabel && (
+                              <span className="rounded-md border border-[#E7E0CC] bg-[#FCF9F0] px-2 py-0.5 text-xs font-bold text-[#57534E]">
+                                {posLabel}
+                              </span>
+                            )}
                             <JlptBadge level={v.jlptLevel} />
                           </div>
-                          <p className="text-base font-bold text-[#1E293B]">{v.meaningVi}</p>
+
+                          {/* Meaning (supports Self-Test Hide/Reveal) */}
+                          <div>
+                            {hideMeanings ? (
+                              <button
+                                type="button"
+                                onClick={() => toggleRevealMeaning(v.id)}
+                                className="group inline-flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-[#1E293B]/40 bg-[#FEF9E7]/70 px-2.5 py-1 text-left transition hover:border-[#1E293B]"
+                              >
+                                <span
+                                  className={`text-base font-bold text-[#1E293B] transition duration-150 ${
+                                    isMeaningBlurred
+                                      ? 'select-none blur-[6px] group-hover:blur-none'
+                                      : ''
+                                  }`}
+                                >
+                                  {v.meaningVi}
+                                </span>
+                                <span className="text-[11px] font-bold text-[#92400E]">
+                                  {isMeaningBlurred ? '(Bấm để xem)' : '(Đã hiện)'}
+                                </span>
+                              </button>
+                            ) : (
+                              <p className="text-base font-bold text-[#1E293B]">{v.meaningVi}</p>
+                            )}
+                          </div>
+
                           {v.exampleJp && (
-                            <div className="rounded-xl border border-[#E7E0CC] bg-[#FCF9F0] px-3.5 py-2.5 text-sm">
-                              <div className="font-medium text-[#1E293B]">{v.exampleJp}</div>
-                              {v.exampleVi && (
-                                <div className="mt-0.5 text-xs text-[#57534E]">{v.exampleVi}</div>
-                              )}
+                            <div className="flex items-start justify-between gap-2.5 rounded-xl border border-[#E7E0CC] bg-[#FCF9F0] px-3.5 py-2.5 text-sm">
+                              <div className="min-w-0 flex-1">
+                                <div className="whitespace-pre-line font-medium leading-relaxed text-[#1E293B]">
+                                  {renderHighlightedJpText(v.exampleJp)}
+                                </div>
+                                {v.exampleVi && (
+                                  <div
+                                    onClick={
+                                      hideMeanings ? () => toggleRevealMeaning(v.id) : undefined
+                                    }
+                                    className={`mt-0.5 whitespace-pre-line text-xs leading-relaxed text-[#57534E] transition duration-150 ${
+                                      isMeaningBlurred
+                                        ? 'cursor-pointer select-none blur-[5px] hover:blur-none'
+                                        : ''
+                                    }`}
+                                  >
+                                    {v.exampleVi}
+                                  </div>
+                                )}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => speakJapanese(exSpeechKey, v.exampleJp!)}
+                                aria-label="Nghe phát âm câu ví dụ"
+                                title="Nghe phát âm câu ví dụ"
+                                className={`mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[#1E293B]/25 transition ${
+                                  speakingKey === exSpeechKey
+                                    ? 'bg-[#FACC15] text-[#1E293B]'
+                                    : 'bg-white text-[#57534E] hover:bg-[#FEF9E7] hover:text-[#1E293B]'
+                                }`}
+                              >
+                                <Volume2 className="h-3.5 w-3.5" />
+                              </button>
                             </div>
                           )}
                         </div>
@@ -305,14 +780,18 @@ function LessonStudyContent() {
                         <button
                           type="button"
                           onClick={() => handleAddVocab(v)}
-                          disabled={addSrsMutation.isPending}
-                          className={`shrink-0 inline-flex items-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3.5 py-2 text-xs font-extrabold transition ${
+                          disabled={Boolean(status) || addSrsMutation.isPending}
+                          className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3.5 py-2 text-xs font-extrabold transition ${
                             status
-                              ? 'bg-[#D1FAE5] text-[#065F46]'
-                              : 'bg-[#FACC15] text-[#1E293B] shadow-[2px_2px_0_#1E293B] hover:bg-[#FDE047]'
+                              ? 'cursor-default bg-[#D1FAE5] text-[#065F46]'
+                              : 'bg-[#FACC15] text-[#1E293B] shadow-[2px_2px_0_#1E293B] hover:bg-[#FDE047] disabled:opacity-60'
                           }`}
                         >
-                          {status ? <Check className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+                          {status ? (
+                            <Check className="h-3.5 w-3.5" />
+                          ) : (
+                            <Plus className="h-3.5 w-3.5" />
+                          )}
                           {status === 'added'
                             ? 'Đã thêm SRS'
                             : status === 'exists'
@@ -326,7 +805,180 @@ function LessonStudyContent() {
               </div>
             )}
 
-            {/* TAB 2: KANJI */}
+            {/* TAB 2: NGỮ PHÁP */}
+            {activeTab === 'grammar' && (
+              <div className="space-y-5">
+                {(grammarPoints.length > 3 || Boolean(grammarFilter)) && (
+                  <div className="kf-card flex items-center gap-3 bg-white p-3.5">
+                    <div className="relative flex-1">
+                      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#57534E]" />
+                      <input
+                        type="search"
+                        value={grammarFilter}
+                        onChange={(e) => setGrammarFilter(e.target.value)}
+                        onKeyDown={guardEnter(() => undefined)}
+                        {...imeProps}
+                        placeholder="Lọc mẫu ngữ pháp trong bài (mẫu câu, cấu trúc, nghĩa Việt)..."
+                        aria-label="Lọc ngữ pháp trong bài"
+                        className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] py-2 pl-9 pr-8 text-sm font-semibold text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:bg-white focus:ring-2 focus:ring-[#FACC15]"
+                      />
+                      {grammarFilter && (
+                        <button
+                          type="button"
+                          onClick={() => setGrammarFilter('')}
+                          aria-label="Xóa bộ lọc ngữ pháp"
+                          className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-[#57534E] hover:bg-[#FBF2D5] hover:text-[#1E293B]"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    {grammarFilter.trim() && (
+                      <span className="shrink-0 text-xs font-bold text-[#57534E]">
+                        {filteredGrammar.length}/{grammarPoints.length} mẫu
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {filteredGrammar.length === 0 ? (
+                  <div className="kf-card p-6 text-sm font-semibold text-[#57534E]">
+                    {grammarFilter.trim()
+                      ? `Không có mẫu ngữ pháp nào khớp với "${grammarFilter.trim()}".`
+                      : 'Bài học này chưa có mục ngữ pháp riêng.'}
+                  </div>
+                ) : (
+                  filteredGrammar.map((g, gIdx) => {
+                    const examples = g.examplesJson ?? g.examples ?? [];
+                    const key = `grammar-${g.id}`;
+                    const status = addedKeys[key] ?? (g.inSrs ? 'exists' : undefined);
+                    const { mainText, noteText } = splitExplanationBlocks(g.explanationVi);
+                    const isUrlHighlighted =
+                      Boolean(urlQuery) &&
+                      (g.title === urlQuery || g.title.includes(urlQuery));
+
+                    return (
+                      <article
+                        key={g.id}
+                        className={`kf-card kf-shadow p-6 ${
+                          isUrlHighlighted ? 'ring-2 ring-[#FACC15] ring-offset-2 ring-offset-[#FCF9F0]' : ''
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div className="flex flex-wrap items-center gap-2.5">
+                            <span className="inline-flex h-7 min-w-7 items-center justify-center rounded-lg border-[1.5px] border-[#1E293B] bg-[#FBF2D5] px-2 text-xs font-extrabold text-[#1E293B]">
+                              {gIdx + 1}
+                            </span>
+                            <h2 className="text-xl font-extrabold text-[#1E293B]">{g.title}</h2>
+                            <JlptBadge level={g.jlptLevel} prefix="JLPT " />
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => handleAddGrammar(g)}
+                            disabled={Boolean(status) || addSrsMutation.isPending}
+                            className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3.5 py-2 text-xs font-extrabold transition ${
+                              status
+                                ? 'cursor-default bg-[#D1FAE5] text-[#065F46]'
+                                : 'bg-[#FACC15] text-[#1E293B] shadow-[2px_2px_0_#1E293B] hover:bg-[#FDE047] disabled:opacity-60'
+                            }`}
+                          >
+                            {status ? (
+                              <Check className="h-3.5 w-3.5" />
+                            ) : (
+                              <Plus className="h-3.5 w-3.5" />
+                            )}
+                            {status === 'added'
+                              ? 'Đã thêm SRS'
+                              : status === 'exists'
+                                ? 'Đã có trong SRS'
+                                : 'Thêm SRS'}
+                          </button>
+                        </div>
+
+                        {/* Styled Structure Block with whitespace-pre-line */}
+                        {g.structure && (
+                          <div className="mt-4 rounded-xl border-[1.5px] border-[#1E293B] bg-[#FBF2D5] px-4 py-3">
+                            <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#92400E]">
+                              Cấu trúc
+                            </div>
+                            <div className="mt-1 whitespace-pre-line text-sm font-extrabold leading-relaxed text-[#1E293B]">
+                              {g.structure}
+                            </div>
+                          </div>
+                        )}
+
+                        <p className="mt-4 text-base font-extrabold text-[#92400E]">
+                          Ý nghĩa: <span className="text-[#1E293B]">{g.meaningVi}</span>
+                        </p>
+
+                        {mainText && (
+                          <div className="mt-2 whitespace-pre-line text-sm leading-relaxed text-[#44403C]">
+                            {mainText}
+                          </div>
+                        )}
+
+                        {noteText && (
+                          <div className="mt-3 rounded-xl border border-[#D97706]/40 bg-[#FEF9E7] px-4 py-3">
+                            <div className="whitespace-pre-line text-sm leading-relaxed text-[#78350F]">
+                              {noteText}
+                            </div>
+                          </div>
+                        )}
+
+                        {examples.length > 0 && (
+                          <div className="mt-5 space-y-2.5 border-t border-[#EFE8D5] pt-4">
+                            <div className="text-xs font-extrabold uppercase tracking-wider text-[#57534E]">
+                              Ví dụ minh họa ({examples.length})
+                            </div>
+                            {examples.map((ex, idx) => {
+                              const exKey = `grammar-ex-${g.id}-${idx}`;
+                              const isSpeaking = speakingKey === exKey;
+                              return (
+                                <div
+                                  key={idx}
+                                  className="flex items-start justify-between gap-3 rounded-xl border border-[#E7E0CC] bg-[#FCF9F0] px-4 py-3"
+                                >
+                                  <div className="min-w-0 flex-1 space-y-1">
+                                    <div className="whitespace-pre-line text-[15px] font-semibold leading-[1.85] text-[#1E293B]">
+                                      {renderHighlightedJpText(ex.jp)}
+                                    </div>
+                                    {ex.reading && (
+                                      <div className="text-xs font-medium text-[#92400E]">
+                                        {ex.reading}
+                                      </div>
+                                    )}
+                                    <div className="text-xs leading-relaxed text-[#57534E]">
+                                      {ex.vi}
+                                    </div>
+                                  </div>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => speakJapanese(exKey, ex.jp)}
+                                    aria-label={`Nghe phát âm ví dụ ${idx + 1}`}
+                                    title="Nghe phát âm tiếng Nhật (ja-JP)"
+                                    className={`mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#1E293B]/30 transition ${
+                                      isSpeaking
+                                        ? 'bg-[#FACC15] text-[#1E293B] shadow-[2px_2px_0_#1E293B]'
+                                        : 'bg-white text-[#57534E] hover:bg-[#FEF9E7] hover:text-[#1E293B]'
+                                    }`}
+                                  >
+                                    <Volume2 className="h-4 w-4" />
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </article>
+                    );
+                  })
+                )}
+              </div>
+            )}
+
+            {/* TAB 3: KANJI */}
             {activeTab === 'kanji' && (
               <div className="grid gap-5 md:grid-cols-2">
                 {kanjiEntries.length === 0 ? (
@@ -403,11 +1055,11 @@ function LessonStudyContent() {
                           <button
                             type="button"
                             onClick={() => handleAddKanji(k)}
-                            disabled={addSrsMutation.isPending}
+                            disabled={Boolean(status) || addSrsMutation.isPending}
                             className={`inline-flex items-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition ${
                               status
-                                ? 'bg-[#D1FAE5] text-[#065F46]'
-                                : 'bg-[#FACC15] text-[#1E293B] shadow-[2px_2px_0_#1E293B] hover:bg-[#FDE047]'
+                                ? 'cursor-default bg-[#D1FAE5] text-[#065F46]'
+                                : 'bg-[#FACC15] text-[#1E293B] shadow-[2px_2px_0_#1E293B] hover:bg-[#FDE047] disabled:opacity-60'
                             }`}
                           >
                             {status ? (
@@ -422,60 +1074,6 @@ function LessonStudyContent() {
                                 : 'Thêm SRS'}
                           </button>
                         </div>
-                      </article>
-                    );
-                  })
-                )}
-              </div>
-            )}
-
-            {/* TAB 3: NGỮ PHÁP */}
-            {activeTab === 'grammar' && (
-              <div className="space-y-5">
-                {grammarPoints.length === 0 ? (
-                  <div className="kf-card p-6 text-sm text-[#57534E]">
-                    Bài học này chưa có mục ngữ pháp riêng.
-                  </div>
-                ) : (
-                  grammarPoints.map((g) => {
-                    const examples = g.examplesJson ?? g.examples ?? [];
-                    return (
-                      <article key={g.id} className="kf-card kf-shadow p-6">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <h2 className="text-xl font-extrabold text-[#1E293B]">{g.title}</h2>
-                          <JlptBadge level={g.jlptLevel} prefix="JLPT " />
-                        </div>
-
-                        <div className="mt-3 rounded-xl border-[1.5px] border-[#1E293B] bg-[#FBF2D5] px-4 py-3 text-sm font-extrabold text-[#1E293B]">
-                          Cấu trúc: {g.structure}
-                        </div>
-
-                        <p className="mt-3 text-sm font-bold text-[#92400E]">
-                          Ý nghĩa: {g.meaningVi}
-                        </p>
-                        <p className="mt-1.5 text-sm leading-relaxed text-[#57534E]">
-                          {g.explanationVi}
-                        </p>
-
-                        {examples.length > 0 && (
-                          <div className="mt-4 space-y-2 border-t border-[#EFE8D5] pt-4">
-                            <div className="text-xs font-extrabold uppercase tracking-wider text-[#57534E]">
-                              Ví dụ minh họa
-                            </div>
-                            {examples.map((ex, idx) => (
-                              <div
-                                key={idx}
-                                className="rounded-xl border border-[#E7E0CC] bg-[#FCF9F0] px-4 py-2.5"
-                              >
-                                <div className="text-sm font-bold text-[#1E293B]">{ex.jp}</div>
-                                {ex.reading && (
-                                  <div className="text-xs text-[#92400E]">{ex.reading}</div>
-                                )}
-                                <div className="mt-0.5 text-xs text-[#57534E]">{ex.vi}</div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
                       </article>
                     );
                   })
@@ -537,11 +1135,20 @@ function LessonStudyContent() {
                     <p className="text-sm text-[#57534E]">
                       Bài học này không có câu hỏi trắc nghiệm. Bạn có thể đánh dấu hoàn thành ngay.
                     </p>
+                    <label className="flex items-center gap-2.5 text-sm font-bold text-[#1E293B]">
+                      <input
+                        type="checkbox"
+                        checked={addToSrs}
+                        onChange={(e) => setAddToSrs(e.target.checked)}
+                        className="h-4 w-4 accent-[#1E293B]"
+                      />
+                      Tự động thêm nội dung bài học vào bộ thẻ FSRS-5 (không trùng lặp)
+                    </label>
                     <button
                       type="button"
                       onClick={() => completeMutation.mutate({ answers: [], addToSrs })}
                       disabled={completeMutation.isPending}
-                      className="kf-btn-ink px-5 py-2.5 text-sm font-extrabold"
+                      className="kf-btn-ink px-5 py-2.5 text-sm font-extrabold disabled:opacity-60"
                     >
                       {completeMutation.isPending ? 'Đang lưu...' : 'Đánh dấu hoàn thành bài học'}
                     </button>
@@ -557,8 +1164,8 @@ function LessonStudyContent() {
                           key={q.id ?? qIdx}
                           className="rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] p-4"
                         >
-                          <div className="text-sm font-extrabold text-[#1E293B]">
-                            Câu {qIdx + 1}: {prompt}
+                          <div className="whitespace-pre-line text-sm font-extrabold leading-relaxed text-[#1E293B]">
+                            Câu {qIdx + 1}: {renderHighlightedJpText(prompt)}
                           </div>
                           <div className="mt-3 grid gap-2 sm:grid-cols-2">
                             {q.options.map((opt, optIdx) => {
@@ -568,7 +1175,8 @@ function LessonStudyContent() {
                                 'border-[#1E293B]/30 bg-white text-[#1E293B] hover:border-[#1E293B]';
                               if (showFeedback) {
                                 if (isCorrect) {
-                                  cls = 'border-[#059669] bg-[#D1FAE5] text-[#065F46] font-extrabold';
+                                  cls =
+                                    'border-[#059669] bg-[#D1FAE5] text-[#065F46] font-extrabold';
                                 } else if (isSelected && !isCorrect) {
                                   cls = 'border-[#DC2626] bg-[#FEE2E2] text-[#991B1B]';
                                 }
@@ -595,7 +1203,7 @@ function LessonStudyContent() {
                             })}
                           </div>
                           {showFeedback && q.explanationVi && (
-                            <p className="mt-2.5 text-xs font-medium text-[#57534E]">
+                            <p className="mt-2.5 whitespace-pre-line text-xs font-medium leading-relaxed text-[#57534E]">
                               Giải thích: {q.explanationVi}
                             </p>
                           )}
@@ -610,7 +1218,7 @@ function LessonStudyContent() {
                         onChange={(e) => setAddToSrs(e.target.checked)}
                         className="h-4 w-4 accent-[#1E293B]"
                       />
-                      Tự động thêm từ vựng & Kanji trong bài vào bộ thẻ FSRS-5 (không trùng lặp)
+                      Tự động thêm nội dung bài học vào bộ thẻ FSRS-5 (không trùng lặp)
                     </label>
 
                     <div className="flex flex-wrap items-center gap-3">
@@ -639,6 +1247,68 @@ function LessonStudyContent() {
                 )}
               </section>
             )}
+
+            {/* Lesson Navigation Footer (← Bài trước / Bài tiếp theo →) */}
+            {(lesson.prevLesson || lesson.nextLesson) && (
+              <nav
+                aria-label="Điều hướng bài học"
+                className="mt-8 grid gap-3 border-t-[1.5px] border-[#1E293B]/15 pt-6 sm:grid-cols-2"
+              >
+                {lesson.prevLesson ? (
+                  <Link
+                    href={`/lessons/${encodeURIComponent(lesson.prevLesson.id)}`}
+                    className="kf-card kf-shadow group flex items-center gap-3 bg-white p-4 transition hover:bg-[#FEF9E7]"
+                  >
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] text-[#1E293B] transition group-hover:-translate-x-0.5 group-hover:bg-[#FACC15]">
+                      <ArrowLeft className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#92400E]">
+                        ← Bài trước
+                      </div>
+                      <div className="mt-0.5 truncate text-sm font-extrabold text-[#1E293B]">
+                        {lesson.prevLesson.title}
+                      </div>
+                      {lesson.prevLesson.unitTitle &&
+                        lesson.prevLesson.unitTitle !== lesson.unit?.title && (
+                          <div className="truncate text-[11px] font-semibold text-[#57534E]">
+                            {lesson.prevLesson.unitTitle}
+                          </div>
+                        )}
+                    </div>
+                  </Link>
+                ) : (
+                  <div className="hidden sm:block" />
+                )}
+
+                {lesson.nextLesson ? (
+                  <Link
+                    href={`/lessons/${encodeURIComponent(lesson.nextLesson.id)}`}
+                    className="kf-card kf-shadow group flex items-center justify-end gap-3 bg-white p-4 text-right transition hover:bg-[#FEF9E7]"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#92400E]">
+                        Bài tiếp theo →
+                      </div>
+                      <div className="mt-0.5 truncate text-sm font-extrabold text-[#1E293B]">
+                        {lesson.nextLesson.title}
+                      </div>
+                      {lesson.nextLesson.unitTitle &&
+                        lesson.nextLesson.unitTitle !== lesson.unit?.title && (
+                          <div className="truncate text-[11px] font-semibold text-[#57534E]">
+                            {lesson.nextLesson.unitTitle}
+                          </div>
+                        )}
+                    </div>
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-[1.5px] border-[#1E293B] bg-[#FACC15] text-[#1E293B] transition group-hover:translate-x-0.5">
+                      <ArrowRight className="h-4 w-4" />
+                    </div>
+                  </Link>
+                ) : (
+                  <div className="hidden sm:block" />
+                )}
+              </nav>
+            )}
           </>
         )}
       </main>
@@ -649,7 +1319,21 @@ function LessonStudyContent() {
 export default function LessonPage() {
   return (
     <RequireAuth>
-      <LessonStudyContent />
+      <Suspense
+        fallback={
+          <div className="min-h-screen bg-[#FCF9F0] text-[#1E293B]">
+            <AppNavbar />
+            <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
+              <div className="space-y-4">
+                <div className="h-32 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-[#FBF2D5]" />
+                <div className="h-72 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white" />
+              </div>
+            </main>
+          </div>
+        }
+      >
+        <LessonStudyContent />
+      </Suspense>
     </RequireAuth>
   );
 }

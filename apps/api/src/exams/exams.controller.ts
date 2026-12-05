@@ -1,11 +1,13 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Headers,
   HttpCode,
   HttpStatus,
   Param,
+  Patch,
   Post,
   Put,
   Query,
@@ -22,11 +24,15 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { OptionalJwtAuthGuard } from '../auth/optional-jwt-auth.guard';
 import { ok } from '../common/api-response';
 import {
+  CreateExamNoteDto,
+  ExportExamNotesSrsDto,
   ExportExamSrsDto,
+  ListExamNotesQueryDto,
   ListExamsQueryDto,
   ListMyAttemptsQueryDto,
   SaveExamAnswersDto,
   StartExamDto,
+  UpdateExamNoteDto,
 } from './dto/exams.dto';
 import { ExamsService } from './exams.service';
 
@@ -153,6 +159,114 @@ export class ExamsController {
       userId,
       dto ?? {},
     );
+    return ok(data);
+  }
+
+  // ======================================================
+  // Exam Word Notes & Batch FSRS-5 Deck Export
+  // ======================================================
+
+  @Get(':examId/notes')
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({
+    summary: 'Lấy danh sách Sổ từ vựng đã ghim của người dùng trong đề thi và bộ thẻ SRS liên kết',
+  })
+  async getExamNotes(
+    @Param('examId') examId: string,
+    @CurrentUser('id') userId: string,
+    @Query() query: ListExamNotesQueryDto,
+  ) {
+    const data = await this.examsService.getExamNotes(examId, userId, query ?? {});
+    return ok(data);
+  }
+
+  @Post(':examId/notes')
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({
+    summary:
+      'Ghim một từ/cụm từ vào Sổ từ của đề thi (tự động chống trùng; tắt autoEnrich trong chế độ Strict)',
+  })
+  async createExamNote(
+    @Param('examId') examId: string,
+    @CurrentUser('id') userId: string,
+    @Body() dto: CreateExamNoteDto,
+  ) {
+    const data = await this.examsService.createExamNote(examId, userId, dto);
+    return ok(data);
+  }
+
+  @Post(':examId/notes/enrich')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({
+    summary:
+      'Tự động bổ sung lemma, cách đọc Hiragana và nghĩa từ điển hàng loạt cho các từ chưa được tra (ví dụ ghim trong Strict mode)',
+  })
+  async enrichExamNotes(
+    @Param('examId') examId: string,
+    @CurrentUser('id') userId: string,
+  ) {
+    const data = await this.examsService.enrichExamNotes(examId, userId);
+    return ok(data);
+  }
+
+  @Post(':examId/notes/export-srs')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({
+    summary:
+      'Xuất hàng loạt Sổ từ của đề thi sang bộ thẻ Flashcard FSRS-5 riêng (idempotent, hỗ trợ sửa nhanh trước khi xuất)',
+  })
+  async exportExamNotesToSrs(
+    @Param('examId') examId: string,
+    @CurrentUser('id') userId: string,
+    @Body() dto: ExportExamNotesSrsDto,
+  ) {
+    const data = await this.examsService.exportExamNotesToSrs(
+      examId,
+      userId,
+      dto ?? {},
+    );
+    return ok(data);
+  }
+
+  @Patch(':examId/notes/:noteId')
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({
+    summary: 'Cập nhật nội dung một từ trong Sổ từ của đề thi',
+  })
+  async updateExamNote(
+    @Param('examId') examId: string,
+    @Param('noteId') noteId: string,
+    @CurrentUser('id') userId: string,
+    @Body() dto: UpdateExamNoteDto,
+  ) {
+    const data = await this.examsService.updateExamNote(
+      examId,
+      noteId,
+      userId,
+      dto,
+    );
+    return ok(data);
+  }
+
+  @Delete(':examId/notes/:noteId')
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({
+    summary: 'Xóa một từ khỏi Sổ từ của đề thi',
+  })
+  async deleteExamNote(
+    @Param('examId') examId: string,
+    @Param('noteId') noteId: string,
+    @CurrentUser('id') userId: string,
+  ) {
+    const data = await this.examsService.deleteExamNote(examId, noteId, userId);
     return ok(data);
   }
 }

@@ -1,7 +1,11 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { ApiException } from '../common/http-exception.filter';
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  EnrichComponentMatchDto,
+  EnrichTermResponseDto,
+} from './dto/dictionary.dto';
 
 interface RawDictRow {
   id: string;
@@ -35,10 +39,64 @@ export interface DictEntryView {
 
 const KANJI_REGEX = /[\u4e00-\u9faf\u3400-\u4dbf]/g;
 const VALID_LEVELS = new Set(['N5', 'N4', 'N3', 'N2', 'N1']);
+const WRAPPER_BRACKETS_RE = /[【】「」『』（）()［］\[\]]/g;
+const EDGE_PUNCT_RE = /^[、。,.!?！？・\s　]+|[、。,.!?！？・\s　]+$/g;
+const ENRICH_TIMEOUT_MS = 3000;
+const IGNORED_COMPONENT_POS = new Set([
+  'punctuation',
+  '補助記号',
+  '記号',
+  '空白',
+  '助詞',
+  '助動詞',
+  'particle',
+  'auxiliary',
+]);
+
+interface NlpEnrichToken {
+  surface?: string;
+  lemma?: string;
+  reading?: string;
+  pos?: string;
+}
+
+interface NlpEnrichResponse {
+  surface?: string;
+  lemma?: string;
+  reading?: string;
+  surface_reading?: string;
+  pos?: string;
+  ruby_segments?: Array<{ text?: string; furigana?: string | null }>;
+  tokens?: NlpEnrichToken[];
+}
+
+export function normalizeJapaneseTerm(raw: string): string {
+  return (raw ?? '')
+    .trim()
+    .replace(WRAPPER_BRACKETS_RE, '')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(EDGE_PUNCT_RE, '')
+    .trim()
+    .slice(0, 200);
+}
 
 @Injectable()
 export class DictionaryService {
+  private readonly logger = new Logger(DictionaryService.name);
+
   constructor(private readonly prisma: PrismaService) {}
+
+  private getAiNlpUrl(): string {
+    return (process.env.AI_NLP_URL || 'http://127.0.0.1:8000').replace(
+      /\/+$/,
+      '',
+    );
+  }
+
+  private getInternalApiKey(): string {
+    return process.env.INTERNAL_API_KEY || 'dev-internal-shared-secret';
+  }
 
   async search(params: { q?: string; level?: string; limit?: number }) {
     const q = (params.q ?? '').trim();
@@ -160,6 +218,266 @@ export class DictionaryService {
       matches: mapped,
       componentKanji,
     };
+  }
+
+  async enrichTerm(rawText: string): Promise<EnrichTermResponseDto> {
+    const cleaned = normalizeJapaneseTerm(rawText);
+    if (!cleaned) {
+      return {
+        surface: '',
+        lemma: '',
+        reading: '',
+        surfaceReading: '',
+        pos: null,
+        jlptLevel: null,
+        dictFound: false,
+        dictEntryId: null,
+        meaningsVi: [],
+        meaningsEn: [],
+        componentMatches: [],
+        componentKanji: [],
+        enrichmentSource: 'fallback',
+      };
+    }
+
+    const nlpData = await this.callAiNlpEnrichTerm(cleaned);
+    const nlpUsed = Boolean(nlpData);
+
+    const surface = (nlpData?.surface?.trim() || cleaned).slice(0, 200);
+    const lemma = (nlpData?.lemma?.trim() || surface).slice(0, 200);
+    const nlpReading = (nlpData?.reading?.trim() || '').slice(0, 255);
+    const nlpSurfaceReading = (
+      nlpData?.surface_reading?.trim() ||
+      nlpReading ||
+      ''
+    ).slice(0, 255);
+    const nlpPos = nlpData?.pos?.trim() ? nlpData.pos.trim().slice(0, 30) : null;
+    const nlpTokens = Array.isArray(nlpData?.tokens) ? nlpData.tokens : [];
+
+    const exactCandidates = Array.from(
+      new Set([lemma, surface, cleaned].filter((v) => v.length > 0)),
+    );
+
+    const exactDictRows = await this.prisma.dictEntry.findMany({
+      where: {
+        OR: [
+          { lemma: { in: exactCandidates } },
+          { reading: { in: exactCandidates } },
+          ...exactCandidates.map((c) => ({ kanjiForms: { has: c } })),
+          ...exactCandidates.map((c) => ({ kanaForms: { has: c } })),
+        ],
+      },
+      orderBy: [{ frequencyRank: 'asc' }, { lemma: 'asc' }],
+      take: 10,
+    });
+
+    const bestDictRow = this.pickBestExactDictEntry(
+      exactDictRows,
+      lemma,
+      surface,
+    );
+    const exactDict = bestDictRow ? this.mapPrismaEntry(bestDictRow) : null;
+
+    let exactVocab: {
+      dictEntryId: string | null;
+      word: string;
+      reading: string;
+      meaningVi: string;
+      partOfSpeech: string;
+      jlptLevel: string;
+    } | null = null;
+
+    if (!exactDict) {
+      const vocabRows = await this.prisma.vocabItem.findMany({
+        where: {
+          OR: [
+            { word: { in: exactCandidates } },
+            { reading: { in: exactCandidates } },
+          ],
+        },
+        select: {
+          dictEntryId: true,
+          word: true,
+          reading: true,
+          meaningVi: true,
+          partOfSpeech: true,
+          jlptLevel: true,
+        },
+        take: 6,
+      });
+
+      exactVocab =
+        vocabRows.find((v) => v.word === lemma) ??
+        vocabRows.find((v) => v.word === surface) ??
+        vocabRows.find((v) => v.reading === lemma) ??
+        vocabRows[0] ??
+        null;
+    }
+
+    // Exact lookup of component tokens for compound hints
+    const componentCandidates: string[] = [];
+    const seenComp = new Set<string>(exactCandidates);
+    for (const token of nlpTokens) {
+      const tokenPos = (token.pos ?? '').trim();
+      if (IGNORED_COMPONENT_POS.has(tokenPos)) continue;
+      for (const rawCandidate of [token.lemma, token.surface]) {
+        const candidate = (rawCandidate ?? '').trim();
+        if (!candidate || seenComp.has(candidate)) continue;
+        // Skip single pure Hiragana character noise
+        if (candidate.length === 1 && /^[\u3040-\u309f]$/.test(candidate)) {
+          continue;
+        }
+        seenComp.add(candidate);
+        componentCandidates.push(candidate);
+      }
+    }
+
+    const kanjiChars = this.extractKanjiChars(`${lemma}${surface}`);
+    const [componentDictRows, componentKanji] = await Promise.all([
+      componentCandidates.length > 0
+        ? this.prisma.dictEntry.findMany({
+            where: {
+              lemma: { in: componentCandidates.slice(0, 12) },
+            },
+            orderBy: [{ frequencyRank: 'asc' }, { lemma: 'asc' }],
+            take: 12,
+          })
+        : Promise.resolve([]),
+      this.loadKanjiEntries(kanjiChars),
+    ]);
+
+    const compByLemma = new Map<string, EnrichComponentMatchDto>();
+    for (const row of componentDictRows) {
+      if (!compByLemma.has(row.lemma)) {
+        const mapped = this.mapPrismaEntry(row);
+        compByLemma.set(row.lemma, {
+          id: mapped.id,
+          lemma: mapped.lemma,
+          reading: mapped.reading,
+          meaningsVi: mapped.meaningsVi,
+          meaningsEn: mapped.meaningsEn,
+          jlptLevel: mapped.jlptLevel,
+        });
+      }
+    }
+    const componentMatches: EnrichComponentMatchDto[] = [];
+    for (const cand of componentCandidates) {
+      const hit = compByLemma.get(cand);
+      if (hit) {
+        componentMatches.push(hit);
+        if (componentMatches.length >= 8) break;
+      }
+    }
+
+    const dictFound = Boolean(exactDict || exactVocab);
+    const dictEntryId = exactDict?.id ?? exactVocab?.dictEntryId ?? null;
+    const meaningsVi = exactDict
+      ? exactDict.meaningsVi
+      : exactVocab?.meaningVi
+        ? [exactVocab.meaningVi]
+        : [];
+    const meaningsEn = exactDict ? exactDict.meaningsEn : [];
+    const finalReading =
+      nlpReading || exactDict?.reading || exactVocab?.reading || '';
+    const finalSurfaceReading = nlpSurfaceReading || finalReading;
+    const finalPos =
+      nlpPos ||
+      exactDict?.partOfSpeech?.[0] ||
+      exactVocab?.partOfSpeech ||
+      null;
+    const finalJlptLevel =
+      exactDict?.jlptLevel ?? exactVocab?.jlptLevel ?? null;
+
+    let enrichmentSource: EnrichTermResponseDto['enrichmentSource'] = 'fallback';
+    if (exactDict) {
+      enrichmentSource = nlpUsed ? 'nlp+dict' : 'dict';
+    } else if (exactVocab) {
+      enrichmentSource = nlpUsed ? 'nlp+vocab' : 'vocab';
+    } else if (nlpUsed) {
+      enrichmentSource = 'nlp';
+    }
+
+    return {
+      surface,
+      lemma,
+      reading: finalReading,
+      surfaceReading: finalSurfaceReading,
+      pos: finalPos ? finalPos.slice(0, 30) : null,
+      jlptLevel: finalJlptLevel,
+      dictFound,
+      dictEntryId,
+      meaningsVi,
+      meaningsEn,
+      componentMatches,
+      componentKanji,
+      enrichmentSource,
+    };
+  }
+
+  private async callAiNlpEnrichTerm(
+    text: string,
+  ): Promise<NlpEnrichResponse | null> {
+    const url = `${this.getAiNlpUrl()}/internal/nlp/enrich-term`;
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-internal-api-key': this.getInternalApiKey(),
+        },
+        body: JSON.stringify({ text }),
+        signal: AbortSignal.timeout(ENRICH_TIMEOUT_MS),
+      });
+
+      if (!response.ok) {
+        this.logger.warn(
+          `AI-NLP enrich-term returned HTTP ${response.status} for "${text}"`,
+        );
+        return null;
+      }
+
+      const payload = (await response.json()) as NlpEnrichResponse;
+      return payload && typeof payload === 'object' ? payload : null;
+    } catch (err) {
+      this.logger.warn(
+        `AI-NLP enrich-term unavailable (${
+          err instanceof Error ? err.message : String(err)
+        }); falling back to exact DB lookup`,
+      );
+      return null;
+    }
+  }
+
+  private pickBestExactDictEntry<
+    T extends {
+      lemma: string;
+      reading: string;
+      kanjiForms: string[];
+      kanaForms: string[];
+      frequencyRank: number | null;
+    },
+  >(rows: T[], lemma: string, surface: string): T | null {
+    if (rows.length === 0) return null;
+
+    const scoreRow = (row: T): number => {
+      if (row.lemma === lemma) return 0;
+      if (row.lemma === surface) return 1;
+      if (row.kanjiForms.includes(lemma)) return 2;
+      if (row.kanjiForms.includes(surface)) return 3;
+      if (row.kanaForms.includes(lemma)) return 4;
+      if (row.reading === lemma) return 5;
+      if (row.kanaForms.includes(surface)) return 6;
+      if (row.reading === surface) return 7;
+      return 8;
+    };
+
+    return [...rows].sort((a, b) => {
+      const diff = scoreRow(a) - scoreRow(b);
+      if (diff !== 0) return diff;
+      const freqA = a.frequencyRank ?? Number.MAX_SAFE_INTEGER;
+      const freqB = b.frequencyRank ?? Number.MAX_SAFE_INTEGER;
+      return freqA - freqB;
+    })[0];
   }
 
   async getKanjiDetail(rawChar: string) {
