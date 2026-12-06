@@ -134,34 +134,41 @@ export class CurriculumService {
   }
 
   async listCourses(userId?: string) {
-    const courses = await this.prisma.course.findMany({
-      where: { isPublished: true },
-      orderBy: { sortOrder: 'asc' },
-      include: {
-        units: {
-          orderBy: { sortOrder: 'asc' },
-          include: {
-            lessons: {
-              select: { id: true },
-              orderBy: { sortOrder: 'asc' },
+    const [courses, progressRows] = await Promise.all([
+      this.prisma.course.findMany({
+        where: { isPublished: true },
+        orderBy: { sortOrder: 'asc' },
+        select: {
+          id: true,
+          code: true,
+          title: true,
+          description: true,
+          jlptLevel: true,
+          sortOrder: true,
+          units: {
+            select: {
+              id: true,
+              lessons: {
+                select: { id: true },
+              },
             },
           },
         },
-      },
-    });
+      }),
+      userId
+        ? this.prisma.userLessonProgress.findMany({
+            where: { userId },
+            select: { lessonId: true, status: true },
+          })
+        : Promise.resolve([]),
+    ]);
 
     const completedSet = new Set<string>();
     const inProgressSet = new Set<string>();
 
-    if (userId) {
-      const progressRows = await this.prisma.userLessonProgress.findMany({
-        where: { userId },
-        select: { lessonId: true, status: true },
-      });
-      for (const row of progressRows) {
-        if (row.status === 'completed') completedSet.add(row.lessonId);
-        else inProgressSet.add(row.lessonId);
-      }
+    for (const row of progressRows) {
+      if (row.status === 'completed') completedSet.add(row.lessonId);
+      else inProgressSet.add(row.lessonId);
     }
 
     return courses.map((course) => {
@@ -259,6 +266,12 @@ export class CurriculumService {
             userId
               ? this.prisma.userLessonProgress.findMany({
                   where: { userId, lessonId: { in: lessonIds } },
+                  select: {
+                    lessonId: true,
+                    status: true,
+                    quizScore: true,
+                    completedAt: true,
+                  },
                 })
               : Promise.resolve([]),
           ])

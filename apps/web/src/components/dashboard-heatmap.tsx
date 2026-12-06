@@ -1,0 +1,289 @@
+'use client';
+
+import { memo, useMemo, useState } from 'react';
+import { CalendarDays } from 'lucide-react';
+import type { HeatmapEntryDto } from '@/lib/types';
+
+const HEATMAP_LEVEL_CLASSES: Record<number, string> = {
+  0: 'bg-[#F3EDE0] border-[#E5DEC9]',
+  1: 'bg-[#FEF08A] border-[#D97706]/40',
+  2: 'bg-[#FACC15] border-[#B45309]/60',
+  3: 'bg-[#34D399] border-[#047857]/60',
+  4: 'bg-[#059669] border-[#064E3B]',
+};
+
+const WEEKDAY_ROW_LABELS: (string | null)[] = ['T2', null, 'T4', null, 'T6', null, 'CN'];
+const LEGEND_LEVELS = [0, 1, 2, 3, 4] as const;
+
+export interface HeatmapCell {
+  date: string;
+  count: number;
+  xpEarned: number;
+  srsReviews: number;
+  minutesStudied: number;
+  level: 0 | 1 | 2 | 3 | 4;
+  isPadding?: boolean;
+}
+
+function formatDateYmd(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function formatDateVi(ymd: string): string {
+  const parts = ymd.split('-');
+  if (parts.length !== 3) return ymd;
+  return `${parts[2]}/${parts[1]}/${parts[0]}`;
+}
+
+export function buildHeatmapWeeks(
+  entries: HeatmapEntryDto[],
+  days = 180,
+): {
+  weeks: HeatmapCell[][];
+  monthLabels: { weekIndex: number; label: string }[];
+} {
+  const byDate = new Map<string, HeatmapEntryDto>();
+  for (const e of entries) {
+    if (e?.date) {
+      byDate.set(e.date.slice(0, 10), e);
+    }
+  }
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const totalDays = Math.max(28, Math.min(365, days));
+  const start = new Date(today);
+  start.setDate(today.getDate() - (totalDays - 1));
+
+  // Align start back to Monday (0=Mon .. 6=Sun)
+  const jsDay = start.getDay(); // 0=Sun..6=Sat
+  const mondayOffset = (jsDay + 6) % 7;
+  const gridStart = new Date(start);
+  gridStart.setDate(start.getDate() - mondayOffset);
+
+  const weeks: HeatmapCell[][] = [];
+  const monthLabels: { weekIndex: number; label: string }[] = [];
+  let lastMonth = -1;
+
+  const cursor = new Date(gridStart);
+  let weekIdx = 0;
+
+  while (cursor <= today || weeks.length === 0) {
+    const col: HeatmapCell[] = [];
+    for (let row = 0; row < 7; row += 1) {
+      const ymd = formatDateYmd(cursor);
+      const isBeforeRange = cursor < start;
+      const isAfterToday = cursor > today;
+      const hit = byDate.get(ymd);
+
+      if (row === 0 && !isAfterToday) {
+        const m = cursor.getMonth();
+        if (m !== lastMonth) {
+          monthLabels.push({ weekIndex: weekIdx, label: `Th${m + 1}` });
+          lastMonth = m;
+        }
+      }
+
+      col.push({
+        date: ymd,
+        count: hit?.count ?? 0,
+        xpEarned: hit?.xpEarned ?? 0,
+        srsReviews: hit?.srsReviews ?? 0,
+        minutesStudied: hit?.minutesStudied ?? 0,
+        level: (hit?.level ?? 0) as 0 | 1 | 2 | 3 | 4,
+        isPadding: isBeforeRange || isAfterToday,
+      });
+      cursor.setDate(cursor.getDate() + 1);
+    }
+    weeks.push(col);
+    weekIdx += 1;
+    if (weekIdx > 60) break;
+  }
+
+  return { weeks, monthLabels };
+}
+
+interface HeatmapGridProps {
+  weeks: HeatmapCell[][];
+  monthByWeekIdx: Map<number, string>;
+  onHoverCell: (cell: HeatmapCell) => void;
+}
+
+const HeatmapGrid = memo(function HeatmapGrid({
+  weeks,
+  monthByWeekIdx,
+  onHoverCell,
+}: HeatmapGridProps) {
+  return (
+    <div className="kf-scroll-x mt-4 max-w-full overflow-x-auto pb-1">
+      <div className="w-full min-w-[430px]">
+        {/* Month Labels aligned to responsive CSS Grid */}
+        <div className="mb-1.5 flex items-end gap-1.5">
+          <div className="w-5 shrink-0" aria-hidden="true" />
+          <div
+            className="grid flex-1 gap-[3px] text-[10px] font-bold text-[#57534E]"
+            style={{
+              gridTemplateColumns: `repeat(${weeks.length}, minmax(11px, 1fr))`,
+            }}
+          >
+            {weeks.map((_, wIdx) => (
+              <div key={wIdx} className="overflow-visible whitespace-nowrap text-left">
+                {monthByWeekIdx.get(wIdx) || ''}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Weekday Labels + Heatmap Matrix */}
+        <div className="flex gap-1.5">
+          <div className="grid w-5 shrink-0 grid-rows-7 gap-[3px] text-[10px] font-bold text-[#57534E]">
+            {WEEKDAY_ROW_LABELS.map((lbl, rowIdx) => (
+              <span key={rowIdx} className="flex items-center leading-none">
+                {lbl || ''}
+              </span>
+            ))}
+          </div>
+
+          <div
+            className="grid flex-1 gap-[3px]"
+            style={{
+              gridTemplateColumns: `repeat(${weeks.length}, minmax(11px, 1fr))`,
+            }}
+          >
+            {weeks.map((week, wIdx) => (
+              <div key={wIdx} className="grid grid-rows-7 gap-[3px]">
+                {week.map((cell) => {
+                  if (cell.isPadding) {
+                    return (
+                      <div
+                        key={cell.date}
+                        className="aspect-square w-full rounded-[3px] bg-transparent"
+                      />
+                    );
+                  }
+                  const colorCls =
+                    HEATMAP_LEVEL_CLASSES[cell.level] || HEATMAP_LEVEL_CLASSES[0];
+                  const tooltipText = `${formatDateVi(cell.date)} · ${cell.xpEarned} XP · ${cell.srsReviews} lượt thẻ · ${cell.minutesStudied} phút`;
+                  return (
+                    <button
+                      key={cell.date}
+                      type="button"
+                      title={tooltipText}
+                      aria-label={tooltipText}
+                      onMouseEnter={() => onHoverCell(cell)}
+                      onFocus={() => onHoverCell(cell)}
+                      onClick={() => onHoverCell(cell)}
+                      className={`aspect-square w-full rounded-[3px] border transition-transform duration-150 ease-out hover:scale-125 focus:outline-none focus:ring-2 focus:ring-[#1E293B] ${colorCls}`}
+                    />
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+});
+
+export interface ActivityHeatmapProps {
+  entries: HeatmapEntryDto[];
+  days?: number;
+  totalActiveDays: number;
+  currentStreak: number;
+  isLoading: boolean;
+}
+
+function ActivityHeatmapInner({
+  entries,
+  days = 180,
+  totalActiveDays,
+  currentStreak,
+  isLoading,
+}: ActivityHeatmapProps) {
+  const [hoveredCell, setHoveredCell] = useState<HeatmapCell | null>(null);
+
+  const { weeks: heatmapWeeks, monthLabels: heatmapMonths } = useMemo(
+    () => buildHeatmapWeeks(entries, days),
+    [entries, days],
+  );
+
+  const monthByWeekIdx = useMemo(() => {
+    const map = new Map<number, string>();
+    for (const m of heatmapMonths) {
+      map.set(m.weekIndex, m.label);
+    }
+    return map;
+  }, [heatmapMonths]);
+
+  return (
+    <section className="kf-card kf-shadow flex min-w-0 flex-col justify-between p-4 sm:p-6">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h2 className="flex items-center gap-2 text-base font-extrabold text-[#1E293B]">
+              <CalendarDays className="h-4.5 w-4.5 shrink-0 text-[#059669]" />
+              Lịch hoạt động (6 tháng gần nhất)
+            </h2>
+            <p className="mt-0.5 text-xs font-medium text-[#57534E]">
+              Rê chuột hoặc bấm từng ô để xem XP và số lượt ôn thẻ trong ngày.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-extrabold">
+            <span className="rounded-full border border-[#1E293B] bg-[#D1FAE5] px-2.5 py-0.5 text-[#065F46]">
+              {totalActiveDays} ngày học
+            </span>
+            <span className="rounded-full border border-[#1E293B] bg-[#FEF3C7] px-2.5 py-0.5 text-[#92400E]">
+              Chuỗi {currentStreak}d
+            </span>
+          </div>
+        </div>
+
+        {isLoading ? (
+          <div className="mt-4 h-36 animate-pulse rounded-2xl bg-[#FCF9F0]" />
+        ) : (
+          <HeatmapGrid
+            weeks={heatmapWeeks}
+            monthByWeekIdx={monthByWeekIdx}
+            onHoverCell={setHoveredCell}
+          />
+        )}
+      </div>
+
+      {/* Footer: Hover Detail + Intensity Legend */}
+      {!isLoading && (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#EFE8D5] pt-3 text-xs">
+          <div className="font-semibold text-[#57534E]">
+            {hoveredCell ? (
+              <span>
+                <strong className="text-[#1E293B]">{formatDateVi(hoveredCell.date)}</strong>:{' '}
+                <strong className="text-[#065F46]">{hoveredCell.xpEarned} XP</strong> ·{' '}
+                {hoveredCell.srsReviews} thẻ · {hoveredCell.minutesStudied} phút
+              </span>
+            ) : (
+              <span>Rê chuột vào một ô để xem thống kê chi tiết ngày học.</span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#57534E]">
+            <span>Ít</span>
+            {LEGEND_LEVELS.map((lvl) => (
+              <span
+                key={lvl}
+                className={`inline-block h-3 w-3 rounded-[3px] border ${HEATMAP_LEVEL_CLASSES[lvl]}`}
+              />
+            ))}
+            <span>Nhiều</span>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+export const ActivityHeatmap = memo(ActivityHeatmapInner);
+ActivityHeatmap.displayName = 'ActivityHeatmap';

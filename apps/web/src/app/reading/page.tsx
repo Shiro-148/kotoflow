@@ -1,14 +1,14 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useEffect, useMemo, useState } from 'react';
+import { memo, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
   ArrowRight,
   BookOpenText,
   CheckCircle2,
-  ChevronDown,
   Clock,
   FileText,
   Headphones,
@@ -29,7 +29,7 @@ import {
   ReadingWordLookupPanel,
   type SelectedReadingWord,
 } from '@/components/furigana-token';
-import { RoleplayShadowingPanel } from '@/components/roleplay-shadowing-panel';
+import { PaginationBar } from '@/components/pagination-bar';
 import { JlptBadge } from '@/components/ui-helpers';
 import { useImeGuard } from '@/hooks/use-ime-guard';
 import { ApiError, readingApi } from '@/lib/api';
@@ -38,7 +38,56 @@ import type {
   JlptLevel,
   ReadingAnalyzeResultDto,
   ReadingArticleSummaryDto,
+  ReadingSentenceDto,
+  ReadingTokenDto,
 } from '@/lib/types';
+
+function RoleplayPanelSkeleton() {
+  return (
+    <div className="space-y-4 sm:space-y-5" aria-label="Đang tải Roleplay Shadowing Studio">
+      <div className="kf-card kf-shadow bg-[#FEF9E7] p-4 sm:p-5">
+        <div className="h-5 w-48 animate-pulse rounded-full bg-[#FACC15]/55" />
+        <div className="mt-3 h-4 w-3/4 max-w-lg animate-pulse rounded-lg bg-[#1E293B]/10" />
+      </div>
+      <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-[290px_1fr]">
+        <div className="kf-card kf-shadow p-4">
+          <div className="h-5 w-36 animate-pulse rounded-lg bg-[#FBF2D5]" />
+          <div className="mt-4 space-y-2.5">
+            <div className="h-14 animate-pulse rounded-xl bg-[#FCF9F0]" />
+            <div className="h-14 animate-pulse rounded-xl bg-[#FCF9F0]" />
+            <div className="h-14 animate-pulse rounded-xl bg-[#FCF9F0]" />
+          </div>
+        </div>
+        <div className="kf-card kf-shadow p-4 sm:p-6">
+          <div className="h-12 animate-pulse rounded-xl bg-[#FCF9F0]" />
+          <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+            {[1, 2, 3, 4].map((i) => (
+              <div
+                key={i}
+                className="h-44 animate-pulse rounded-2xl border border-[#E7E0CC] bg-[#FCF9F0]"
+              />
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const RoleplayShadowingPanel = dynamic(
+  () => import('@/components/roleplay-shadowing-panel').then((mod) => mod.RoleplayShadowingPanel),
+  {
+    ssr: false,
+    loading: () => <RoleplayPanelSkeleton />,
+  },
+);
+
+let roleplayModulePreloaded = false;
+function preloadRoleplayPanel() {
+  if (roleplayModulePreloaded) return;
+  roleplayModulePreloaded = true;
+  void import('@/components/roleplay-shadowing-panel');
+}
 
 type StudioTab = 'passages' | 'roleplay';
 type PassagesSubTab = 'library' | 'analyzer';
@@ -50,7 +99,14 @@ const FORMAT_FILTERS = [
   { key: 'article', label: 'Bài đọc' },
 ] as const;
 
-const PASSAGES_PAGE_SIZE = 24;
+const DEFAULT_PASSAGES_PAGE_SIZE = 12;
+const PASSAGES_PAGE_SIZE_OPTIONS = [12, 24];
+
+function parsePositivePageParam(raw: string | null): number {
+  if (!raw) return 1;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed >= 1 ? parsed : 1;
+}
 
 const TOPIC_LABELS_VI: Record<string, string> = {
   daily_life: 'Đời sống',
@@ -130,6 +186,159 @@ function formatDurationMinutes(totalSeconds: number): string {
   return `${Math.round(mins)} phút`;
 }
 
+const ReadingArticleCard = memo(function ReadingArticleCard({
+  article,
+}: {
+  article: ReadingArticleSummaryDto;
+}) {
+  const banner = levelBannerStyle(article.jlptLevel);
+  const isDialogue = article.contentFormat === 'dialogue';
+  const isCompleted = article.userProgress?.status === 'completed';
+  const shadowingCount = article.userProgress?.shadowingCount ?? 0;
+  const isNativeAudio = Boolean(article.audioUrl && article.audioUrl.includes('/media/readings/'));
+
+  return (
+    <article className="kf-card kf-cv-card kf-card-interactive flex min-w-0 flex-col justify-between p-4 hover:shadow-[4px_4px_0_#1E293B] sm:p-5">
+      <div className="min-w-0">
+        {/* Editorial Top Banner */}
+        <div
+          className={`flex items-center justify-between gap-2 rounded-xl border-[1.5px] border-[#1E293B] px-3 py-2.5 sm:px-4 sm:py-3 ${banner.bg}`}
+        >
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
+            <JlptBadge level={article.jlptLevel} prefix="JLPT " />
+            <span className="inline-flex items-center gap-1 rounded-full border border-[#1E293B] bg-white px-2.5 py-0.5 text-[11px] font-extrabold text-[#1E293B]">
+              {isDialogue ? (
+                <MessageCircle className="h-3 w-3 shrink-0 text-[#0369A1]" />
+              ) : (
+                <FileText className="h-3 w-3 shrink-0 text-[#92400E]" />
+              )}
+              {isDialogue ? 'Hội thoại (Kaiwa)' : 'Bài đọc'}
+            </span>
+            {article.audioUrl && (
+              <span
+                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-extrabold ${
+                  isNativeAudio
+                    ? 'border-[#065F46] bg-[#D1FAE5] text-[#065F46]'
+                    : 'border-[#92400E]/60 bg-[#FEF6D8] text-[#92400E]'
+                }`}
+              >
+                <Volume2 className="h-3 w-3 shrink-0" />
+                {isNativeAudio ? 'Có audio bản xứ' : 'Có audio'}
+              </span>
+            )}
+            {isCompleted && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-[#065F46] bg-[#D1FAE5] px-2 py-0.5 text-[11px] font-extrabold text-[#065F46]">
+                <CheckCircle2 className="h-3 w-3 shrink-0" />
+                Đã hoàn thành
+              </span>
+            )}
+          </div>
+          <span className="shrink-0 text-2xl font-extrabold opacity-80 sm:text-3xl">
+            {banner.kanji}
+          </span>
+        </div>
+
+        {/* Title & Metadata */}
+        <div className="mt-3.5 min-w-0 sm:mt-4">
+          <h2 className="break-words text-lg font-extrabold leading-snug text-[#1E293B] sm:text-xl">
+            {article.title}
+          </h2>
+          <p className="mt-1 break-words text-sm font-semibold text-[#57534E]">
+            {article.titleVi}
+          </p>
+        </div>
+
+        {/* Indicators Row */}
+        <div className="mt-3.5 flex flex-wrap items-center gap-1.5 text-xs font-bold text-[#57534E] sm:mt-4 sm:gap-2">
+          <span className="rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] px-2.5 py-1">
+            Chủ đề:{' '}
+            <strong className="text-[#1E293B]">{formatTopicLabel(article.topic)}</strong>
+          </span>
+          {typeof article.sentenceCount === 'number' && article.sentenceCount > 0 && (
+            <span className="rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] px-2.5 py-1">
+              {article.sentenceCount} câu thoại
+            </span>
+          )}
+          <span className="rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] px-2.5 py-1">
+            {article.wordCount} từ
+          </span>
+          <span className="inline-flex items-center gap-1 rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] px-2.5 py-1">
+            <Mic className="h-3.5 w-3.5 shrink-0 text-[#065F46]" />
+            {shadowingCount} phiên nhại
+          </span>
+        </div>
+      </div>
+
+      {/* Card Footer CTA */}
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#EFE8D5] pt-3.5 sm:mt-5 sm:pt-4">
+        <Link
+          href={`/reading/${encodeURIComponent(article.id)}`}
+          className="kf-btn-ink inline-flex min-h-[40px] items-center gap-2 px-4 py-2 text-xs font-extrabold shadow-[2px_2px_0_#FACC15]"
+        >
+          <Headphones className="h-3.5 w-3.5 shrink-0" />
+          Đọc &amp; Shadowing
+          <ArrowRight className="h-3.5 w-3.5 shrink-0" />
+        </Link>
+        {article.userProgress && article.userProgress.savedWordsCount > 0 && (
+          <span className="text-xs font-bold text-[#065F46]">
+            Đã lưu {article.userProgress.savedWordsCount} từ
+          </span>
+        )}
+      </div>
+    </article>
+  );
+});
+
+const AnalyzedSentenceRow = memo(function AnalyzedSentenceRow({
+  sentence,
+  sIdx,
+  furiganaMode,
+  targetLevel,
+  selectedTokenKey,
+  onSelectWord,
+}: {
+  sentence: ReadingSentenceDto;
+  sIdx: number;
+  furiganaMode: FuriganaMode;
+  targetLevel: JlptLevel;
+  selectedTokenKey: string | null;
+  onSelectWord: (word: SelectedReadingWord) => void;
+}) {
+  const handleSelectToken = useCallback(
+    (clicked: ReadingTokenDto) => {
+      onSelectWord({
+        token: clicked,
+        sentenceText: sentence.text,
+        sentenceIndex: sIdx,
+      });
+    },
+    [onSelectWord, sentence.text, sIdx],
+  );
+
+  return (
+    <div className="kf-cv-row jp-furigana break-words rounded-xl border border-[#EFE8D5] bg-[#FCF9F0]/60 px-3 py-2.5 text-base font-medium text-[#1E293B] sm:px-4 sm:py-3 sm:text-lg">
+      {sentence.speaker && (
+        <span className="mr-2 rounded-md border border-[#1E293B]/40 bg-[#FBF2D5] px-2 py-0.5 text-xs font-extrabold text-[#92400E]">
+          {sentence.speaker}
+        </span>
+      )}
+      {sentence.tokens.map((tok, tIdx) => {
+        const isSelected = selectedTokenKey === `${tok.surface}\0${tok.lemma}`;
+        return (
+          <FuriganaToken
+            key={`${sIdx}-${tIdx}`}
+            token={tok}
+            furiganaMode={furiganaMode}
+            userLevel={targetLevel}
+            isSelected={isSelected}
+            onSelect={handleSelectToken}
+          />
+        );
+      })}
+    </div>
+  );
+});
+
 function ReadingStudioFallback() {
   return (
     <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
@@ -154,6 +363,7 @@ function ReadingStudioContent() {
   const pathname = usePathname();
 
   const tabParam = searchParams.get('tab');
+  const pageParam = searchParams.get('page');
 
   const [studioTab, setStudioTab] = useState<StudioTab>(() =>
     tabParam === 'roleplay' ? 'roleplay' : 'passages',
@@ -165,7 +375,9 @@ function ReadingStudioContent() {
   const [formatFilter, setFormatFilter] = useState<'ALL' | 'article' | 'dialogue'>('ALL');
   const [hasAudioOnly, setHasAudioOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [visibleCount, setVisibleCount] = useState(PASSAGES_PAGE_SIZE);
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+  const [page, setPage] = useState<number>(() => parsePositivePageParam(pageParam));
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PASSAGES_PAGE_SIZE);
 
   // Custom Text Analyzer state
   const [customText, setCustomText] = useState('');
@@ -187,6 +399,15 @@ function ReadingStudioContent() {
     }
   }, [tabParam]);
 
+  // Sync page state when browser navigates via Back/Forward (?page=)
+  const prevPageParamRef = useRef(pageParam);
+  useEffect(() => {
+    if (prevPageParamRef.current === pageParam) return;
+    prevPageParamRef.current = pageParam;
+    const parsed = parsePositivePageParam(pageParam);
+    setPage((prev) => (prev === parsed ? prev : parsed));
+  }, [pageParam]);
+
   useEffect(() => {
     if (user?.currentLevel) {
       setTargetLevel(user.currentLevel);
@@ -196,19 +417,69 @@ function ReadingStudioContent() {
     }
   }, [user?.currentLevel, user?.furiganaMode]);
 
+  const syncPageToUrl = useCallback(
+    (nextPage: number) => {
+      const params = new URLSearchParams(searchParams.toString());
+      if (nextPage <= 1) {
+        params.delete('page');
+      } else {
+        params.set('page', String(nextPage));
+      }
+      const qs = params.toString();
+      const target = qs ? `${pathname}?${qs}` : pathname;
+      const currentQs = searchParams.toString();
+      const current = currentQs ? `${pathname}?${currentQs}` : pathname;
+      if (target !== current) {
+        router.replace(target, { scroll: false });
+      }
+    },
+    [pathname, router, searchParams],
+  );
+
   function handleSelectStudioTab(nextTab: StudioTab) {
     setStudioTab(nextTab);
-    const targetUrl = nextTab === 'roleplay' ? `${pathname}?tab=roleplay` : pathname;
-    router.replace(targetUrl, { scroll: false });
+    if (nextTab === 'roleplay') {
+      router.replace(`${pathname}?tab=roleplay`, { scroll: false });
+      return;
+    }
+    const params = new URLSearchParams();
+    if (passagesSubTab === 'analyzer') {
+      params.set('tab', 'analyzer');
+    } else if (page > 1) {
+      params.set('page', String(page));
+    }
+    const qs = params.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  }
+
+  function handleSelectPassagesSubTab(nextSubTab: PassagesSubTab) {
+    setPassagesSubTab(nextSubTab);
+    const params = new URLSearchParams(searchParams.toString());
+    if (nextSubTab === 'analyzer') {
+      params.set('tab', 'analyzer');
+      params.delete('page');
+    } else {
+      if (params.get('tab') === 'analyzer') {
+        params.delete('tab');
+      }
+      if (page > 1) {
+        params.set('page', String(page));
+      } else {
+        params.delete('page');
+      }
+    }
+    const qs = params.toString();
+    const target = qs ? `${pathname}?${qs}` : pathname;
+    const currentQs = searchParams.toString();
+    const current = currentQs ? `${pathname}?${currentQs}` : pathname;
+    if (target !== current) {
+      router.replace(target, { scroll: false });
+    }
   }
 
   const articlesQuery = useQuery({
-    queryKey: ['reading', 'articles', levelFilter, formatFilter],
-    queryFn: () =>
-      readingApi.getArticles({
-        level: levelFilter === 'ALL' ? undefined : levelFilter,
-        format: formatFilter === 'ALL' ? undefined : formatFilter,
-      }),
+    queryKey: ['reading', 'articles'],
+    queryFn: () => readingApi.getArticles(),
     enabled: studioTab === 'passages',
   });
 
@@ -258,33 +529,126 @@ function ReadingStudioContent() {
   );
   const stats = statsQuery.data;
 
-  // Reset pagination when filters/search change
+  // Reset pagination to page 1 when filters/search/pageSize change (preserving initial ?page= on mount)
+  const prevFilterKeyRef = useRef(
+    `${levelFilter}|${formatFilter}|${hasAudioOnly}|${deferredSearchQuery}|${pageSize}`,
+  );
   useEffect(() => {
-    setVisibleCount(PASSAGES_PAGE_SIZE);
-  }, [levelFilter, formatFilter, hasAudioOnly, searchQuery]);
+    const nextKey = `${levelFilter}|${formatFilter}|${hasAudioOnly}|${deferredSearchQuery}|${pageSize}`;
+    if (prevFilterKeyRef.current !== nextKey) {
+      prevFilterKeyRef.current = nextKey;
+      setPage(1);
+      if (studioTab === 'passages' && passagesSubTab === 'library') {
+        syncPageToUrl(1);
+      }
+    }
+  }, [
+    levelFilter,
+    formatFilter,
+    hasAudioOnly,
+    deferredSearchQuery,
+    pageSize,
+    studioTab,
+    passagesSubTab,
+    syncPageToUrl,
+  ]);
 
-  const audioCount = useMemo(
-    () => articles.filter((a) => Boolean(a.audioUrl)).length,
+  const indexedArticles = useMemo(
+    () =>
+      articles.map((article) => ({
+        article,
+        upperLevel: String(article.jlptLevel).toUpperCase(),
+        haystack: normalizeSearchQuery(
+          `${article.title} ${article.titleVi} ${article.topic} ${formatTopicLabel(article.topic)} ${article.jlptLevel}`,
+        ),
+      })),
     [articles],
   );
 
-  const filteredArticles = useMemo(() => {
-    const q = normalizeSearchQuery(searchQuery);
-    return articles.filter((article) => {
-      if (hasAudioOnly && !article.audioUrl) return false;
-      if (!q) return true;
-      const haystack = normalizeSearchQuery(
-        `${article.title} ${article.titleVi} ${article.topic} ${formatTopicLabel(article.topic)} ${article.jlptLevel}`,
-      );
-      return haystack.includes(q);
-    });
-  }, [articles, hasAudioOnly, searchQuery]);
+  const { levelCounts, audioCount, filteredArticles } = useMemo(() => {
+    const q = normalizeSearchQuery(deferredSearchQuery);
+    const counts: Record<(typeof JLPT_FILTERS)[number], number> = {
+      ALL: 0,
+      N5: 0,
+      N4: 0,
+      N3: 0,
+      N2: 0,
+    };
+    let withAudio = 0;
+    const result: ReadingArticleSummaryDto[] = [];
 
-  const displayedArticles = useMemo(
-    () => filteredArticles.slice(0, visibleCount),
-    [filteredArticles, visibleCount],
+    for (let i = 0; i < indexedArticles.length; i += 1) {
+      const item = indexedArticles[i];
+      const { article, upperLevel, haystack } = item;
+
+      if (formatFilter !== 'ALL' && article.contentFormat !== formatFilter) continue;
+      if (q && !haystack.includes(q)) continue;
+
+      const matchesLevel = levelFilter === 'ALL' || upperLevel === levelFilter;
+      const matchesAudio = !hasAudioOnly || Boolean(article.audioUrl);
+
+      if (matchesAudio) {
+        counts.ALL += 1;
+        if (
+          upperLevel === 'N5' ||
+          upperLevel === 'N4' ||
+          upperLevel === 'N3' ||
+          upperLevel === 'N2'
+        ) {
+          counts[upperLevel] += 1;
+        }
+      }
+
+      if (matchesLevel && article.audioUrl) {
+        withAudio += 1;
+      }
+
+      if (matchesLevel && matchesAudio) {
+        result.push(article);
+      }
+    }
+
+    return { levelCounts: counts, audioCount: withAudio, filteredArticles: result };
+  }, [indexedArticles, levelFilter, formatFilter, hasAudioOnly, deferredSearchQuery]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredArticles.length / pageSize));
+  const safePage = articlesQuery.isSuccess ? Math.min(page, totalPages) : page;
+
+  useEffect(() => {
+    if (!articlesQuery.isSuccess) return;
+    if (page > totalPages) {
+      setPage(totalPages);
+      if (studioTab === 'passages' && passagesSubTab === 'library') {
+        syncPageToUrl(totalPages);
+      }
+    }
+  }, [articlesQuery.isSuccess, page, totalPages, studioTab, passagesSubTab, syncPageToUrl]);
+
+  const handlePageChange = useCallback(
+    (nextPage: number) => {
+      setPage(nextPage);
+      syncPageToUrl(nextPage);
+    },
+    [syncPageToUrl],
   );
-  const remainingCount = Math.max(0, filteredArticles.length - displayedArticles.length);
+
+  const handlePageSizeChange = useCallback(
+    (nextSize: number) => {
+      setPageSize(nextSize);
+      setPage(1);
+      syncPageToUrl(1);
+    },
+    [syncPageToUrl],
+  );
+
+  const handleSelectAnalyzedWord = useCallback((word: SelectedReadingWord) => {
+    setSelectedWord(word);
+  }, []);
+
+  const displayedArticles = useMemo(() => {
+    const start = (safePage - 1) * pageSize;
+    return filteredArticles.slice(start, start + pageSize);
+  }, [filteredArticles, safePage, pageSize]);
 
   return (
     <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
@@ -337,7 +701,9 @@ function ReadingStudioContent() {
               role="tab"
               aria-selected={active}
               onClick={() => handleSelectStudioTab(tab.id)}
-              className={`flex min-h-[60px] w-full min-w-0 items-center gap-3 rounded-2xl border-[1.5px] border-[#1E293B] px-3.5 py-3 text-left transition sm:px-4 sm:py-3.5 ${
+              onMouseEnter={tab.id === 'roleplay' ? preloadRoleplayPanel : undefined}
+              onFocus={tab.id === 'roleplay' ? preloadRoleplayPanel : undefined}
+              className={`flex min-h-[60px] w-full min-w-0 items-center gap-3 rounded-2xl border-[1.5px] border-[#1E293B] px-3.5 py-3 text-left transition-[transform,background-color,color,box-shadow] duration-150 sm:px-4 sm:py-3.5 ${
                 active
                   ? 'bg-[#1E293B] text-white shadow-[4px_4px_0_#FACC15]'
                   : 'bg-white text-[#1E293B] hover:bg-[#FEF9E7] hover:shadow-[2px_2px_0_#1E293B]'
@@ -422,8 +788,8 @@ function ReadingStudioContent() {
             <div className="grid w-full grid-cols-2 gap-1 rounded-xl border-[1.5px] border-[#1E293B] bg-white p-1 shadow-[2px_2px_0_#1E293B] sm:inline-flex sm:w-auto sm:gap-0">
               <button
                 type="button"
-                onClick={() => setPassagesSubTab('library')}
-                className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-center text-xs font-extrabold leading-tight transition sm:min-h-0 sm:px-3.5 ${
+                onClick={() => handleSelectPassagesSubTab('library')}
+                className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-center text-xs font-extrabold leading-tight transition-colors duration-150 sm:min-h-0 sm:px-3.5 ${
                   passagesSubTab === 'library'
                     ? 'bg-[#1E293B] text-white'
                     : 'text-[#57534E] hover:bg-[#FCF9F0] hover:text-[#1E293B]'
@@ -434,8 +800,8 @@ function ReadingStudioContent() {
               </button>
               <button
                 type="button"
-                onClick={() => setPassagesSubTab('analyzer')}
-                className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-center text-xs font-extrabold leading-tight transition sm:min-h-0 sm:px-3.5 ${
+                onClick={() => handleSelectPassagesSubTab('analyzer')}
+                className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-center text-xs font-extrabold leading-tight transition-colors duration-150 sm:min-h-0 sm:px-3.5 ${
                   passagesSubTab === 'analyzer'
                     ? 'bg-[#1E293B] text-white'
                     : 'text-[#57534E] hover:bg-[#FCF9F0] hover:text-[#1E293B]'
@@ -447,40 +813,62 @@ function ReadingStudioContent() {
             </div>
 
             {passagesSubTab === 'library' && (
-              <span className="text-xs font-bold text-[#57534E]">
+              <span className="text-xs font-bold text-[#57534E] tabular-nums">
                 {articlesQuery.isLoading
                   ? 'Đang tải...'
-                  : filteredArticles.length === articles.length
-                    ? `${articles.length} bài đọc & hội thoại`
-                    : `${filteredArticles.length} / ${articles.length} bài đọc & hội thoại`}
+                  : totalPages > 1
+                    ? `Trang ${safePage} / ${totalPages} · ${
+                        filteredArticles.length === articles.length
+                          ? `${articles.length} bài đọc & hội thoại`
+                          : `${filteredArticles.length} / ${articles.length} bài đọc & hội thoại`
+                      }`
+                    : filteredArticles.length === articles.length
+                      ? `${articles.length} bài đọc & hội thoại`
+                      : `${filteredArticles.length} / ${articles.length} bài đọc & hội thoại`}
               </span>
             )}
           </div>
 
           {/* SUB-TAB A: READING & SHADOWING LIBRARY */}
           {passagesSubTab === 'library' && (
-            <section>
+            <section id="reading-grid-top" className="scroll-mt-24">
               {/* Filter Bar: JLPT + Format + Native Audio + Search */}
               <div className="mb-6 space-y-3 rounded-2xl border-[1.5px] border-[#1E293B] bg-white p-3.5 sm:p-4">
                 <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center">
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div
+                    className="flex flex-wrap items-center gap-1.5"
+                    role="group"
+                    aria-label="Lọc bài đọc theo cấp JLPT"
+                  >
                     <span className="mr-1 text-xs font-extrabold uppercase tracking-wider text-[#57534E]">
                       Cấp JLPT:
                     </span>
-                    {JLPT_FILTERS.map((lvl) => (
-                      <button
-                        key={lvl}
-                        type="button"
-                        onClick={() => setLevelFilter(lvl)}
-                        className={`min-h-[38px] rounded-xl border-[1.5px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition sm:min-h-0 ${
-                          levelFilter === lvl
-                            ? 'bg-[#1E293B] text-white shadow-[2px_2px_0_#FACC15]'
-                            : 'bg-[#FCF9F0] text-[#1E293B] hover:bg-[#FBF2D5]'
-                        }`}
-                      >
-                        {lvl === 'ALL' ? 'Tất cả' : lvl}
-                      </button>
-                    ))}
+                    {JLPT_FILTERS.map((lvl) => {
+                      const active = levelFilter === lvl;
+                      return (
+                        <button
+                          key={lvl}
+                          type="button"
+                          onClick={() => setLevelFilter(lvl)}
+                          className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-[background-color,color,box-shadow] duration-150 sm:min-h-0 ${
+                            active
+                              ? 'bg-[#1E293B] text-white shadow-[2px_2px_0_#FACC15]'
+                              : 'bg-[#FCF9F0] text-[#1E293B] hover:bg-[#FBF2D5]'
+                          }`}
+                        >
+                          <span>{lvl === 'ALL' ? 'Tất cả' : lvl}</span>
+                          <span
+                            className={`min-w-[22px] rounded-md px-1 py-0.5 text-center text-[10px] font-bold tabular-nums ${
+                              active
+                                ? 'bg-white/20 text-[#FACC15]'
+                                : 'bg-[#EFE8D5]/80 text-[#57534E]'
+                            }`}
+                          >
+                            {articlesQuery.isLoading ? '…' : levelCounts[lvl]}
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -492,7 +880,7 @@ function ReadingStudioContent() {
                         key={fmt.key}
                         type="button"
                         onClick={() => setFormatFilter(fmt.key)}
-                        className={`min-h-[38px] rounded-xl border-[1.5px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition sm:min-h-0 ${
+                        className={`min-h-[38px] rounded-xl border-[1.5px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-[background-color,color,box-shadow] duration-150 sm:min-h-0 ${
                           formatFilter === fmt.key
                             ? 'bg-[#FACC15] text-[#1E293B] shadow-[2px_2px_0_#1E293B]'
                             : 'bg-white text-[#57534E] hover:bg-[#FCF9F0] hover:text-[#1E293B]'
@@ -532,7 +920,7 @@ function ReadingStudioContent() {
                       type="button"
                       onClick={() => setHasAudioOnly((v) => !v)}
                       aria-pressed={hasAudioOnly}
-                      className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition sm:min-h-0 ${
+                      className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-[background-color,color,box-shadow] duration-150 sm:min-h-0 ${
                         hasAudioOnly
                           ? 'bg-[#D1FAE5] text-[#065F46] shadow-[2px_2px_0_#1E293B]'
                           : 'bg-white text-[#57534E] hover:bg-[#FEF6D8] hover:text-[#1E293B]'
@@ -606,147 +994,23 @@ function ReadingStudioContent() {
               ) : (
                 <>
                   <div className="grid grid-cols-1 gap-4 sm:gap-6 md:grid-cols-2">
-                    {displayedArticles.map((article) => {
-                      const banner = levelBannerStyle(article.jlptLevel);
-                      const isDialogue = article.contentFormat === 'dialogue';
-                      const isCompleted = article.userProgress?.status === 'completed';
-                      const shadowingCount = article.userProgress?.shadowingCount ?? 0;
-                      const isNativeAudio = Boolean(
-                        article.audioUrl && article.audioUrl.includes('/media/readings/'),
-                      );
-
-                      return (
-                        <article
-                          key={article.id}
-                          className="kf-card flex min-w-0 flex-col justify-between p-4 transition-transform duration-150 hover:-translate-y-1 hover:shadow-[4px_4px_0_#1E293B] sm:p-5"
-                        >
-                          <div className="min-w-0">
-                            {/* Editorial Top Banner */}
-                            <div
-                              className={`flex items-center justify-between gap-2 rounded-xl border-[1.5px] border-[#1E293B] px-3 py-2.5 sm:px-4 sm:py-3 ${banner.bg}`}
-                            >
-                              <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
-                                <JlptBadge level={article.jlptLevel} prefix="JLPT " />
-                                <span className="inline-flex items-center gap-1 rounded-full border border-[#1E293B] bg-white px-2.5 py-0.5 text-[11px] font-extrabold text-[#1E293B]">
-                                  {isDialogue ? (
-                                    <MessageCircle className="h-3 w-3 shrink-0 text-[#0369A1]" />
-                                  ) : (
-                                    <FileText className="h-3 w-3 shrink-0 text-[#92400E]" />
-                                  )}
-                                  {isDialogue ? 'Hội thoại (Kaiwa)' : 'Bài đọc'}
-                                </span>
-                                {article.audioUrl && (
-                                  <span
-                                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-extrabold ${
-                                      isNativeAudio
-                                        ? 'border-[#065F46] bg-[#D1FAE5] text-[#065F46]'
-                                        : 'border-[#92400E]/60 bg-[#FEF6D8] text-[#92400E]'
-                                    }`}
-                                  >
-                                    <Volume2 className="h-3 w-3 shrink-0" />
-                                    {isNativeAudio ? 'Có audio bản xứ' : 'Có audio'}
-                                  </span>
-                                )}
-                                {isCompleted && (
-                                  <span className="inline-flex items-center gap-1 rounded-full border border-[#065F46] bg-[#D1FAE5] px-2 py-0.5 text-[11px] font-extrabold text-[#065F46]">
-                                    <CheckCircle2 className="h-3 w-3 shrink-0" />
-                                    Đã hoàn thành
-                                  </span>
-                                )}
-                              </div>
-                              <span className="shrink-0 text-2xl font-extrabold opacity-80 sm:text-3xl">
-                                {banner.kanji}
-                              </span>
-                            </div>
-
-                            {/* Title & Metadata */}
-                            <div className="mt-3.5 min-w-0 sm:mt-4">
-                              <h2 className="break-words text-lg font-extrabold leading-snug text-[#1E293B] sm:text-xl">
-                                {article.title}
-                              </h2>
-                              <p className="mt-1 break-words text-sm font-semibold text-[#57534E]">
-                                {article.titleVi}
-                              </p>
-                            </div>
-
-                            {/* Indicators Row */}
-                            <div className="mt-3.5 flex flex-wrap items-center gap-1.5 text-xs font-bold text-[#57534E] sm:mt-4 sm:gap-2">
-                              <span className="rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] px-2.5 py-1">
-                                Chủ đề:{' '}
-                                <strong className="text-[#1E293B]">
-                                  {formatTopicLabel(article.topic)}
-                                </strong>
-                              </span>
-                              {typeof article.sentenceCount === 'number' &&
-                                article.sentenceCount > 0 && (
-                                  <span className="rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] px-2.5 py-1">
-                                    {article.sentenceCount} câu thoại
-                                  </span>
-                                )}
-                              <span className="rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] px-2.5 py-1">
-                                {article.wordCount} từ
-                              </span>
-                              <span className="inline-flex items-center gap-1 rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] px-2.5 py-1">
-                                <Mic className="h-3.5 w-3.5 shrink-0 text-[#065F46]" />
-                                {shadowingCount} phiên nhại
-                              </span>
-                            </div>
-                          </div>
-
-                          {/* Card Footer CTA */}
-                          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#EFE8D5] pt-3.5 sm:mt-5 sm:pt-4">
-                            <Link
-                              href={`/reading/${encodeURIComponent(article.id)}`}
-                              className="kf-btn-ink inline-flex min-h-[40px] items-center gap-2 px-4 py-2 text-xs font-extrabold shadow-[2px_2px_0_#FACC15]"
-                            >
-                              <Headphones className="h-3.5 w-3.5 shrink-0" />
-                              Đọc &amp; Shadowing
-                              <ArrowRight className="h-3.5 w-3.5 shrink-0" />
-                            </Link>
-                            {article.userProgress && article.userProgress.savedWordsCount > 0 && (
-                              <span className="text-xs font-bold text-[#065F46]">
-                                Đã lưu {article.userProgress.savedWordsCount} từ
-                              </span>
-                            )}
-                          </div>
-                        </article>
-                      );
-                    })}
+                    {displayedArticles.map((article) => (
+                      <ReadingArticleCard key={article.id} article={article} />
+                    ))}
                   </div>
 
-                  {/* Clean "Xem thêm" Pagination when > 24 passages */}
-                  {remainingCount > 0 && (
-                    <div className="mt-6 flex flex-col items-center justify-center gap-2.5 rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white p-4 text-center">
-                      <p className="text-xs font-bold text-[#57534E]">
-                        Đang hiển thị{' '}
-                        <strong className="text-[#1E293B]">{displayedArticles.length}</strong> /{' '}
-                        <strong className="text-[#1E293B]">{filteredArticles.length}</strong> bài đọc &amp; hội thoại
-                      </p>
-                      <div className="flex flex-wrap items-center justify-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setVisibleCount((prev) =>
-                              Math.min(filteredArticles.length, prev + PASSAGES_PAGE_SIZE),
-                            )
-                          }
-                          className="kf-btn-ink inline-flex min-h-[40px] items-center gap-1.5 px-5 py-2 text-xs font-extrabold shadow-[2px_2px_0_#FACC15]"
-                        >
-                          <ChevronDown className="h-4 w-4" />
-                          Xem thêm {Math.min(PASSAGES_PAGE_SIZE, remainingCount)} bài
-                        </button>
-                        {remainingCount > PASSAGES_PAGE_SIZE && (
-                          <button
-                            type="button"
-                            onClick={() => setVisibleCount(filteredArticles.length)}
-                            className="kf-btn-outline min-h-[40px] px-4 py-2 text-xs font-extrabold"
-                          >
-                            Hiện tất cả ({filteredArticles.length})
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  )}
+                  <PaginationBar
+                    currentPage={safePage}
+                    totalPages={totalPages}
+                    totalItems={filteredArticles.length}
+                    pageSize={pageSize}
+                    itemLabel="bài đọc & hội thoại"
+                    onPageChange={handlePageChange}
+                    pageSizeOptions={PASSAGES_PAGE_SIZE_OPTIONS}
+                    onPageSizeChange={handlePageSizeChange}
+                    scrollTargetId="reading-grid-top"
+                    className="mt-6"
+                  />
                 </>
               )}
             </section>
@@ -880,7 +1144,7 @@ function ReadingStudioContent() {
                             key={opt.value}
                             type="button"
                             onClick={() => setFuriganaMode(opt.value)}
-                            className={`min-h-[36px] rounded-lg px-2.5 py-1 text-xs font-extrabold transition sm:min-h-0 ${
+                            className={`min-h-[36px] rounded-lg px-2.5 py-1 text-xs font-extrabold transition-colors duration-150 sm:min-h-0 ${
                               furiganaMode === opt.value
                                 ? 'bg-[#1E293B] text-white'
                                 : 'text-[#57534E] hover:text-[#1E293B]'
@@ -893,40 +1157,23 @@ function ReadingStudioContent() {
                     </div>
 
                     <div className="space-y-3 sm:space-y-4">
-                      {analyzedResult.sentences.map((sentence, sIdx) => (
-                        <div
-                          key={sentence.index ?? sIdx}
-                          className="jp-furigana break-words rounded-xl border border-[#EFE8D5] bg-[#FCF9F0]/60 px-3 py-2.5 text-base font-medium text-[#1E293B] sm:px-4 sm:py-3 sm:text-lg"
-                        >
-                          {sentence.speaker && (
-                            <span className="mr-2 rounded-md border border-[#1E293B]/40 bg-[#FBF2D5] px-2 py-0.5 text-xs font-extrabold text-[#92400E]">
-                              {sentence.speaker}
-                            </span>
-                          )}
-                          {sentence.tokens.map((tok, tIdx) => {
-                            const isSelected =
-                              selectedWord?.sentenceIndex === sIdx &&
-                              selectedWord?.token.surface === tok.surface &&
-                              selectedWord?.token.lemma === tok.lemma;
-                            return (
-                              <FuriganaToken
-                                key={`${sIdx}-${tIdx}`}
-                                token={tok}
-                                furiganaMode={furiganaMode}
-                                userLevel={targetLevel}
-                                isSelected={isSelected}
-                                onSelect={(clicked) =>
-                                  setSelectedWord({
-                                    token: clicked,
-                                    sentenceText: sentence.text,
-                                    sentenceIndex: sIdx,
-                                  })
-                                }
-                              />
-                            );
-                          })}
-                        </div>
-                      ))}
+                      {analyzedResult.sentences.map((sentence, sIdx) => {
+                        const selectedTokenKey =
+                          selectedWord?.sentenceIndex === sIdx
+                            ? `${selectedWord.token.surface}\0${selectedWord.token.lemma}`
+                            : null;
+                        return (
+                          <AnalyzedSentenceRow
+                            key={sentence.index ?? sIdx}
+                            sentence={sentence}
+                            sIdx={sIdx}
+                            furiganaMode={furiganaMode}
+                            targetLevel={targetLevel}
+                            selectedTokenKey={selectedTokenKey}
+                            onSelectWord={handleSelectAnalyzedWord}
+                          />
+                        );
+                      })}
                     </div>
                   </div>
 

@@ -54,8 +54,9 @@ async function bootstrap() {
     expressApp.set('trust proxy', 1);
   }
 
-  // Global HTTP security headers
-  app.use((_req: Request, res: Response, next: NextFunction) => {
+  // Global HTTP security headers + lightweight Cache-Control for static/public reference GETs
+  // (compression is intentionally not imported because it is not listed in apps/api/package.json)
+  app.use((req: Request, res: Response, next: NextFunction) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
@@ -70,6 +71,42 @@ async function bootstrap() {
         'max-age=31536000; includeSubDomains',
       );
     }
+
+    if (req.method === 'GET' || req.method === 'HEAD') {
+      const pathname = (req.originalUrl || req.url || '').split('?')[0];
+      let cacheControl: string | null = null;
+      if (pathname === '/api/v1/dictionary/stats') {
+        cacheControl = 'public, max-age=300, stale-while-revalidate=600';
+      } else if (
+        pathname.startsWith('/api/v1/kanji/') ||
+        pathname.startsWith('/api/v1/dictionary/kanji/')
+      ) {
+        cacheControl = 'public, max-age=3600, stale-while-revalidate=86400';
+      } else if (
+        pathname === '/api/v1/dictionary/lookup' ||
+        pathname === '/api/v1/dictionary/search'
+      ) {
+        cacheControl = 'public, max-age=120, stale-while-revalidate=300';
+      }
+
+      if (cacheControl) {
+        const originalWriteHead = res.writeHead.bind(res);
+        res.writeHead = ((statusCode: number, ...args: unknown[]) => {
+          if (
+            statusCode >= 200 &&
+            statusCode < 300 &&
+            !res.hasHeader('Cache-Control')
+          ) {
+            res.setHeader('Cache-Control', cacheControl);
+          }
+          return (originalWriteHead as (...a: unknown[]) => Response)(
+            statusCode,
+            ...args,
+          );
+        }) as typeof res.writeHead;
+      }
+    }
+
     next();
   });
 

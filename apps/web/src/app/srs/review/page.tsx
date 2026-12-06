@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
@@ -205,13 +205,20 @@ function ReviewSessionContent({
   const currentCard = queue[currentIdx] ?? null;
   const isFinished = initialized && (queue.length === 0 || currentIdx >= queue.length);
   const totalCount = queue.length;
-  const progressPct =
-    totalCount > 0 ? Math.min(100, Math.round((currentIdx / totalCount) * 100)) : 100;
+  const progressScale = totalCount > 0 ? Math.min(1, Math.max(0, currentIdx / totalCount)) : 1;
 
-  const remainingCards = queue.slice(currentIdx);
-  const remNew = remainingCards.filter((c) => c.state === 0).length;
-  const remLearning = remainingCards.filter((c) => c.state === 1 || c.state === 3).length;
-  const remReview = remainingCards.filter((c) => c.state === 2).length;
+  const { remNew, remLearning, remReview } = useMemo(() => {
+    let n = 0;
+    let l = 0;
+    let r = 0;
+    for (let i = currentIdx; i < queue.length; i++) {
+      const state = queue[i].state;
+      if (state === 0) n += 1;
+      else if (state === 1 || state === 3) l += 1;
+      else if (state === 2) r += 1;
+    }
+    return { remNew: n, remLearning: l, remReview: r };
+  }, [queue, currentIdx]);
 
   const handleRate = useCallback(
     async (rating: SrsRating) => {
@@ -262,10 +269,26 @@ function ReviewSessionContent({
     [currentCard, isFlipped, submitting, currentIdx, queue.length, queryClient, refreshUser],
   );
 
-  // Keyboard shortcuts: Space to flip, 1-4 to rate (guarded against IME & open dialogs)
+  // Stable ref for 0ms-lag keyboard shortcuts without tearing down listeners on every flip/card
+  const shortcutStateRef = useRef({
+    isFinished,
+    currentCard,
+    isFlipped,
+    submitting,
+    handleRate,
+  });
+  shortcutStateRef.current = {
+    isFinished,
+    currentCard,
+    isFlipped,
+    submitting,
+    handleRate,
+  };
+
+  // Keyboard shortcuts: Space to flip, 1-4 to rate (guarded against IME, key repeat & open dialogs)
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
-      if (e.isComposing || e.keyCode === 229) {
+      if (e.repeat || e.isComposing || e.keyCode === 229) {
         return;
       }
       if (e.ctrlKey || e.metaKey || e.altKey) {
@@ -284,36 +307,37 @@ function ReviewSessionContent({
       ) {
         return;
       }
-      if (isFinished || !currentCard) return;
+      const state = shortcutStateRef.current;
+      if (state.isFinished || !state.currentCard) return;
 
       if (e.code === 'Space') {
         e.preventDefault();
-        if (!isFlipped) {
+        if (!state.isFlipped) {
           setIsFlipped(true);
         }
         return;
       }
 
-      if (isFlipped && !submitting) {
+      if (state.isFlipped && !state.submitting) {
         if (e.key === '1') {
           e.preventDefault();
-          void handleRate(1);
+          void state.handleRate(1);
         } else if (e.key === '2') {
           e.preventDefault();
-          void handleRate(2);
+          void state.handleRate(2);
         } else if (e.key === '3') {
           e.preventDefault();
-          void handleRate(3);
+          void state.handleRate(3);
         } else if (e.key === '4') {
           e.preventDefault();
-          void handleRate(4);
+          void state.handleRate(4);
         }
       }
     }
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isFinished, currentCard, isFlipped, submitting, handleRate]);
+  }, []);
 
   function reloadSession() {
     setInitialized(false);
@@ -332,6 +356,41 @@ function ReviewSessionContent({
 
   return (
     <div className="flex min-h-[100dvh] flex-col overflow-x-clip bg-[#FCF9F0] text-[#1E293B]">
+      <style>{`
+        @keyframes kfReviewCardEnter {
+          from {
+            opacity: 0;
+            transform: translate3d(16px, 6px, 0) scale(0.985);
+          }
+          to {
+            opacity: 1;
+            transform: translate3d(0, 0, 0) scale(1);
+          }
+        }
+        @keyframes kfReviewCardFlipSettle {
+          0% {
+            transform: perspective(1200px) rotateX(2.5deg) scale(0.992);
+          }
+          55% {
+            transform: perspective(1200px) rotateX(-0.6deg) scale(1.004);
+          }
+          100% {
+            transform: perspective(1200px) rotateX(0deg) scale(1);
+          }
+        }
+        .kf-review-card-enter {
+          animation: kfReviewCardEnter 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+        }
+        .kf-review-card-flipped {
+          animation: kfReviewCardFlipSettle 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .kf-review-card-enter,
+          .kf-review-card-flipped {
+            animation: none !important;
+          }
+        }
+      `}</style>
       {/* Distraction-free Top Progress Bar — Spec 05 Màn 3 */}
       <header className="border-b-[1.5px] border-[#1E293B] bg-[#FCF9F0]">
         <div className="mx-auto flex min-h-14 max-w-4xl items-center justify-between gap-2.5 px-3 py-2 sm:h-16 sm:gap-4 sm:px-6">
@@ -347,8 +406,8 @@ function ReviewSessionContent({
           <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
             <div className="h-3 min-w-0 flex-1 overflow-hidden rounded-full border-[1.5px] border-[#1E293B] bg-white sm:h-3.5">
               <div
-                className="h-full bg-[#FACC15] transition-all duration-300"
-                style={{ width: `${progressPct}%` }}
+                className="h-full w-full origin-left bg-[#FACC15] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+                style={{ transform: `scaleX(${progressScale})` }}
               />
             </div>
             <span className="shrink-0 text-xs font-extrabold tabular-nums text-[#1E293B]">
@@ -429,7 +488,7 @@ function ReviewSessionContent({
           </div>
         ) : isFinished ? (
           /* Completion Celebration / Empty Deck Summary */
-          <section className="kf-card kf-shadow w-full max-w-xl min-w-0 bg-[#FBF2D5] p-5 text-center sm:p-8">
+          <section className="kf-card kf-shadow kf-fade-rise w-full max-w-xl min-w-0 bg-[#FBF2D5] p-5 text-center sm:p-8">
             <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FACC15] shadow-[3px_3px_0_#1E293B] sm:h-16 sm:w-16">
               {reviewedCount > 0 ? (
                 <Trophy className="h-7 w-7 text-[#1E293B] sm:h-8 sm:w-8" />
@@ -549,14 +608,17 @@ function ReviewSessionContent({
             )}
 
             {/* Flashcard Surface */}
-            <article
-              onClick={() => {
-                if (!isFlipped) setIsFlipped(true);
-              }}
-              className={`kf-card kf-shadow min-h-[260px] w-full min-w-0 p-4 transition sm:min-h-[340px] sm:p-9 ${
-                !isFlipped ? 'cursor-pointer hover:bg-[#FFFEFA]' : ''
-              }`}
-            >
+            <div key={`${currentCard.id}-${currentIdx}`} className="kf-review-card-enter">
+              <article
+                onClick={() => {
+                  if (!isFlipped) setIsFlipped(true);
+                }}
+                className={`kf-card kf-shadow min-h-[260px] w-full min-w-0 p-4 transition-[transform,background-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] sm:min-h-[340px] sm:p-9 ${
+                  isFlipped
+                    ? 'kf-review-card-flipped'
+                    : 'cursor-pointer hover:-translate-y-0.5 hover:bg-[#FFFEFA] active:translate-y-0'
+                }`}
+              >
               {/* Card Top Metadata Row */}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
@@ -634,7 +696,7 @@ function ReviewSessionContent({
 
               {/* Back Answer Area */}
               {isFlipped && (
-                <div className="border-t-[1.5px] border-dashed border-[#1E293B]/30 pt-5 sm:pt-6">
+                <div className="kf-fade-rise border-t-[1.5px] border-dashed border-[#1E293B]/30 pt-5 sm:pt-6">
                   <div className="text-center">
                     <div className="text-xs font-extrabold uppercase tracking-wider text-[#57534E]">
                       Nghĩa tiếng Việt
@@ -678,7 +740,8 @@ function ReviewSessionContent({
                   )}
                 </div>
               )}
-            </article>
+              </article>
+            </div>
 
             {/* Bottom Controls: Flip CTA or 4 FSRS Rating Buttons */}
             {!isFlipped ? (
@@ -693,7 +756,7 @@ function ReviewSessionContent({
                 </button>
               </div>
             ) : (
-              <div className="pb-[env(safe-area-inset-bottom)]">
+              <div className="kf-fade-rise pb-[env(safe-area-inset-bottom)]">
                 <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3">
                   {RATING_BUTTONS.map((btn) => {
                     const preview = extractPreviewLabel(currentCard.intervalPreviews, btn.rating);
@@ -703,7 +766,7 @@ function ReviewSessionContent({
                         type="button"
                         disabled={submitting}
                         onClick={() => void handleRate(btn.rating)}
-                        className={`flex min-h-[52px] flex-col items-center justify-center rounded-2xl border-[1.5px] px-3 py-3 transition active:translate-y-0.5 disabled:opacity-60 sm:py-3.5 ${btn.className}`}
+                        className={`flex min-h-[52px] flex-col items-center justify-center rounded-2xl border-[1.5px] px-3 py-3 transition-[transform,background-color,box-shadow,opacity] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 active:translate-y-0.5 disabled:opacity-60 sm:py-3.5 ${btn.className}`}
                       >
                         <div className="flex items-center gap-1.5 text-sm font-extrabold">
                           <kbd className="hidden rounded border border-current/40 bg-white/70 px-1.5 py-0.2 font-mono text-[11px] sm:inline">

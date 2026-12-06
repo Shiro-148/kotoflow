@@ -1,7 +1,16 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  memo,
+  type MutableRefObject,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
@@ -38,6 +47,7 @@ import {
   ReadingWordLookupPanel,
   type SelectedReadingWord,
 } from '@/components/furigana-token';
+import { PaginationBar } from '@/components/pagination-bar';
 import { JlptBadge } from '@/components/ui-helpers';
 import { useImeGuard } from '@/hooks/use-ime-guard';
 import { aiApi, ApiError, srsApi } from '@/lib/api';
@@ -60,6 +70,8 @@ const FURIGANA_OPTIONS: { value: FuriganaMode; label: string }[] = [
 const TTS_SPEED_OPTIONS: readonly number[] = [0.75, 1.0];
 const SCENARIO_LEVEL_FILTERS = ['ALL', 'N5', 'N4', 'N3', 'N2'] as const;
 type ScenarioLevelFilter = (typeof SCENARIO_LEVEL_FILTERS)[number];
+const DEFAULT_SCENARIO_PAGE_SIZE = 12;
+const SCENARIO_PAGE_SIZE_OPTIONS = [12, 24];
 
 function normalizeSearchText(text: string): string {
   return text
@@ -100,6 +112,15 @@ interface MessageShadowRecording {
   url: string;
   transcript?: string;
   similarity?: number;
+}
+
+interface SaveSentencePayload {
+  key: string;
+  frontText: string;
+  reading?: string;
+  meaningVi: string;
+  contextSentence?: string;
+  tags?: string[];
 }
 
 function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
@@ -210,6 +231,377 @@ function pickJapaneseVoice(): SpeechSynthesisVoice | null {
   }
 }
 
+interface RoleplayScenarioCardProps {
+  scenario: AiScenarioDto;
+  ttsSupported: boolean;
+  isSpeakingPreview: boolean;
+  isCreatingThis: boolean;
+  isCreatingAny: boolean;
+  onSpeakPreview: (key: string, text: string) => void;
+  onStartScenario: (scenario: AiScenarioDto) => void;
+}
+
+const RoleplayScenarioCard = memo(function RoleplayScenarioCard({
+  scenario: sc,
+  ttsSupported,
+  isSpeakingPreview,
+  isCreatingThis,
+  isCreatingAny,
+  onSpeakPreview,
+  onStartScenario,
+}: RoleplayScenarioCardProps) {
+  const previewKey = `starter-${sc.code}`;
+
+  return (
+    <article className="kf-cv-card kf-card-interactive flex min-w-0 flex-col justify-between rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] p-4 hover:bg-white hover:shadow-[3px_3px_0_#1E293B]">
+      <div className="min-w-0">
+        <div className="flex items-center justify-between gap-2">
+          <JlptBadge level={sc.jlptLevel} prefix="JLPT " className="shrink-0" />
+          <span className="min-w-0 truncate text-[11px] font-bold text-[#92400E]">
+            {sc.persona}
+          </span>
+        </div>
+        <h3 className="mt-2.5 break-words text-base font-extrabold text-[#1E293B]">{sc.title}</h3>
+        <p className="mt-1 break-words text-xs leading-relaxed text-[#57534E]">
+          {sc.descriptionVi}
+        </p>
+        <div className="mt-3 rounded-xl border border-[#E7E0CC] bg-white px-3 py-2 text-xs">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0 break-words font-bold text-[#1E293B]">{sc.starterJp}</div>
+            {ttsSupported && (
+              <button
+                type="button"
+                onClick={() => onSpeakPreview(previewKey, sc.starterJp)}
+                title="Nghe thử câu mở đầu"
+                aria-label="Nghe thử câu mở đầu"
+                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition-colors duration-150 ${
+                  isSpeakingPreview
+                    ? 'border-[#1E293B] bg-[#FACC15] text-[#1E293B]'
+                    : 'border-[#1E293B]/25 bg-[#FCF9F0] text-[#57534E] hover:border-[#1E293B] hover:bg-[#FEF3C7] hover:text-[#1E293B]'
+                }`}
+              >
+                <Volume2 className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+          {sc.starterVi && (
+            <div className="mt-0.5 break-words text-[11px] text-[#57534E]">{sc.starterVi}</div>
+          )}
+        </div>
+      </div>
+
+      <button
+        type="button"
+        onClick={() => onStartScenario(sc)}
+        disabled={isCreatingAny}
+        className="kf-btn-ink mt-4 flex min-h-[42px] w-full items-center justify-center gap-2 py-2.5 text-xs font-extrabold disabled:opacity-60 sm:min-h-[38px]"
+      >
+        {isCreatingThis ? (
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+        ) : (
+          <MessageSquareText className="h-3.5 w-3.5" />
+        )}
+        Bắt đầu hội thoại
+      </button>
+    </article>
+  );
+});
+
+interface RoleplayMessageBubbleProps {
+  msg: AiMessageDto;
+  sessionJlptLevel: string;
+  furiganaMode: FuriganaMode;
+  userLevel: string;
+  showTranslations: boolean;
+  ttsSupported: boolean;
+  ttsSpeed: number;
+  micDisabled: boolean;
+  micDisabledReason: string;
+  isSpeakingThis: boolean;
+  isRecordingThis: boolean;
+  liveTranscriptForThis: string;
+  recording: MessageShadowRecording | undefined;
+  isPlayingThisVoice: boolean;
+  savedStatus: 'added' | 'exists' | undefined;
+  isSavingThisSrs: boolean;
+  selectedTokenSurface: string | null;
+  waveformBarRefs: MutableRefObject<(HTMLSpanElement | null)[]>;
+  onSpeak: (key: string, text: string) => void;
+  onToggleMic: (msgId: string, targetJapanese: string) => void;
+  onPlayRecordedVoice: (msgId: string) => void;
+  onSaveSentenceToSrs: (payload: SaveSentencePayload) => void;
+  onSelectWord: (word: SelectedReadingWord) => void;
+}
+
+const RoleplayMessageBubble = memo(function RoleplayMessageBubble({
+  msg,
+  sessionJlptLevel,
+  furiganaMode,
+  userLevel,
+  showTranslations,
+  ttsSupported,
+  ttsSpeed,
+  micDisabled,
+  micDisabledReason,
+  isSpeakingThis,
+  isRecordingThis,
+  liveTranscriptForThis,
+  recording,
+  isPlayingThisVoice,
+  savedStatus,
+  isSavingThisSrs,
+  selectedTokenSurface,
+  waveformBarRefs,
+  onSpeak,
+  onToggleMic,
+  onPlayRecordedVoice,
+  onSaveSentenceToSrs,
+  onSelectWord,
+}: RoleplayMessageBubbleProps) {
+  const isUser = getMessageSender(msg) === 'user';
+  const textJp = getMessageJp(msg);
+  const textVi = getMessageVi(msg);
+  const saveKey = `msg-${msg.id}`;
+  const ttsKey = `msg-tts-${msg.id}`;
+
+  const handleSelectToken = useCallback(
+    (token: ReadingTokenDto) => {
+      onSelectWord({
+        token,
+        sentenceText: textJp,
+      });
+    },
+    [onSelectWord, textJp],
+  );
+
+  const tokens = msg.tokensJson;
+
+  return (
+    <div className={`flex gap-2 sm:gap-3 ${isUser ? 'flex-row-reverse' : 'flex-row'}`}>
+      <div
+        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-xl border-[1.5px] border-[#1E293B] sm:h-8 sm:w-8 ${
+          isUser ? 'bg-[#1E293B] text-white' : 'bg-[#FACC15] text-[#1E293B]'
+        }`}
+      >
+        {isUser ? (
+          <User className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+        ) : (
+          <Bot className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+        )}
+      </div>
+
+      <div
+        className={`min-w-0 max-w-[92%] break-words rounded-2xl border-[1.5px] border-[#1E293B] px-3 py-2.5 sm:max-w-[82%] sm:px-4 sm:py-3 ${
+          isUser
+            ? 'bg-[#1E293B] text-white'
+            : 'bg-white text-[#1E293B] shadow-[2px_2px_0_#1E293B]'
+        }`}
+      >
+        <div className="break-words text-[15px] font-semibold leading-relaxed">
+          {isUser ? (
+            textJp
+          ) : Array.isArray(tokens) && tokens.length > 0 ? (
+            <span className="jp-furigana">
+              {tokens.map((tok, idx) => (
+                <FuriganaToken
+                  key={`${tok.surface}-${idx}`}
+                  token={tok}
+                  furiganaMode={furiganaMode}
+                  userLevel={userLevel}
+                  isSelected={selectedTokenSurface === tok.surface}
+                  onSelect={handleSelectToken}
+                />
+              ))}
+            </span>
+          ) : (
+            <span>{textJp}</span>
+          )}
+        </div>
+
+        {!isUser && showTranslations && textVi && (
+          <p className="mt-2 break-words border-t border-[#EFE8D5] pt-2 text-xs font-medium text-[#57534E]">
+            {textVi}
+          </p>
+        )}
+
+        {!isUser && textJp && (
+          <div className="mt-2.5 space-y-2 border-t border-[#EFE8D5]/70 pt-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {/* 1. Nghe mẫu (TTS) */}
+              <button
+                type="button"
+                onClick={() => onSpeak(ttsKey, textJp)}
+                disabled={!ttsSupported}
+                title={
+                  ttsSupported
+                    ? `Nghe mẫu giọng tiếng Nhật (${ttsSpeed === 1 ? '1.0x' : `${ttsSpeed}x`})`
+                    : 'Trình duyệt không hỗ trợ phát TTS tiếng Nhật'
+                }
+                className={`inline-flex min-h-[34px] items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-extrabold transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-0 sm:py-1 ${
+                  isSpeakingThis
+                    ? 'border-[#1E293B] bg-[#FACC15] text-[#1E293B]'
+                    : 'border-[#1E293B]/35 bg-[#E0F2FE] text-[#075985] hover:border-[#1E293B] hover:bg-[#BAE6FD]'
+                }`}
+              >
+                {isSpeakingThis ? (
+                  <>
+                    <Square className="h-2.5 w-2.5 fill-current" />
+                    Dừng ({ttsSpeed === 1 ? '1.0x' : `${ttsSpeed}x`})
+                  </>
+                ) : (
+                  <>
+                    <Volume2 className="h-3 w-3" />
+                    Nghe mẫu ({ttsSpeed === 1 ? '1.0x' : `${ttsSpeed}x`})
+                  </>
+                )}
+              </button>
+
+              {/* 2. Nhại giọng (Mic Recorder) */}
+              <button
+                type="button"
+                onClick={() => onToggleMic(msg.id, textJp)}
+                disabled={micDisabled}
+                title={
+                  micDisabled
+                    ? micDisabledReason
+                    : isRecordingThis
+                      ? 'Dừng ghi âm nhại giọng'
+                      : 'Ghi âm giọng của bạn để nhại theo câu này'
+                }
+                className={`inline-flex min-h-[34px] items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-extrabold transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-0 sm:py-1 ${
+                  isRecordingThis
+                    ? 'border-[#1E293B] bg-[#DC2626] text-white'
+                    : 'border-[#1E293B]/35 bg-white text-[#1E293B] hover:border-[#1E293B] hover:bg-[#FEE2E2]'
+                }`}
+              >
+                {micDisabled ? (
+                  <>
+                    <MicOff className="h-3 w-3 text-[#57534E]" />
+                    Nhại giọng
+                  </>
+                ) : isRecordingThis ? (
+                  <>
+                    <Square className="h-2.5 w-2.5 fill-white" />
+                    Dừng ghi
+                  </>
+                ) : (
+                  <>
+                    <Mic className="h-3 w-3 text-[#DC2626]" />
+                    {recording ? 'Ghi lại' : 'Nhại giọng'}
+                  </>
+                )}
+              </button>
+
+              {/* Mini Live Waveform while recording this message (DOM-ref scaleY in rAF — 0 renders/sec) */}
+              {isRecordingThis && (
+                <div
+                  className="inline-flex h-6 items-end gap-[2px] overflow-hidden rounded-md border border-[#DC2626]/40 bg-[#FEE2E2] px-1.5 py-0.5"
+                  aria-label="Đang thu âm nhại giọng"
+                >
+                  {DEFAULT_WAVEFORM.map((baseHeight, idx) => (
+                    <span
+                      key={idx}
+                      ref={(el) => {
+                        waveformBarRefs.current[idx] = el;
+                      }}
+                      className="h-full w-[2.5px] origin-bottom rounded-full bg-[#DC2626] will-change-transform"
+                      style={{ transform: `scaleY(${(baseHeight / 100).toFixed(3)})` }}
+                    />
+                  ))}
+                </div>
+              )}
+
+              {/* 3. Nghe lại (Replay own Shadowing recording) */}
+              {recording && !isRecordingThis && (
+                <button
+                  type="button"
+                  onClick={() => onPlayRecordedVoice(msg.id)}
+                  title="Phát lại bản ghi âm nhại giọng của bạn"
+                  className={`inline-flex min-h-[34px] items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-extrabold transition-colors duration-150 sm:min-h-0 sm:py-1 ${
+                    isPlayingThisVoice
+                      ? 'border-[#1E293B] bg-[#059669] text-white'
+                      : 'border-[#065F46]/50 bg-[#D1FAE5] text-[#065F46] hover:border-[#1E293B] hover:bg-[#A7F3D0]'
+                  }`}
+                >
+                  {isPlayingThisVoice ? (
+                    <>
+                      <Square className="h-2.5 w-2.5 fill-current" />
+                      Đang phát...
+                    </>
+                  ) : (
+                    <>
+                      <Play className="h-3 w-3 fill-current" />
+                      Nghe lại
+                    </>
+                  )}
+                </button>
+              )}
+
+              {/* 4. Lưu câu vào SRS */}
+              <button
+                type="button"
+                onClick={() =>
+                  onSaveSentenceToSrs({
+                    key: saveKey,
+                    frontText: textJp,
+                    meaningVi: textVi || `Mẫu câu hội thoại (${sessionJlptLevel})`,
+                    contextSentence: textJp,
+                    tags: ['ai-roleplay', sessionJlptLevel],
+                  })
+                }
+                disabled={isSavingThisSrs}
+                className={`inline-flex min-h-[34px] items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition-colors duration-150 sm:min-h-0 sm:px-2 sm:py-1 ${
+                  savedStatus
+                    ? 'border-[#059669] bg-[#D1FAE5] text-[#065F46]'
+                    : 'border-[#1E293B]/30 bg-[#FEF9E7] text-[#92400E] hover:border-[#1E293B] hover:bg-[#FACC15] hover:text-[#1E293B]'
+                }`}
+              >
+                {savedStatus ? <Check className="h-3 w-3" /> : <BookMarked className="h-3 w-3" />}
+                {savedStatus ? 'Đã lưu SRS' : 'Lưu câu vào SRS'}
+              </button>
+            </div>
+
+            {/* Live transcript or recorded shadowing feedback pill */}
+            {((isRecordingThis && liveTranscriptForThis) || (!isRecordingThis && recording)) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] px-2.5 py-1.5 text-[11px]">
+                <span className="min-w-0 break-words font-medium text-[#57534E]">
+                  {isRecordingThis ? (
+                    <>
+                      <strong className="text-[#DC2626]">Đang nhận diện:</strong>{' '}
+                      {liveTranscriptForThis}
+                    </>
+                  ) : recording?.transcript ? (
+                    <>
+                      <strong className="text-[#1E293B]">Giọng bạn:</strong> {recording.transcript}
+                    </>
+                  ) : (
+                    <span className="font-semibold text-[#065F46]">
+                      Đã lưu bản ghi âm nhại giọng — bấm Nghe mẫu &amp; Nghe lại để so sánh A/B.
+                    </span>
+                  )}
+                </span>
+                {!isRecordingThis && typeof recording?.similarity === 'number' && (
+                  <span
+                    className={`shrink-0 rounded-full border border-[#1E293B] px-2 py-0.5 text-[10px] font-extrabold ${
+                      recording.similarity >= 75
+                        ? 'bg-[#D1FAE5] text-[#065F46]'
+                        : recording.similarity >= 45
+                          ? 'bg-[#FEF3C7] text-[#92400E]'
+                          : 'bg-[#FEE2E2] text-[#991B1B]'
+                    }`}
+                  >
+                    Độ khớp: {recording.similarity}%
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+});
+
 export function RoleplayShadowingPanel() {
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const queryClient = useQueryClient();
@@ -220,6 +612,7 @@ export function RoleplayShadowingPanel() {
     user?.furiganaMode || 'above_level',
   );
   const [selectedWord, setSelectedWord] = useState<SelectedReadingWord | null>(null);
+  const [displayedSheetWord, setDisplayedSheetWord] = useState<SelectedReadingWord | null>(null);
   const [globalNotice, setGlobalNotice] = useState<string | null>(null);
   const [savedSentenceKeys, setSavedSentenceKeys] = useState<Record<string, 'added' | 'exists'>>(
     {},
@@ -272,6 +665,9 @@ export function RoleplayShadowingPanel() {
   const [showHistoryMobile, setShowHistoryMobile] = useState(false);
   const [scenarioLevelFilter, setScenarioLevelFilter] = useState<ScenarioLevelFilter>('ALL');
   const [scenarioSearch, setScenarioSearch] = useState('');
+  const deferredScenarioSearch = useDeferredValue(scenarioSearch);
+  const [scenarioPage, setScenarioPage] = useState(1);
+  const [scenarioPageSize, setScenarioPageSize] = useState(DEFAULT_SCENARIO_PAGE_SIZE);
 
   const chatInputRef = useRef<HTMLTextAreaElement | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
@@ -290,11 +686,11 @@ export function RoleplayShadowingPanel() {
   const [micPermissionDenied, setMicPermissionDenied] = useState(false);
   const [micHint, setMicHint] = useState<string | null>(null);
   const [recordingMsgId, setRecordingMsgId] = useState<string | null>(null);
-  const [waveformBars, setWaveformBars] = useState<number[]>(DEFAULT_WAVEFORM);
   const [liveTranscript, setLiveTranscript] = useState('');
   const [recordings, setRecordings] = useState<Record<string, MessageShadowRecording>>({});
   const [playingVoiceMsgId, setPlayingVoiceMsgId] = useState<string | null>(null);
 
+  const waveformBarRefs = useRef<(HTMLSpanElement | null)[]>([]);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -303,6 +699,42 @@ export function RoleplayShadowingPanel() {
   const myVoiceAudioRef = useRef<HTMLAudioElement | null>(null);
   const voicePlaybackTokenRef = useRef(0);
   const recordedUrlsRef = useRef<Map<string, string>>(new Map());
+
+  // Fresh refs for referentially stable callbacks passed into React.memo children
+  const speakingKeyRef = useRef(speakingKey);
+  speakingKeyRef.current = speakingKey;
+  const ttsSpeedRef = useRef(ttsSpeed);
+  ttsSpeedRef.current = ttsSpeed;
+  const recordingMsgIdRef = useRef(recordingMsgId);
+  recordingMsgIdRef.current = recordingMsgId;
+  const micSupportedRef = useRef(micSupported);
+  micSupportedRef.current = micSupported;
+  const micPermissionDeniedRef = useRef(micPermissionDenied);
+  micPermissionDeniedRef.current = micPermissionDenied;
+  const recordingsRef = useRef(recordings);
+  recordingsRef.current = recordings;
+  const playingVoiceMsgIdRef = useRef(playingVoiceMsgId);
+  playingVoiceMsgIdRef.current = playingVoiceMsgId;
+
+  // Keep mobile bottom-sheet content alive during 250ms GPU exit slide
+  useEffect(() => {
+    if (selectedWord) {
+      setDisplayedSheetWord(selectedWord);
+      return;
+    }
+    const timer = window.setTimeout(() => setDisplayedSheetWord(null), 260);
+    return () => window.clearTimeout(timer);
+  }, [selectedWord]);
+
+  // Dismiss mobile bottom sheet with Escape key
+  useEffect(() => {
+    if (!selectedWord) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSelectedWord(null);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [selectedWord]);
 
   // Detect browser TTS & Mic capabilities after mount (SSR-safe)
   useEffect(() => {
@@ -413,7 +845,13 @@ export function RoleplayShadowingPanel() {
 
     setRecordingMsgId(null);
     setLiveTranscript('');
-    setWaveformBars(DEFAULT_WAVEFORM);
+    const bars = waveformBarRefs.current;
+    for (let i = 0; i < DEFAULT_WAVEFORM.length; i += 1) {
+      const el = bars[i];
+      if (el) {
+        el.style.transform = `scaleY(${(DEFAULT_WAVEFORM[i] / 100).toFixed(3)})`;
+      }
+    }
   }, []);
 
   const clearSessionRecordings = useCallback(() => {
@@ -472,249 +910,267 @@ export function RoleplayShadowingPanel() {
   }, [messages.length, streamingDraft]);
 
   // ======================================================
-  // TTS Playback Handler ("Nghe mẫu")
+  // TTS Playback Handler ("Nghe mẫu") — referentially stable for React.memo children
   // ======================================================
-  function handleSpeakJapanese(key: string, text: string) {
-    const clean = text.trim();
-    if (!clean) return;
+  const handleSpeakJapanese = useCallback(
+    (key: string, text: string) => {
+      const clean = text.trim();
+      if (!clean) return;
 
-    if (speakingKey === key) {
-      stopTtsPlayback();
-      return;
-    }
-
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-      setTtsSupported(false);
-      setTtsNotice('Trình duyệt hiện tại chưa hỗ trợ phát giọng đọc TTS tiếng Nhật.');
-      return;
-    }
-
-    setTtsNotice(null);
-    stopVoicePlayback();
-    if (recordingMsgId) {
-      stopMicCapture();
-    }
-
-    try {
-      const token = speakingTokenRef.current + 1;
-      speakingTokenRef.current = token;
-      window.speechSynthesis.cancel();
-
-      const utter = new SpeechSynthesisUtterance(clean);
-      utter.lang = 'ja-JP';
-      utter.rate = ttsSpeed;
-      const jpVoice = pickJapaneseVoice();
-      if (jpVoice) {
-        utter.voice = jpVoice;
+      if (speakingKeyRef.current === key) {
+        stopTtsPlayback();
+        return;
       }
 
-      utter.onend = () => {
-        if (speakingTokenRef.current === token) {
-          setSpeakingKey(null);
-        }
-      };
-      utter.onerror = (ev) => {
-        if (speakingTokenRef.current === token) {
-          setSpeakingKey(null);
-          if (ev.error && ev.error !== 'interrupted' && ev.error !== 'canceled') {
-            setTtsNotice('Không thể phát âm thanh TTS trên trình duyệt này. Vui lòng thử lại.');
-          }
-        }
-      };
+      if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+        setTtsSupported(false);
+        setTtsNotice('Trình duyệt hiện tại chưa hỗ trợ phát giọng đọc TTS tiếng Nhật.');
+        return;
+      }
 
-      setSpeakingKey(key);
-      window.speechSynthesis.speak(utter);
-    } catch {
-      setSpeakingKey(null);
-      setTtsNotice('Trình duyệt không thể khởi chạy tổng hợp giọng đọc tiếng Nhật.');
-    }
-  }
+      setTtsNotice(null);
+      stopVoicePlayback();
+      if (recordingMsgIdRef.current) {
+        stopMicCapture();
+      }
+
+      try {
+        const token = speakingTokenRef.current + 1;
+        speakingTokenRef.current = token;
+        window.speechSynthesis.cancel();
+
+        const utter = new SpeechSynthesisUtterance(clean);
+        utter.lang = 'ja-JP';
+        utter.rate = ttsSpeedRef.current;
+        const jpVoice = pickJapaneseVoice();
+        if (jpVoice) {
+          utter.voice = jpVoice;
+        }
+
+        utter.onend = () => {
+          if (speakingTokenRef.current === token) {
+            setSpeakingKey(null);
+          }
+        };
+        utter.onerror = (ev) => {
+          if (speakingTokenRef.current === token) {
+            setSpeakingKey(null);
+            if (ev.error && ev.error !== 'interrupted' && ev.error !== 'canceled') {
+              setTtsNotice('Không thể phát âm thanh TTS trên trình duyệt này. Vui lòng thử lại.');
+            }
+          }
+        };
+
+        setSpeakingKey(key);
+        window.speechSynthesis.speak(utter);
+      } catch {
+        setSpeakingKey(null);
+        setTtsNotice('Trình duyệt không thể khởi chạy tổng hợp giọng đọc tiếng Nhật.');
+      }
+    },
+    [stopMicCapture, stopTtsPlayback, stopVoicePlayback],
+  );
 
   // ======================================================
   // Mic Recording & Playback ("Nhại giọng — Ghi âm & Nghe lại")
   // ======================================================
-  async function handleToggleMicShadowing(msgId: string, targetJapanese: string) {
-    if (recordingMsgId === msgId) {
-      stopMicCapture();
-      return;
-    }
-
-    if (recordingMsgId && recordingMsgId !== msgId) {
-      stopMicCapture();
-    }
-
-    if (!micSupported || micPermissionDenied) {
-      return;
-    }
-
-    if (
-      typeof navigator === 'undefined' ||
-      !navigator.mediaDevices?.getUserMedia ||
-      typeof MediaRecorder === 'undefined'
-    ) {
-      setMicSupported(false);
-      setMicHint(
-        'Trình duyệt hiện tại không hỗ trợ ghi âm MediaRecorder. Bạn vẫn có thể nghe mẫu TTS và luyện hội thoại bình thường.',
-      );
-      return;
-    }
-
-    stopTtsPlayback();
-    stopVoicePlayback();
-    setMicHint(null);
-
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      mediaStreamRef.current = stream;
-      let sessionTranscript = '';
-      setLiveTranscript('');
-
-      // Live Web Audio API waveform visualiser
-      const AudioCtxCtor =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (AudioCtxCtor) {
-        const audioCtx = new AudioCtxCtor();
-        audioCtxRef.current = audioCtx;
-        const source = audioCtx.createMediaStreamSource(stream);
-        const analyser = audioCtx.createAnalyser();
-        analyser.fftSize = 64;
-        source.connect(analyser);
-        const dataArray = new Uint8Array(analyser.frequencyBinCount);
-
-        const updateWave = () => {
-          analyser.getByteFrequencyData(dataArray);
-          const bars: number[] = [];
-          const barCount = 8;
-          for (let i = 0; i < barCount; i += 1) {
-            const val = dataArray[i] ?? 0;
-            bars.push(Math.max(16, Math.min(100, Math.round((val / 255) * 100))));
-          }
-          setWaveformBars(bars);
-          waveformRafRef.current = requestAnimationFrame(updateWave);
-        };
-        waveformRafRef.current = requestAnimationFrame(updateWave);
+  const handleToggleMicShadowing = useCallback(
+    async (msgId: string, targetJapanese: string) => {
+      if (recordingMsgIdRef.current === msgId) {
+        stopMicCapture();
+        return;
       }
 
-      // Optional Web Speech API (ja-JP) transcript & similarity scoring
-      const SpeechCtor = getSpeechRecognitionCtor();
-      if (SpeechCtor) {
-        try {
-          const rec = new SpeechCtor();
-          rec.lang = 'ja-JP';
-          rec.continuous = true;
-          rec.interimResults = true;
-          rec.onresult = (event) => {
-            let combined = '';
-            for (let i = 0; i < event.results.length; i += 1) {
-              combined += event.results[i]?.[0]?.transcript || '';
-            }
-            sessionTranscript = combined.trim();
-            setLiveTranscript(sessionTranscript);
-          };
-          rec.onerror = () => {
-            // Silently ignore recognition errors; audio recording continues cleanly
-          };
-          rec.start();
-          speechRecRef.current = rec;
-        } catch {
-          // Ignore unsupported SpeechRecognition init
-        }
+      if (recordingMsgIdRef.current && recordingMsgIdRef.current !== msgId) {
+        stopMicCapture();
       }
 
-      const chunks: BlobPart[] = [];
-      const recorder = new MediaRecorder(stream);
-      mediaRecorderRef.current = recorder;
+      if (!micSupportedRef.current || micPermissionDeniedRef.current) {
+        return;
+      }
 
-      recorder.ondataavailable = (ev) => {
-        if (ev.data && ev.data.size > 0) {
-          chunks.push(ev.data);
-        }
-      };
-
-      recorder.onstop = () => {
-        if (chunks.length === 0) return;
-        const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
-        const url = URL.createObjectURL(blob);
-
-        const prevUrl = recordedUrlsRef.current.get(msgId);
-        if (prevUrl) {
-          URL.revokeObjectURL(prevUrl);
-        }
-        recordedUrlsRef.current.set(msgId, url);
-
-        const spoken = sessionTranscript.trim();
-        const similarity = spoken
-          ? computeTranscriptSimilarity(targetJapanese, spoken)
-          : undefined;
-
-        setRecordings((prev) => ({
-          ...prev,
-          [msgId]: {
-            url,
-            transcript: spoken || undefined,
-            similarity,
-          },
-        }));
-      };
-
-      recorder.start();
-      setRecordingMsgId(msgId);
-    } catch (err) {
-      const name = err instanceof Error ? err.name : '';
-      if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-        setMicPermissionDenied(true);
+      if (
+        typeof navigator === 'undefined' ||
+        !navigator.mediaDevices?.getUserMedia ||
+        typeof MediaRecorder === 'undefined'
+      ) {
+        setMicSupported(false);
         setMicHint(
-          'Bạn chưa cấp quyền Micro. Tính năng Nhại giọng tạm thời bị tắt — hãy bật quyền Micro trên thanh địa chỉ trình duyệt rồi tải lại trang để ghi âm so sánh giọng.',
+          'Trình duyệt hiện tại không hỗ trợ ghi âm MediaRecorder. Bạn vẫn có thể nghe mẫu TTS và luyện hội thoại bình thường.',
         );
-      } else {
-        setMicHint(
-          'Không tìm thấy thiết bị Micro khả dụng. Bạn vẫn có thể nghe mẫu TTS và luyện hội thoại bình thường.',
-        );
+        return;
       }
-      stopMicCapture();
-    }
-  }
 
-  function handlePlayRecordedVoice(msgId: string) {
-    const rec = recordings[msgId];
-    if (!rec?.url) return;
-
-    stopTtsPlayback();
-    if (recordingMsgId) {
-      stopMicCapture();
-    }
-
-    if (playingVoiceMsgId === msgId) {
+      stopTtsPlayback();
       stopVoicePlayback();
-      return;
-    }
+      setMicHint(null);
 
-    // Detach and pause any previously playing recording before starting a fresh Audio instance
-    stopVoicePlayback();
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        mediaStreamRef.current = stream;
+        let sessionTranscript = '';
+        setLiveTranscript('');
 
-    const token = voicePlaybackTokenRef.current + 1;
-    voicePlaybackTokenRef.current = token;
+        // Live Web Audio API waveform visualiser — drives DOM scaleY directly at 60fps (0 React re-renders)
+        const AudioCtxCtor =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (AudioCtxCtor) {
+          const audioCtx = new AudioCtxCtor();
+          audioCtxRef.current = audioCtx;
+          const source = audioCtx.createMediaStreamSource(stream);
+          const analyser = audioCtx.createAnalyser();
+          analyser.fftSize = 64;
+          source.connect(analyser);
+          const dataArray = new Uint8Array(analyser.frequencyBinCount);
 
-    const player = new Audio(rec.url);
-    myVoiceAudioRef.current = player;
-    player.onended = () => {
-      if (voicePlaybackTokenRef.current === token) {
-        setPlayingVoiceMsgId(null);
+          const updateWave = () => {
+            analyser.getByteFrequencyData(dataArray);
+            const bars = waveformBarRefs.current;
+            for (let i = 0; i < 8; i += 1) {
+              const val = dataArray[i] ?? 0;
+              const scale = Math.max(0.2, Math.min(1, val / 255));
+              const el = bars[i];
+              if (el) {
+                el.style.transform = `scaleY(${scale.toFixed(3)})`;
+              }
+            }
+            waveformRafRef.current = requestAnimationFrame(updateWave);
+          };
+          waveformRafRef.current = requestAnimationFrame(updateWave);
+        }
+
+        // Optional Web Speech API (ja-JP) transcript & similarity scoring
+        const SpeechCtor = getSpeechRecognitionCtor();
+        if (SpeechCtor) {
+          try {
+            const rec = new SpeechCtor();
+            rec.lang = 'ja-JP';
+            rec.continuous = true;
+            rec.interimResults = true;
+            rec.onresult = (event) => {
+              let combined = '';
+              for (let i = 0; i < event.results.length; i += 1) {
+                combined += event.results[i]?.[0]?.transcript || '';
+              }
+              sessionTranscript = combined.trim();
+              setLiveTranscript(sessionTranscript);
+            };
+            rec.onerror = () => {
+              // Silently ignore recognition errors; audio recording continues cleanly
+            };
+            rec.start();
+            speechRecRef.current = rec;
+          } catch {
+            // Ignore unsupported SpeechRecognition init
+          }
+        }
+
+        const chunks: BlobPart[] = [];
+        const recorder = new MediaRecorder(stream);
+        mediaRecorderRef.current = recorder;
+
+        recorder.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) {
+            chunks.push(ev.data);
+          }
+        };
+
+        recorder.onstop = () => {
+          if (chunks.length === 0) return;
+          const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+          const url = URL.createObjectURL(blob);
+
+          const prevUrl = recordedUrlsRef.current.get(msgId);
+          if (prevUrl) {
+            URL.revokeObjectURL(prevUrl);
+          }
+          recordedUrlsRef.current.set(msgId, url);
+
+          const spoken = sessionTranscript.trim();
+          const similarity = spoken
+            ? computeTranscriptSimilarity(targetJapanese, spoken)
+            : undefined;
+
+          setRecordings((prev) => ({
+            ...prev,
+            [msgId]: {
+              url,
+              transcript: spoken || undefined,
+              similarity,
+            },
+          }));
+        };
+
+        recorder.start();
+        setRecordingMsgId(msgId);
+      } catch (err) {
+        const name = err instanceof Error ? err.name : '';
+        if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+          setMicPermissionDenied(true);
+          setMicHint(
+            'Bạn chưa cấp quyền Micro. Tính năng Nhại giọng tạm thời bị tắt — hãy bật quyền Micro trên thanh địa chỉ trình duyệt rồi tải lại trang để ghi âm so sánh giọng.',
+          );
+        } else {
+          setMicHint(
+            'Không tìm thấy thiết bị Micro khả dụng. Bạn vẫn có thể nghe mẫu TTS và luyện hội thoại bình thường.',
+          );
+        }
+        stopMicCapture();
       }
-    };
-    player.onpause = () => {
-      if (voicePlaybackTokenRef.current === token) {
-        setPlayingVoiceMsgId(null);
+    },
+    [stopMicCapture, stopTtsPlayback, stopVoicePlayback],
+  );
+
+  const handleToggleMic = useCallback(
+    (msgId: string, targetJapanese: string) => {
+      void handleToggleMicShadowing(msgId, targetJapanese);
+    },
+    [handleToggleMicShadowing],
+  );
+
+  const handlePlayRecordedVoice = useCallback(
+    (msgId: string) => {
+      const rec = recordingsRef.current[msgId];
+      if (!rec?.url) return;
+
+      stopTtsPlayback();
+      if (recordingMsgIdRef.current) {
+        stopMicCapture();
       }
-    };
-    setPlayingVoiceMsgId(msgId);
-    void player.play().catch(() => {
-      if (voicePlaybackTokenRef.current === token) {
-        setPlayingVoiceMsgId(null);
+
+      if (playingVoiceMsgIdRef.current === msgId) {
+        stopVoicePlayback();
+        return;
       }
-    });
-  }
+
+      // Detach and pause any previously playing recording before starting a fresh Audio instance
+      stopVoicePlayback();
+
+      const token = voicePlaybackTokenRef.current + 1;
+      voicePlaybackTokenRef.current = token;
+
+      const player = new Audio(rec.url);
+      myVoiceAudioRef.current = player;
+      player.onended = () => {
+        if (voicePlaybackTokenRef.current === token) {
+          setPlayingVoiceMsgId(null);
+        }
+      };
+      player.onpause = () => {
+        if (voicePlaybackTokenRef.current === token) {
+          setPlayingVoiceMsgId(null);
+        }
+      };
+      setPlayingVoiceMsgId(msgId);
+      void player.play().catch(() => {
+        if (voicePlaybackTokenRef.current === token) {
+          setPlayingVoiceMsgId(null);
+        }
+      });
+    },
+    [stopMicCapture, stopTtsPlayback, stopVoicePlayback],
+  );
 
   // ======================================================
   // Roleplay Session Mutations & SSE Streaming
@@ -874,52 +1330,80 @@ export function RoleplayShadowingPanel() {
     return scenarios.find((s) => s.code === code) ?? null;
   }, [activeSession, scenarios]);
 
-  const scenarioLevelCounts = useMemo(() => {
+  const indexedScenarios = useMemo(
+    () =>
+      scenarios.map((sc) => ({
+        scenario: sc,
+        upperLevel: String(sc.jlptLevel).toUpperCase(),
+        haystack: normalizeSearchText(
+          `${sc.title} ${sc.descriptionVi} ${sc.persona} ${sc.starterJp} ${sc.starterVi || ''} ${sc.code} ${sc.jlptLevel}`,
+        ),
+      })),
+    [scenarios],
+  );
+
+  const { scenarioLevelCounts, filteredScenarios } = useMemo(() => {
+    const q = normalizeSearchText(deferredScenarioSearch);
     const counts: Record<ScenarioLevelFilter, number> = {
-      ALL: scenarios.length,
+      ALL: 0,
       N5: 0,
       N4: 0,
       N3: 0,
       N2: 0,
     };
-    for (const sc of scenarios) {
-      const lvl = String(sc.jlptLevel).toUpperCase();
-      if (lvl === 'N5' || lvl === 'N4' || lvl === 'N3' || lvl === 'N2') {
-        counts[lvl] += 1;
+    const result: AiScenarioDto[] = [];
+    for (let i = 0; i < indexedScenarios.length; i += 1) {
+      const item = indexedScenarios[i];
+      if (q && !item.haystack.includes(q)) continue;
+      counts.ALL += 1;
+      if (
+        item.upperLevel === 'N5' ||
+        item.upperLevel === 'N4' ||
+        item.upperLevel === 'N3' ||
+        item.upperLevel === 'N2'
+      ) {
+        counts[item.upperLevel] += 1;
+      }
+      if (scenarioLevelFilter === 'ALL' || item.upperLevel === scenarioLevelFilter) {
+        result.push(item.scenario);
       }
     }
-    return counts;
-  }, [scenarios]);
+    return { scenarioLevelCounts: counts, filteredScenarios: result };
+  }, [indexedScenarios, scenarioLevelFilter, deferredScenarioSearch]);
 
-  const filteredScenarios = useMemo(() => {
-    const q = normalizeSearchText(scenarioSearch);
-    return scenarios.filter((sc) => {
-      if (
-        scenarioLevelFilter !== 'ALL' &&
-        String(sc.jlptLevel).toUpperCase() !== scenarioLevelFilter
-      ) {
-        return false;
-      }
-      if (!q) return true;
-      const haystack = normalizeSearchText(
-        `${sc.title} ${sc.descriptionVi} ${sc.persona} ${sc.starterJp} ${sc.starterVi || ''} ${sc.code} ${sc.jlptLevel}`,
-      );
-      return haystack.includes(q);
-    });
-  }, [scenarios, scenarioLevelFilter, scenarioSearch]);
+  // Reset scenario catalog page when level filter, search query, or page size changes
+  useEffect(() => {
+    setScenarioPage(1);
+  }, [scenarioLevelFilter, deferredScenarioSearch, scenarioPageSize]);
+
+  const scenarioTotalPages = Math.max(1, Math.ceil(filteredScenarios.length / scenarioPageSize));
+  const safeScenarioPage = Math.min(scenarioPage, scenarioTotalPages);
+
+  useEffect(() => {
+    if (scenarioPage > scenarioTotalPages) {
+      setScenarioPage(scenarioTotalPages);
+    }
+  }, [scenarioPage, scenarioTotalPages]);
+
+  const paginatedScenarios = useMemo(() => {
+    const start = (safeScenarioPage - 1) * scenarioPageSize;
+    return filteredScenarios.slice(start, start + scenarioPageSize);
+  }, [filteredScenarios, safeScenarioPage, scenarioPageSize]);
+
+  const handleScenarioPageChange = useCallback((nextPage: number) => {
+    setScenarioPage(nextPage);
+  }, []);
+
+  const handleScenarioPageSizeChange = useCallback((nextSize: number) => {
+    setScenarioPageSize(nextSize);
+    setScenarioPage(1);
+  }, []);
 
   // ======================================================
   // Save Whole Sentence / Phrase to SRS (1-click)
   // ======================================================
   const saveSentenceToSrsMutation = useMutation({
-    mutationFn: async (payload: {
-      key: string;
-      frontText: string;
-      reading?: string;
-      meaningVi: string;
-      contextSentence?: string;
-      tags?: string[];
-    }) => {
+    mutationFn: async (payload: SaveSentencePayload) => {
       try {
         await srsApi.createCard({
           sourceType: 'custom',
@@ -951,38 +1435,22 @@ export function RoleplayShadowingPanel() {
     },
   });
 
-  // Helper to render tokenized Japanese text with Furigana & clickable lookup
-  function renderTokensOrText(
-    text: string,
-    tokens?: ReadingTokenDto[] | null,
-    contextSentence?: string,
-  ) {
-    if (Array.isArray(tokens) && tokens.length > 0) {
-      return (
-        <span className="jp-furigana">
-          {tokens.map((tok, idx) => (
-            <FuriganaToken
-              key={`${tok.surface}-${idx}`}
-              token={tok}
-              furiganaMode={furiganaMode}
-              userLevel={user?.currentLevel || 'N5'}
-              isSelected={
-                selectedWord?.token.surface === tok.surface &&
-                selectedWord?.sentenceText === (contextSentence || text)
-              }
-              onSelect={(t) =>
-                setSelectedWord({
-                  token: t,
-                  sentenceText: contextSentence || text,
-                })
-              }
-            />
-          ))}
-        </span>
-      );
-    }
-    return <span>{text}</span>;
-  }
+  const saveSentenceMutateRef = useRef(saveSentenceToSrsMutation.mutate);
+  saveSentenceMutateRef.current = saveSentenceToSrsMutation.mutate;
+  const createSessionMutateRef = useRef(createSessionMutation.mutate);
+  createSessionMutateRef.current = createSessionMutation.mutate;
+
+  const handleSaveSentenceToSrs = useCallback((payload: SaveSentencePayload) => {
+    saveSentenceMutateRef.current(payload);
+  }, []);
+
+  const handleStartScenario = useCallback((sc: AiScenarioDto) => {
+    createSessionMutateRef.current(sc);
+  }, []);
+
+  const handleSelectWord = useCallback((word: SelectedReadingWord) => {
+    setSelectedWord(word);
+  }, []);
 
   // ======================================================
   // Auth Loading / Guest Gate
@@ -1080,7 +1548,7 @@ export function RoleplayShadowingPanel() {
                   key={spd}
                   type="button"
                   onClick={() => setTtsSpeed(spd)}
-                  className={`min-h-[34px] rounded-lg px-2.5 py-1 text-[11px] font-extrabold transition sm:min-h-0 ${
+                  className={`min-h-[34px] rounded-lg px-2.5 py-1 text-[11px] font-extrabold transition-colors duration-150 sm:min-h-0 ${
                     ttsSpeed === spd
                       ? 'bg-[#1E293B] text-[#FACC15]'
                       : 'text-[#57534E] hover:bg-[#FBF2D5] hover:text-[#1E293B]'
@@ -1099,7 +1567,7 @@ export function RoleplayShadowingPanel() {
                   key={opt.value}
                   type="button"
                   onClick={() => setFuriganaMode(opt.value)}
-                  className={`min-h-[34px] rounded-lg px-2 py-1 text-[11px] font-extrabold transition sm:min-h-0 ${
+                  className={`min-h-[34px] rounded-lg px-2 py-1 text-[11px] font-extrabold transition-colors duration-150 sm:min-h-0 ${
                     furiganaMode === opt.value
                       ? 'bg-[#1E293B] text-white'
                       : 'text-[#57534E] hover:bg-[#FBF2D5] hover:text-[#1E293B]'
@@ -1209,71 +1677,79 @@ export function RoleplayShadowingPanel() {
               )}
             </div>
 
-            <div className={`mt-3 space-y-2 ${showHistoryMobile ? 'block' : 'hidden lg:block'}`}>
-              {sessionsQuery.isLoading ? (
-                <div className="space-y-2">
-                  <div className="h-14 animate-pulse rounded-xl bg-[#FCF9F0]" />
-                  <div className="h-14 animate-pulse rounded-xl bg-[#FCF9F0]" />
-                </div>
-              ) : sessions.length === 0 ? (
-                <p className="rounded-xl border border-dashed border-[#E7E0CC] bg-[#FCF9F0] px-3 py-4 text-center text-xs font-medium text-[#57534E]">
-                  Chưa có phiên hội thoại nào. Hãy chọn một kịch bản để bắt đầu!
-                </p>
-              ) : (
-                <div className="max-h-[260px] space-y-2 overflow-y-auto pr-1 lg:max-h-[380px]">
-                  {sessions.map((s) => {
-                    const isSelected = activeSession?.id === s.id;
-                    const title = getSessionDisplayTitle(s, scenarios);
-                    return (
-                      <div
-                        key={s.id}
-                        className={`flex items-start justify-between gap-2 rounded-xl border-[1.25px] p-2.5 transition ${
-                          isSelected
-                            ? 'border-[#1E293B] bg-[#FBF2D5] shadow-[2px_2px_0_#1E293B]'
-                            : 'border-[#E7E0CC] bg-[#FCF9F0] hover:border-[#1E293B] hover:bg-white'
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => void handleSelectSession(s.id)}
-                          disabled={loadingSessionId === s.id}
-                          className="min-w-0 flex-1 text-left"
-                        >
-                          <div className="flex items-center gap-1.5">
-                            <JlptBadge level={s.jlptLevel} className="shrink-0 px-1.5 py-0 text-[10px]" />
-                            <span className="truncate text-xs font-extrabold text-[#1E293B]">
-                              {title}
-                            </span>
+            <div
+              className={`grid transition-[grid-template-rows,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none lg:grid-rows-[1fr] lg:opacity-100 ${
+                showHistoryMobile ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
+              }`}
+            >
+              <div className="min-h-0 overflow-hidden">
+                <div className="space-y-2 pt-3">
+                  {sessionsQuery.isLoading ? (
+                    <div className="space-y-2">
+                      <div className="h-14 animate-pulse rounded-xl bg-[#FCF9F0]" />
+                      <div className="h-14 animate-pulse rounded-xl bg-[#FCF9F0]" />
+                    </div>
+                  ) : sessions.length === 0 ? (
+                    <p className="rounded-xl border border-dashed border-[#E7E0CC] bg-[#FCF9F0] px-3 py-4 text-center text-xs font-medium text-[#57534E]">
+                      Chưa có phiên hội thoại nào. Hãy chọn một kịch bản để bắt đầu!
+                    </p>
+                  ) : (
+                    <div className="max-h-[260px] space-y-2 overflow-y-auto pr-1 lg:max-h-[380px]">
+                      {sessions.map((s) => {
+                        const isSelected = activeSession?.id === s.id;
+                        const title = getSessionDisplayTitle(s, scenarios);
+                        return (
+                          <div
+                            key={s.id}
+                            className={`kf-cv-row flex items-start justify-between gap-2 rounded-xl border-[1.25px] p-2.5 transition-[background-color,border-color,box-shadow] duration-150 ${
+                              isSelected
+                                ? 'border-[#1E293B] bg-[#FBF2D5] shadow-[2px_2px_0_#1E293B]'
+                                : 'border-[#E7E0CC] bg-[#FCF9F0] hover:border-[#1E293B] hover:bg-white'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => void handleSelectSession(s.id)}
+                              disabled={loadingSessionId === s.id}
+                              className="min-w-0 flex-1 text-left"
+                            >
+                              <div className="flex items-center gap-1.5">
+                                <JlptBadge level={s.jlptLevel} className="shrink-0 px-1.5 py-0 text-[10px]" />
+                                <span className="truncate text-xs font-extrabold text-[#1E293B]">
+                                  {title}
+                                </span>
+                              </div>
+                              <div className="mt-1 flex items-center gap-2 text-[11px] font-semibold text-[#57534E]">
+                                <span>{s.turnCount} lượt</span>
+                                <span>·</span>
+                                <span>
+                                  {new Date(s.createdAt).toLocaleDateString('vi-VN', {
+                                    day: '2-digit',
+                                    month: '2-digit',
+                                  })}
+                                </span>
+                                {loadingSessionId === s.id && (
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                )}
+                              </div>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => deleteSessionMutation.mutate(s.id)}
+                              disabled={deleteSessionMutation.isPending}
+                              title="Xóa phiên này"
+                              aria-label="Xóa phiên hội thoại"
+                              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#A8A29E] transition-colors duration-150 hover:bg-[#FEE2E2] hover:text-[#DC2626] sm:h-7 sm:w-7"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
                           </div>
-                          <div className="mt-1 flex items-center gap-2 text-[11px] font-semibold text-[#57534E]">
-                            <span>{s.turnCount} lượt</span>
-                            <span>·</span>
-                            <span>
-                              {new Date(s.createdAt).toLocaleDateString('vi-VN', {
-                                day: '2-digit',
-                                month: '2-digit',
-                              })}
-                            </span>
-                            {loadingSessionId === s.id && (
-                              <Loader2 className="h-3 w-3 animate-spin" />
-                            )}
-                          </div>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => deleteSessionMutation.mutate(s.id)}
-                          disabled={deleteSessionMutation.isPending}
-                          title="Xóa phiên này"
-                          aria-label="Xóa phiên hội thoại"
-                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#A8A29E] hover:bg-[#FEE2E2] hover:text-[#DC2626] sm:h-7 sm:w-7"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    );
-                  })}
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
-              )}
+              </div>
             </div>
           </div>
 
@@ -1305,7 +1781,10 @@ export function RoleplayShadowingPanel() {
 
           {!activeSession ? (
             /* JLPT N5-N2 Scenario Picker Grid */
-            <div className="kf-card kf-shadow min-w-0 p-4 sm:p-6">
+            <div
+              id="roleplay-grid-top"
+              className="kf-card kf-shadow min-w-0 scroll-mt-24 p-4 sm:p-6"
+            >
               {/* Compact JLPT Level Chips + Topic/Keyword Search Bar */}
               <div className="mb-4 flex flex-col gap-3 rounded-xl border-[1.25px] border-[#1E293B]/20 bg-[#FCF9F0] p-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Lọc kịch bản theo cấp JLPT">
@@ -1317,7 +1796,7 @@ export function RoleplayShadowingPanel() {
                         key={lvl}
                         type="button"
                         onClick={() => setScenarioLevelFilter(lvl)}
-                        className={`inline-flex min-h-[36px] items-center gap-1 rounded-xl border-[1.25px] border-[#1E293B] px-2.5 py-1 text-xs font-extrabold transition sm:min-h-0 ${
+                        className={`inline-flex min-h-[36px] items-center gap-1 rounded-xl border-[1.25px] border-[#1E293B] px-2.5 py-1 text-xs font-extrabold transition-[background-color,color,box-shadow] duration-150 sm:min-h-0 ${
                           active
                             ? 'bg-[#1E293B] text-white shadow-[2px_2px_0_#FACC15]'
                             : 'bg-white text-[#1E293B] hover:bg-[#FBF2D5]'
@@ -1325,11 +1804,11 @@ export function RoleplayShadowingPanel() {
                       >
                         <span>{lvl === 'ALL' ? 'Tất cả' : lvl}</span>
                         <span
-                          className={`rounded-md px-1 text-[10px] font-bold ${
+                          className={`min-w-[20px] rounded-md px-1 text-center text-[10px] font-bold tabular-nums ${
                             active ? 'bg-white/20 text-[#FACC15]' : 'bg-[#FCF9F0] text-[#57534E]'
                           }`}
                         >
-                          {count}
+                          {scenariosQuery.isLoading ? '…' : count}
                         </span>
                       </button>
                     );
@@ -1369,8 +1848,16 @@ export function RoleplayShadowingPanel() {
                   </p>
                 </div>
                 {!scenariosQuery.isLoading && scenarios.length > 0 && (
-                  <span className="rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] px-2.5 py-1 text-[11px] font-extrabold text-[#57534E]">
-                    Hiển thị {filteredScenarios.length} / {scenarios.length} kịch bản
+                  <span className="rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] px-2.5 py-1 text-[11px] font-extrabold text-[#57534E] tabular-nums">
+                    {scenarioTotalPages > 1
+                      ? `Trang ${safeScenarioPage} / ${scenarioTotalPages} · ${
+                          filteredScenarios.length === scenarios.length
+                            ? `${scenarios.length} tình huống`
+                            : `${filteredScenarios.length} / ${scenarios.length} tình huống`
+                        }`
+                      : filteredScenarios.length === scenarios.length
+                        ? `${scenarios.length} tình huống`
+                        : `${filteredScenarios.length} / ${scenarios.length} tình huống`}
                   </span>
                 )}
               </div>
@@ -1402,77 +1889,41 @@ export function RoleplayShadowingPanel() {
                   </button>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                  {filteredScenarios.map((sc) => {
-                    const previewKey = `starter-${sc.code}`;
-                    const isSpeakingPreview = speakingKey === previewKey;
-                    const isCreatingThis =
-                      createSessionMutation.isPending &&
-                      createSessionMutation.variables?.code === sc.code;
-                    return (
-                      <article
-                        key={sc.code}
-                        className="flex min-w-0 flex-col justify-between rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] p-4 transition hover:-translate-y-0.5 hover:bg-white hover:shadow-[3px_3px_0_#1E293B]"
-                      >
-                        <div className="min-w-0">
-                          <div className="flex items-center justify-between gap-2">
-                            <JlptBadge level={sc.jlptLevel} prefix="JLPT " className="shrink-0" />
-                            <span className="min-w-0 truncate text-[11px] font-bold text-[#92400E]">
-                              {sc.persona}
-                            </span>
-                          </div>
-                          <h3 className="mt-2.5 break-words text-base font-extrabold text-[#1E293B]">
-                            {sc.title}
-                          </h3>
-                          <p className="mt-1 break-words text-xs leading-relaxed text-[#57534E]">
-                            {sc.descriptionVi}
-                          </p>
-                          <div className="mt-3 rounded-xl border border-[#E7E0CC] bg-white px-3 py-2 text-xs">
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="min-w-0 break-words font-bold text-[#1E293B]">
-                                {sc.starterJp}
-                              </div>
-                              {ttsSupported && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleSpeakJapanese(previewKey, sc.starterJp)}
-                                  title="Nghe thử câu mở đầu"
-                                  aria-label="Nghe thử câu mở đầu"
-                                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition ${
-                                    isSpeakingPreview
-                                      ? 'border-[#1E293B] bg-[#FACC15] text-[#1E293B]'
-                                      : 'border-[#1E293B]/25 bg-[#FCF9F0] text-[#57534E] hover:border-[#1E293B] hover:bg-[#FEF3C7] hover:text-[#1E293B]'
-                                  }`}
-                                >
-                                  <Volume2 className="h-3.5 w-3.5" />
-                                </button>
-                              )}
-                            </div>
-                            {sc.starterVi && (
-                              <div className="mt-0.5 break-words text-[11px] text-[#57534E]">
-                                {sc.starterVi}
-                              </div>
-                            )}
-                          </div>
-                        </div>
+                <>
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    {paginatedScenarios.map((sc) => {
+                      const previewKey = `starter-${sc.code}`;
+                      return (
+                        <RoleplayScenarioCard
+                          key={sc.code}
+                          scenario={sc}
+                          ttsSupported={ttsSupported}
+                          isSpeakingPreview={speakingKey === previewKey}
+                          isCreatingThis={
+                            createSessionMutation.isPending &&
+                            createSessionMutation.variables?.code === sc.code
+                          }
+                          isCreatingAny={createSessionMutation.isPending}
+                          onSpeakPreview={handleSpeakJapanese}
+                          onStartScenario={handleStartScenario}
+                        />
+                      );
+                    })}
+                  </div>
 
-                        <button
-                          type="button"
-                          onClick={() => createSessionMutation.mutate(sc)}
-                          disabled={createSessionMutation.isPending}
-                          className="kf-btn-ink mt-4 flex min-h-[42px] w-full items-center justify-center gap-2 py-2.5 text-xs font-extrabold disabled:opacity-60 sm:min-h-[38px]"
-                        >
-                          {isCreatingThis ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <MessageSquareText className="h-3.5 w-3.5" />
-                          )}
-                          Bắt đầu hội thoại
-                        </button>
-                      </article>
-                    );
-                  })}
-                </div>
+                  <PaginationBar
+                    currentPage={safeScenarioPage}
+                    totalPages={scenarioTotalPages}
+                    totalItems={filteredScenarios.length}
+                    pageSize={scenarioPageSize}
+                    itemLabel="tình huống"
+                    onPageChange={handleScenarioPageChange}
+                    pageSizeOptions={SCENARIO_PAGE_SIZE_OPTIONS}
+                    onPageSizeChange={handleScenarioPageSizeChange}
+                    scrollTargetId="roleplay-grid-top"
+                    className="mt-5"
+                  />
+                </>
               )}
             </div>
           ) : (
@@ -1503,7 +1954,7 @@ export function RoleplayShadowingPanel() {
                         type="button"
                         onClick={() => setTtsSpeed(spd)}
                         title={`Tốc độ nghe mẫu ${spd === 1 ? '1.0x' : `${spd}x`}`}
-                        className={`min-h-[34px] rounded-lg px-2 py-1 text-[11px] font-extrabold transition sm:min-h-0 ${
+                        className={`min-h-[34px] rounded-lg px-2 py-1 text-[11px] font-extrabold transition-colors duration-150 sm:min-h-0 ${
                           ttsSpeed === spd
                             ? 'bg-[#1E293B] text-[#FACC15]'
                             : 'text-[#57534E] hover:text-[#1E293B]'
@@ -1537,236 +1988,48 @@ export function RoleplayShadowingPanel() {
                 </div>
               )}
 
-              {/* Message Thread */}
+              {/* Message Thread (Memoized bubbles prevent re-renders while typing or streaming SSE) */}
               <div className="h-[56dvh] min-h-[320px] space-y-3.5 overflow-y-auto bg-[#FCF9F0]/60 p-3 sm:h-[520px] sm:space-y-4 sm:p-5">
                 {messages.map((msg) => {
-                  const isUser = getMessageSender(msg) === 'user';
                   const textJp = getMessageJp(msg);
-                  const textVi = getMessageVi(msg);
                   const saveKey = `msg-${msg.id}`;
-                  const savedStatus = savedSentenceKeys[saveKey];
-
                   const ttsKey = `msg-tts-${msg.id}`;
-                  const isSpeakingThis = speakingKey === ttsKey;
                   const isRecordingThis = recordingMsgId === msg.id;
-                  const msgRecording = recordings[msg.id];
-                  const isPlayingThisVoice = playingVoiceMsgId === msg.id;
+                  const selectedTokenSurface =
+                    selectedWord && selectedWord.sentenceText === textJp
+                      ? selectedWord.token.surface
+                      : null;
 
                   return (
-                    <div
+                    <RoleplayMessageBubble
                       key={msg.id}
-                      className={`flex gap-2 sm:gap-3 ${isUser ? 'flex-row-reverse' : 'flex-row'}`}
-                    >
-                      <div
-                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-xl border-[1.5px] border-[#1E293B] sm:h-8 sm:w-8 ${
-                          isUser ? 'bg-[#1E293B] text-white' : 'bg-[#FACC15] text-[#1E293B]'
-                        }`}
-                      >
-                        {isUser ? (
-                          <User className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                        ) : (
-                          <Bot className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                        )}
-                      </div>
-
-                      <div
-                        className={`min-w-0 max-w-[92%] break-words rounded-2xl border-[1.5px] border-[#1E293B] px-3 py-2.5 sm:max-w-[82%] sm:px-4 sm:py-3 ${
-                          isUser
-                            ? 'bg-[#1E293B] text-white'
-                            : 'bg-white text-[#1E293B] shadow-[2px_2px_0_#1E293B]'
-                        }`}
-                      >
-                        <div className="break-words text-[15px] font-semibold leading-relaxed">
-                          {isUser ? textJp : renderTokensOrText(textJp, msg.tokensJson, textJp)}
-                        </div>
-
-                        {!isUser && showTranslations && textVi && (
-                          <p className="mt-2 break-words border-t border-[#EFE8D5] pt-2 text-xs font-medium text-[#57534E]">
-                            {textVi}
-                          </p>
-                        )}
-
-                        {!isUser && textJp && (
-                          <div className="mt-2.5 space-y-2 border-t border-[#EFE8D5]/70 pt-2">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              {/* 1. Nghe mẫu (TTS) */}
-                              <button
-                                type="button"
-                                onClick={() => handleSpeakJapanese(ttsKey, textJp)}
-                                disabled={!ttsSupported}
-                                title={
-                                  ttsSupported
-                                    ? `Nghe mẫu giọng tiếng Nhật (${ttsSpeed === 1 ? '1.0x' : `${ttsSpeed}x`})`
-                                    : 'Trình duyệt không hỗ trợ phát TTS tiếng Nhật'
-                                }
-                                className={`inline-flex min-h-[34px] items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-extrabold transition disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-0 sm:py-1 ${
-                                  isSpeakingThis
-                                    ? 'border-[#1E293B] bg-[#FACC15] text-[#1E293B]'
-                                    : 'border-[#1E293B]/35 bg-[#E0F2FE] text-[#075985] hover:border-[#1E293B] hover:bg-[#BAE6FD]'
-                                }`}
-                              >
-                                {isSpeakingThis ? (
-                                  <>
-                                    <Square className="h-2.5 w-2.5 fill-current" />
-                                    Dừng ({ttsSpeed === 1 ? '1.0x' : `${ttsSpeed}x`})
-                                  </>
-                                ) : (
-                                  <>
-                                    <Volume2 className="h-3 w-3" />
-                                    Nghe mẫu ({ttsSpeed === 1 ? '1.0x' : `${ttsSpeed}x`})
-                                  </>
-                                )}
-                              </button>
-
-                              {/* 2. Nhại giọng (Mic Recorder) */}
-                              <button
-                                type="button"
-                                onClick={() => void handleToggleMicShadowing(msg.id, textJp)}
-                                disabled={micDisabled}
-                                title={
-                                  micDisabled
-                                    ? micDisabledReason
-                                    : isRecordingThis
-                                      ? 'Dừng ghi âm nhại giọng'
-                                      : 'Ghi âm giọng của bạn để nhại theo câu này'
-                                }
-                                className={`inline-flex min-h-[34px] items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-extrabold transition disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-0 sm:py-1 ${
-                                  isRecordingThis
-                                    ? 'border-[#1E293B] bg-[#DC2626] text-white'
-                                    : 'border-[#1E293B]/35 bg-white text-[#1E293B] hover:border-[#1E293B] hover:bg-[#FEE2E2]'
-                                }`}
-                              >
-                                {micDisabled ? (
-                                  <>
-                                    <MicOff className="h-3 w-3 text-[#57534E]" />
-                                    Nhại giọng
-                                  </>
-                                ) : isRecordingThis ? (
-                                  <>
-                                    <Square className="h-2.5 w-2.5 fill-white" />
-                                    Dừng ghi
-                                  </>
-                                ) : (
-                                  <>
-                                    <Mic className="h-3 w-3 text-[#DC2626]" />
-                                    {msgRecording ? 'Ghi lại' : 'Nhại giọng'}
-                                  </>
-                                )}
-                              </button>
-
-                              {/* Mini Live Waveform while recording this message */}
-                              {isRecordingThis && (
-                                <div
-                                  className="inline-flex h-6 items-end gap-[2px] rounded-md border border-[#DC2626]/40 bg-[#FEE2E2] px-1.5 py-0.5"
-                                  aria-label="Đang thu âm nhại giọng"
-                                >
-                                  {waveformBars.map((h, idx) => (
-                                    <span
-                                      key={idx}
-                                      className="w-[2.5px] rounded-full bg-[#DC2626] transition-all duration-75"
-                                      style={{ height: `${Math.max(20, h)}%` }}
-                                    />
-                                  ))}
-                                </div>
-                              )}
-
-                              {/* 3. Nghe lại (Replay own Shadowing recording) */}
-                              {msgRecording && !isRecordingThis && (
-                                <button
-                                  type="button"
-                                  onClick={() => handlePlayRecordedVoice(msg.id)}
-                                  title="Phát lại bản ghi âm nhại giọng của bạn"
-                                  className={`inline-flex min-h-[34px] items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-extrabold transition sm:min-h-0 sm:py-1 ${
-                                    isPlayingThisVoice
-                                      ? 'border-[#1E293B] bg-[#059669] text-white'
-                                      : 'border-[#065F46]/50 bg-[#D1FAE5] text-[#065F46] hover:border-[#1E293B] hover:bg-[#A7F3D0]'
-                                  }`}
-                                >
-                                  {isPlayingThisVoice ? (
-                                    <>
-                                      <Square className="h-2.5 w-2.5 fill-current" />
-                                      Đang phát...
-                                    </>
-                                  ) : (
-                                    <>
-                                      <Play className="h-3 w-3 fill-current" />
-                                      Nghe lại
-                                    </>
-                                  )}
-                                </button>
-                              )}
-
-                              {/* 4. Lưu câu vào SRS */}
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  saveSentenceToSrsMutation.mutate({
-                                    key: saveKey,
-                                    frontText: textJp,
-                                    meaningVi:
-                                      textVi ||
-                                      `Mẫu câu hội thoại (${activeSession.jlptLevel})`,
-                                    contextSentence: textJp,
-                                    tags: ['ai-roleplay', String(activeSession.jlptLevel)],
-                                  })
-                                }
-                                disabled={saveSentenceToSrsMutation.isPending}
-                                className={`inline-flex min-h-[34px] items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition sm:min-h-0 sm:px-2 sm:py-1 ${
-                                  savedStatus
-                                    ? 'border-[#059669] bg-[#D1FAE5] text-[#065F46]'
-                                    : 'border-[#1E293B]/30 bg-[#FEF9E7] text-[#92400E] hover:border-[#1E293B] hover:bg-[#FACC15] hover:text-[#1E293B]'
-                                }`}
-                              >
-                                {savedStatus ? (
-                                  <Check className="h-3 w-3" />
-                                ) : (
-                                  <BookMarked className="h-3 w-3" />
-                                )}
-                                {savedStatus ? 'Đã lưu SRS' : 'Lưu câu vào SRS'}
-                              </button>
-                            </div>
-
-                            {/* Live transcript or recorded shadowing feedback pill */}
-                            {((isRecordingThis && liveTranscript) ||
-                              (!isRecordingThis && msgRecording)) && (
-                              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] px-2.5 py-1.5 text-[11px]">
-                                <span className="min-w-0 break-words font-medium text-[#57534E]">
-                                  {isRecordingThis ? (
-                                    <>
-                                      <strong className="text-[#DC2626]">Đang nhận diện:</strong>{' '}
-                                      {liveTranscript}
-                                    </>
-                                  ) : msgRecording?.transcript ? (
-                                    <>
-                                      <strong className="text-[#1E293B]">Giọng bạn:</strong>{' '}
-                                      {msgRecording.transcript}
-                                    </>
-                                  ) : (
-                                    <span className="font-semibold text-[#065F46]">
-                                      Đã lưu bản ghi âm nhại giọng — bấm Nghe mẫu &amp; Nghe lại để so sánh A/B.
-                                    </span>
-                                  )}
-                                </span>
-                                {!isRecordingThis &&
-                                  typeof msgRecording?.similarity === 'number' && (
-                                    <span
-                                      className={`shrink-0 rounded-full border border-[#1E293B] px-2 py-0.5 text-[10px] font-extrabold ${
-                                        msgRecording.similarity >= 75
-                                          ? 'bg-[#D1FAE5] text-[#065F46]'
-                                          : msgRecording.similarity >= 45
-                                            ? 'bg-[#FEF3C7] text-[#92400E]'
-                                            : 'bg-[#FEE2E2] text-[#991B1B]'
-                                      }`}
-                                    >
-                                      Độ khớp: {msgRecording.similarity}%
-                                    </span>
-                                  )}
-                              </div>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    </div>
+                      msg={msg}
+                      sessionJlptLevel={String(activeSession.jlptLevel)}
+                      furiganaMode={furiganaMode}
+                      userLevel={user?.currentLevel || 'N5'}
+                      showTranslations={showTranslations}
+                      ttsSupported={ttsSupported}
+                      ttsSpeed={ttsSpeed}
+                      micDisabled={micDisabled}
+                      micDisabledReason={micDisabledReason}
+                      isSpeakingThis={speakingKey === ttsKey}
+                      isRecordingThis={isRecordingThis}
+                      liveTranscriptForThis={isRecordingThis ? liveTranscript : ''}
+                      recording={recordings[msg.id]}
+                      isPlayingThisVoice={playingVoiceMsgId === msg.id}
+                      savedStatus={savedSentenceKeys[saveKey]}
+                      isSavingThisSrs={
+                        saveSentenceToSrsMutation.isPending &&
+                        saveSentenceToSrsMutation.variables?.key === saveKey
+                      }
+                      selectedTokenSurface={selectedTokenSurface}
+                      waveformBarRefs={waveformBarRefs}
+                      onSpeak={handleSpeakJapanese}
+                      onToggleMic={handleToggleMic}
+                      onPlayRecordedVoice={handlePlayRecordedVoice}
+                      onSaveSentenceToSrs={handleSaveSentenceToSrs}
+                      onSelectWord={handleSelectWord}
+                    />
                   );
                 })}
 
@@ -1816,71 +2079,76 @@ export function RoleplayShadowingPanel() {
                     )}
                   </button>
 
-                  {suggestionsExpanded && (
-                    <div className="mt-2.5 grid grid-cols-1 gap-2.5 md:grid-cols-3">
-                      {latestSuggestions.slice(0, 3).map((sug, idx) => {
-                        const meta = getSuggestionToneMeta(sug);
-                        const sugTtsKey = `sug-tts-${idx}-${sug.jp.slice(0, 12)}`;
-                        const isSpeakingSug = speakingKey === sugTtsKey;
-                        return (
-                          <div
-                            key={`${sug.tone}-${idx}`}
-                            className="flex min-w-0 flex-col justify-between rounded-xl border-[1.25px] border-[#1E293B] bg-white p-3 text-left transition hover:-translate-y-0.5 hover:bg-[#FEF9E7] hover:shadow-[2px_2px_0_#1E293B]"
-                          >
-                            <div className="min-w-0">
-                              <div className="flex items-center justify-between gap-2">
-                                <span
-                                  className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-extrabold ${meta.style}`}
-                                >
-                                  {meta.label}
-                                </span>
-                                {ttsSupported && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleSpeakJapanese(sugTtsKey, sug.jp)}
-                                    title="Nghe mẫu câu gợi ý này"
-                                    aria-label="Nghe mẫu câu gợi ý"
-                                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md border transition sm:h-6 sm:w-6 ${
-                                      isSpeakingSug
-                                        ? 'border-[#1E293B] bg-[#FACC15] text-[#1E293B]'
-                                        : 'border-[#1E293B]/25 bg-[#FCF9F0] text-[#57534E] hover:border-[#1E293B] hover:bg-[#FEF3C7] hover:text-[#1E293B]'
-                                    }`}
+                  <div
+                    className="kf-accordion"
+                    data-open={suggestionsExpanded ? 'true' : 'false'}
+                  >
+                    <div className="kf-accordion-inner">
+                      <div className="mt-2.5 grid grid-cols-1 gap-2.5 md:grid-cols-3">
+                        {latestSuggestions.slice(0, 3).map((sug, idx) => {
+                          const meta = getSuggestionToneMeta(sug);
+                          const sugTtsKey = `sug-tts-${idx}-${sug.jp.slice(0, 12)}`;
+                          const isSpeakingSug = speakingKey === sugTtsKey;
+                          return (
+                            <div
+                              key={`${sug.tone}-${idx}`}
+                              className="kf-card-interactive flex min-w-0 flex-col justify-between rounded-xl border-[1.25px] border-[#1E293B] bg-white p-3 text-left hover:bg-[#FEF9E7] hover:shadow-[2px_2px_0_#1E293B]"
+                            >
+                              <div className="min-w-0">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span
+                                    className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-extrabold ${meta.style}`}
                                   >
-                                    <Volume2 className="h-3 w-3" />
-                                  </button>
-                                )}
+                                    {meta.label}
+                                  </span>
+                                  {ttsSupported && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleSpeakJapanese(sugTtsKey, sug.jp)}
+                                      title="Nghe mẫu câu gợi ý này"
+                                      aria-label="Nghe mẫu câu gợi ý"
+                                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md border transition-colors duration-150 sm:h-6 sm:w-6 ${
+                                        isSpeakingSug
+                                          ? 'border-[#1E293B] bg-[#FACC15] text-[#1E293B]'
+                                          : 'border-[#1E293B]/25 bg-[#FCF9F0] text-[#57534E] hover:border-[#1E293B] hover:bg-[#FEF3C7] hover:text-[#1E293B]'
+                                      }`}
+                                    >
+                                      <Volume2 className="h-3 w-3" />
+                                    </button>
+                                  )}
+                                </div>
+
+                                <button
+                                  type="button"
+                                  onClick={() => handleApplySuggestion(sug)}
+                                  disabled={isStreaming}
+                                  className="mt-1.5 block w-full text-left disabled:opacity-60"
+                                >
+                                  <p className="break-words text-xs font-extrabold leading-snug text-[#1E293B]">
+                                    {sug.jp}
+                                  </p>
+                                  {sug.reading && (
+                                    <p className="mt-0.5 break-words text-[11px] font-semibold text-[#92400E]">
+                                      {sug.reading}
+                                    </p>
+                                  )}
+                                </button>
                               </div>
 
                               <button
                                 type="button"
                                 onClick={() => handleApplySuggestion(sug)}
                                 disabled={isStreaming}
-                                className="mt-1.5 block w-full text-left disabled:opacity-60"
+                                className="mt-1.5 block w-full break-words border-t border-[#EFE8D5] pt-1.5 text-left text-[11px] font-medium text-[#57534E] disabled:opacity-60"
                               >
-                                <p className="break-words text-xs font-extrabold leading-snug text-[#1E293B]">
-                                  {sug.jp}
-                                </p>
-                                {sug.reading && (
-                                  <p className="mt-0.5 break-words text-[11px] font-semibold text-[#92400E]">
-                                    {sug.reading}
-                                  </p>
-                                )}
+                                {sug.vi}
                               </button>
                             </div>
-
-                            <button
-                              type="button"
-                              onClick={() => handleApplySuggestion(sug)}
-                              disabled={isStreaming}
-                              className="mt-1.5 block w-full break-words border-t border-[#EFE8D5] pt-1.5 text-left text-[11px] font-medium text-[#57534E] disabled:opacity-60"
-                            >
-                              {sug.vi}
-                            </button>
-                          </div>
-                        );
-                      })}
+                          );
+                        })}
+                      </div>
                     </div>
-                  )}
+                  </div>
                 </div>
               )}
 
@@ -1929,26 +2197,38 @@ export function RoleplayShadowingPanel() {
         </section>
       </div>
 
-      {/* Mobile / Tablet Dismissible Bottom Sheet for Word Lookup */}
-      {selectedWord && (
-        <>
-          <div
-            className="fixed inset-0 z-30 bg-[#1E293B]/35 backdrop-blur-[1px] lg:hidden"
-            onClick={() => setSelectedWord(null)}
-            aria-hidden="true"
+      {/* Mobile / Tablet Dismissible Bottom Sheet for Word Lookup (GPU translateY + backdrop opacity) */}
+      <div
+        className={`fixed inset-0 z-30 bg-[#1E293B]/35 backdrop-blur-[1px] transition-[opacity,visibility] duration-200 ease-out motion-reduce:transition-none lg:hidden ${
+          selectedWord
+            ? 'pointer-events-auto visible opacity-100'
+            : 'pointer-events-none invisible opacity-0'
+        }`}
+        onClick={() => setSelectedWord(null)}
+        aria-hidden="true"
+      />
+      <div
+        role="dialog"
+        aria-modal={selectedWord ? true : undefined}
+        aria-hidden={!selectedWord}
+        aria-label="Tra từ điển nhanh"
+        className={`fixed inset-x-0 bottom-0 z-40 max-h-[75dvh] overflow-y-auto overscroll-contain rounded-t-3xl border-t-2 border-[#1E293B] bg-[#FCF9F0] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-8px_24px_rgba(30,41,59,0.2)] transition-[transform,opacity,visibility] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform motion-reduce:transition-none lg:hidden ${
+          selectedWord
+            ? 'pointer-events-auto visible translate-y-0 opacity-100'
+            : 'pointer-events-none invisible translate-y-full opacity-0'
+        }`}
+      >
+        <div className="mx-auto mb-3 h-1.5 w-12 rounded-full bg-[#1E293B]/25" />
+        {displayedSheetWord && (
+          <ReadingWordLookupPanel
+            selected={displayedSheetWord}
+            onClose={() => setSelectedWord(null)}
+            onSavedToSrs={(lemma) =>
+              setGlobalNotice(`Đã lưu từ "${lemma}" từ hội thoại nhập vai vào FSRS-5!`)
+            }
           />
-          <div className="fixed inset-x-0 bottom-0 z-40 max-h-[75dvh] overflow-y-auto rounded-t-3xl border-t-2 border-[#1E293B] bg-[#FCF9F0] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-8px_24px_rgba(30,41,59,0.2)] lg:hidden">
-            <div className="mx-auto mb-3 h-1.5 w-12 rounded-full bg-[#1E293B]/25" />
-            <ReadingWordLookupPanel
-              selected={selectedWord}
-              onClose={() => setSelectedWord(null)}
-              onSavedToSrs={(lemma) =>
-                setGlobalNotice(`Đã lưu từ "${lemma}" từ hội thoại nhập vai vào FSRS-5!`)
-              }
-            />
-          </div>
-        </>
-      )}
+        )}
+      </div>
     </div>
   );
 }

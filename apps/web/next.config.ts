@@ -92,6 +92,9 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   ...(enableStandaloneOutput ? { output: 'standalone' as const } : {}),
   transpilePackages: ['@kotoflow/shared-types'],
+  experimental: {
+    optimizePackageImports: ['lucide-react', '@tanstack/react-query'],
+  },
   async headers() {
     return [
       {

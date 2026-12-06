@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   ArrowRight,
@@ -9,7 +9,6 @@ import {
   BookOpen,
   Bot,
   Brain,
-  CalendarDays,
   CheckCircle2,
   Circle,
   ClipboardCheck,
@@ -29,6 +28,7 @@ import {
 } from 'lucide-react';
 import { AppNavbar } from '@/components/app-navbar';
 import { RequireAuth, useAuth } from '@/components/auth-provider';
+import { ActivityHeatmap } from '@/components/dashboard-heatmap';
 import { getDueCountFromUser, JlptBadge } from '@/components/ui-helpers';
 import {
   aiApi,
@@ -41,15 +41,7 @@ import {
 } from '@/lib/api';
 import type { HeatmapEntryDto } from '@/lib/types';
 
-const HEATMAP_LEVEL_CLASSES: Record<number, string> = {
-  0: 'bg-[#F3EDE0] border-[#E5DEC9]',
-  1: 'bg-[#FEF08A] border-[#D97706]/40',
-  2: 'bg-[#FACC15] border-[#B45309]/60',
-  3: 'bg-[#34D399] border-[#047857]/60',
-  4: 'bg-[#059669] border-[#064E3B]',
-};
-
-const WEEKDAY_ROW_LABELS: (string | null)[] = ['T2', null, 'T4', null, 'T6', null, 'CN'];
+const EMPTY_HEATMAP_ENTRIES: HeatmapEntryDto[] = [];
 
 const WEEKLY_XP_WAYS = [
   { label: 'Ôn thẻ FSRS', reward: '+2 XP/thẻ', href: '/srs/review' },
@@ -91,97 +83,8 @@ function renderBadgeIcon(iconKey: string, earned: boolean) {
   return <Award className={cls} />;
 }
 
-function formatDateYmd(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
-
-function formatDateVi(ymd: string): string {
-  const parts = ymd.split('-');
-  if (parts.length !== 3) return ymd;
-  return `${parts[2]}/${parts[1]}/${parts[0]}`;
-}
-
-interface HeatmapCell {
-  date: string;
-  count: number;
-  xpEarned: number;
-  srsReviews: number;
-  minutesStudied: number;
-  level: 0 | 1 | 2 | 3 | 4;
-  isPadding?: boolean;
-}
-
-function buildHeatmapWeeks(entries: HeatmapEntryDto[], days = 180): {
-  weeks: HeatmapCell[][];
-  monthLabels: { weekIndex: number; label: string }[];
-} {
-  const byDate = new Map<string, HeatmapEntryDto>();
-  for (const e of entries) {
-    if (e?.date) {
-      byDate.set(e.date.slice(0, 10), e);
-    }
-  }
-
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const totalDays = Math.max(28, Math.min(365, days));
-  const start = new Date(today);
-  start.setDate(today.getDate() - (totalDays - 1));
-
-  // Align start back to Monday (0=Mon .. 6=Sun)
-  const jsDay = start.getDay(); // 0=Sun..6=Sat
-  const mondayOffset = (jsDay + 6) % 7;
-  const gridStart = new Date(start);
-  gridStart.setDate(start.getDate() - mondayOffset);
-
-  const weeks: HeatmapCell[][] = [];
-  const monthLabels: { weekIndex: number; label: string }[] = [];
-  let lastMonth = -1;
-
-  const cursor = new Date(gridStart);
-  let weekIdx = 0;
-
-  while (cursor <= today || weeks.length === 0) {
-    const col: HeatmapCell[] = [];
-    for (let row = 0; row < 7; row += 1) {
-      const ymd = formatDateYmd(cursor);
-      const isBeforeRange = cursor < start;
-      const isAfterToday = cursor > today;
-      const hit = byDate.get(ymd);
-
-      if (row === 0 && !isAfterToday) {
-        const m = cursor.getMonth();
-        if (m !== lastMonth) {
-          monthLabels.push({ weekIndex: weekIdx, label: `Th${m + 1}` });
-          lastMonth = m;
-        }
-      }
-
-      col.push({
-        date: ymd,
-        count: hit?.count ?? 0,
-        xpEarned: hit?.xpEarned ?? 0,
-        srsReviews: hit?.srsReviews ?? 0,
-        minutesStudied: hit?.minutesStudied ?? 0,
-        level: (hit?.level ?? 0) as 0 | 1 | 2 | 3 | 4,
-        isPadding: isBeforeRange || isAfterToday,
-      });
-      cursor.setDate(cursor.getDate() + 1);
-    }
-    weeks.push(col);
-    weekIdx += 1;
-    if (weekIdx > 60) break;
-  }
-
-  return { weeks, monthLabels };
-}
-
 function DashboardContent() {
   const { user: authUser } = useAuth();
-  const [hoveredCell, setHoveredCell] = useState<HeatmapCell | null>(null);
 
   const meQuery = useQuery({
     queryKey: ['users', 'me'],
@@ -296,18 +199,7 @@ function DashboardContent() {
 
   const dictStats = dictStatsQuery.data;
   const heatmapData = heatmapQuery.data;
-  const { weeks: heatmapWeeks, monthLabels: heatmapMonths } = useMemo(
-    () => buildHeatmapWeeks(heatmapData?.entries ?? [], heatmapData?.days ?? 180),
-    [heatmapData],
-  );
-
-  const monthByWeekIdx = useMemo(() => {
-    const map = new Map<number, string>();
-    for (const m of heatmapMonths) {
-      map.set(m.weekIndex, m.label);
-    }
-    return map;
-  }, [heatmapMonths]);
+  const heatmapEntries = heatmapData?.entries ?? EMPTY_HEATMAP_ENTRIES;
 
   const badgesData = badgesQuery.data;
   const leaderboardData = leaderboardQuery.data;
@@ -351,7 +243,7 @@ function DashboardContent() {
 
           <Link
             href="/ai"
-            className="inline-flex min-h-[40px] max-w-full shrink-0 items-center gap-2 self-start rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3.5 py-2 text-xs font-bold text-[#1E293B] shadow-[2px_2px_0_#1E293B] transition hover:bg-[#FEF9E7] sm:min-h-0"
+            className="inline-flex min-h-[40px] max-w-full shrink-0 items-center gap-2 self-start rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3.5 py-2 text-xs font-bold text-[#1E293B] shadow-[2px_2px_0_#1E293B] transition-[background-color,transform] duration-150 hover:bg-[#FEF9E7] sm:min-h-0"
           >
             <Sparkles className="h-4 w-4 shrink-0 text-[#B45309]" />
             <span className="truncate">
@@ -530,7 +422,7 @@ function DashboardContent() {
                         <Link
                           key={deck.id}
                           href={deckHref}
-                          className="group flex min-w-0 flex-col justify-between rounded-xl border-[1.25px] border-[#1E293B] bg-white px-3 py-2 transition hover:-translate-y-0.5 hover:bg-[#FEF9E7] hover:shadow-[2px_2px_0_#1E293B]"
+                          className="kf-card-interactive group flex min-w-0 flex-col justify-between rounded-xl border-[1.25px] border-[#1E293B] bg-white px-3 py-2 hover:bg-[#FEF9E7] hover:shadow-[2px_2px_0_#1E293B]"
                         >
                           <div className="truncate text-xs font-extrabold text-[#1E293B]">
                             {deck.name}
@@ -603,8 +495,8 @@ function DashboardContent() {
               <div className="mt-3">
                 <div className="h-3 w-full overflow-hidden rounded-full border-[1.5px] border-[#1E293B] bg-[#FCF9F0]">
                   <div
-                    className="h-full bg-[#FACC15] transition-all duration-300"
-                    style={{ width: `${xpPercent}%` }}
+                    className="h-full w-full origin-left bg-[#FACC15] transition-transform duration-300 ease-out"
+                    style={{ transform: `scaleX(${xpPercent / 100})` }}
                   />
                 </div>
                 <div className="mt-1 flex justify-between text-[11px] font-semibold text-[#57534E]">
@@ -671,7 +563,7 @@ function DashboardContent() {
         >
           <Link
             href="/ai"
-            className="kf-shadow group flex min-w-0 flex-col justify-between rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FFE4E6]/70 p-4 transition hover:-translate-y-0.5"
+            className="kf-shadow kf-card-interactive group flex min-w-0 flex-col justify-between rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FFE4E6]/70 p-4"
           >
             <div className="flex items-start justify-between gap-2">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-[1.5px] border-[#1E293B] bg-[#FACC15]">
@@ -689,13 +581,13 @@ function DashboardContent() {
             </div>
             <div className="mt-3 inline-flex items-center gap-1 text-xs font-extrabold text-[#1E293B] group-hover:underline">
               Mở AI Tutor
-              <ArrowRight className="h-3.5 w-3.5 transition group-hover:translate-x-0.5" />
+              <ArrowRight className="h-3.5 w-3.5 transition-transform duration-150 ease-out group-hover:translate-x-0.5" />
             </div>
           </Link>
 
           <Link
             href="/reading"
-            className="kf-shadow group flex min-w-0 flex-col justify-between rounded-2xl border-[1.5px] border-[#1E293B] bg-[#E0F2FE]/70 p-4 transition hover:-translate-y-0.5"
+            className="kf-shadow kf-card-interactive group flex min-w-0 flex-col justify-between rounded-2xl border-[1.5px] border-[#1E293B] bg-[#E0F2FE]/70 p-4"
           >
             <div className="flex items-start justify-between gap-2">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-[1.5px] border-[#1E293B] bg-white">
@@ -713,13 +605,13 @@ function DashboardContent() {
             </div>
             <div className="mt-3 inline-flex items-center gap-1 text-xs font-extrabold text-[#075985] group-hover:underline">
               Đọc &amp; Nhập vai
-              <ArrowRight className="h-3.5 w-3.5 transition group-hover:translate-x-0.5" />
+              <ArrowRight className="h-3.5 w-3.5 transition-transform duration-150 ease-out group-hover:translate-x-0.5" />
             </div>
           </Link>
 
           <Link
             href="/exams"
-            className="kf-shadow group flex min-w-0 flex-col justify-between rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FEF6D8] p-4 transition hover:-translate-y-0.5"
+            className="kf-shadow kf-card-interactive group flex min-w-0 flex-col justify-between rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FEF6D8] p-4"
           >
             <div className="flex items-start justify-between gap-2">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-[1.5px] border-[#1E293B] bg-white">
@@ -737,13 +629,13 @@ function DashboardContent() {
             </div>
             <div className="mt-3 inline-flex items-center gap-1 text-xs font-extrabold text-[#92400E] group-hover:underline">
               Vào phòng thi
-              <ArrowRight className="h-3.5 w-3.5 transition group-hover:translate-x-0.5" />
+              <ArrowRight className="h-3.5 w-3.5 transition-transform duration-150 ease-out group-hover:translate-x-0.5" />
             </div>
           </Link>
 
           <Link
             href="/dictionary"
-            className="kf-shadow group flex min-w-0 flex-col justify-between rounded-2xl border-[1.5px] border-[#1E293B] bg-white p-4 transition hover:-translate-y-0.5 hover:bg-[#FCF9F0]"
+            className="kf-shadow kf-card-interactive group flex min-w-0 flex-col justify-between rounded-2xl border-[1.5px] border-[#1E293B] bg-white p-4 hover:bg-[#FCF9F0]"
           >
             <div className="flex items-start justify-between gap-2">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-[1.5px] border-[#1E293B] bg-[#FBF2D5]">
@@ -765,7 +657,7 @@ function DashboardContent() {
             </div>
             <div className="mt-3 inline-flex items-center gap-1 text-xs font-extrabold text-[#1E293B] group-hover:underline">
               Tra cứu ngay
-              <ArrowRight className="h-3.5 w-3.5 transition group-hover:translate-x-0.5" />
+              <ArrowRight className="h-3.5 w-3.5 transition-transform duration-150 ease-out group-hover:translate-x-0.5" />
             </div>
           </Link>
         </section>
@@ -810,8 +702,8 @@ function DashboardContent() {
                   <div className="mt-3.5 flex items-center gap-3">
                     <div className="h-2.5 flex-1 overflow-hidden rounded-full border-[1.5px] border-[#1E293B] bg-white">
                       <div
-                        className="h-full bg-[#38BDF8] transition-all"
-                        style={{ width: `${primaryPercent}%` }}
+                        className="h-full w-full origin-left bg-[#38BDF8] transition-transform duration-300 ease-out"
+                        style={{ transform: `scaleX(${primaryPercent / 100})` }}
                       />
                     </div>
                     <span className="text-xs font-extrabold text-[#1E293B]">{primaryPercent}%</span>
@@ -852,7 +744,7 @@ function DashboardContent() {
                     <Link
                       key={c.code}
                       href={`/courses/${encodeURIComponent(c.code)}`}
-                      className={`min-w-0 rounded-xl border-[1.25px] px-1.5 py-2 text-center transition hover:bg-[#FBF2D5] sm:px-2.5 ${
+                      className={`min-w-0 rounded-xl border-[1.25px] px-1.5 py-2 text-center transition-[background-color,border-color] duration-150 hover:bg-[#FBF2D5] sm:px-2.5 ${
                         isCurrent
                           ? 'border-[#1E293B] bg-[#FEF3C7] shadow-[2px_2px_0_#1E293B]'
                           : 'border-[#1E293B]/60 bg-white'
@@ -867,132 +759,14 @@ function DashboardContent() {
             )}
           </section>
 
-          {/* RIGHT: 6-Month Activity Heatmap (Responsive Edge-to-Edge Grid) */}
-          <section className="kf-card kf-shadow flex min-w-0 flex-col justify-between p-4 sm:p-6">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <h2 className="flex items-center gap-2 text-base font-extrabold text-[#1E293B]">
-                    <CalendarDays className="h-4.5 w-4.5 shrink-0 text-[#059669]" />
-                    Lịch hoạt động (6 tháng gần nhất)
-                  </h2>
-                  <p className="mt-0.5 text-xs font-medium text-[#57534E]">
-                    Rê chuột hoặc bấm từng ô để xem XP và số lượt ôn thẻ trong ngày.
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-extrabold">
-                  <span className="rounded-full border border-[#1E293B] bg-[#D1FAE5] px-2.5 py-0.5 text-[#065F46]">
-                    {heatmapData?.totalActiveDays ?? 0} ngày học
-                  </span>
-                  <span className="rounded-full border border-[#1E293B] bg-[#FEF3C7] px-2.5 py-0.5 text-[#92400E]">
-                    Chuỗi {heatmapData?.currentStreak ?? user?.currentStreak ?? 0}d
-                  </span>
-                </div>
-              </div>
-
-              {heatmapQuery.isLoading ? (
-                <div className="mt-4 h-36 animate-pulse rounded-2xl bg-[#FCF9F0]" />
-              ) : (
-                <div className="kf-scroll-x mt-4 max-w-full overflow-x-auto pb-1">
-                  <div className="min-w-[430px] w-full">
-                    {/* Month Labels aligned to responsive CSS Grid */}
-                    <div className="mb-1.5 flex items-end gap-1.5">
-                      <div className="w-5 shrink-0" aria-hidden="true" />
-                      <div
-                        className="grid flex-1 gap-[3px] text-[10px] font-bold text-[#57534E]"
-                        style={{
-                          gridTemplateColumns: `repeat(${heatmapWeeks.length}, minmax(11px, 1fr))`,
-                        }}
-                      >
-                        {heatmapWeeks.map((_, wIdx) => (
-                          <div key={wIdx} className="overflow-visible whitespace-nowrap text-left">
-                            {monthByWeekIdx.get(wIdx) || ''}
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-
-                    {/* Weekday Labels + Heatmap Matrix */}
-                    <div className="flex gap-1.5">
-                      <div className="grid w-5 shrink-0 grid-rows-7 gap-[3px] text-[10px] font-bold text-[#57534E]">
-                        {WEEKDAY_ROW_LABELS.map((lbl, rowIdx) => (
-                          <span key={rowIdx} className="flex items-center leading-none">
-                            {lbl || ''}
-                          </span>
-                        ))}
-                      </div>
-
-                      <div
-                        className="grid flex-1 gap-[3px]"
-                        style={{
-                          gridTemplateColumns: `repeat(${heatmapWeeks.length}, minmax(11px, 1fr))`,
-                        }}
-                      >
-                        {heatmapWeeks.map((week, wIdx) => (
-                          <div key={wIdx} className="grid grid-rows-7 gap-[3px]">
-                            {week.map((cell) => {
-                              if (cell.isPadding) {
-                                return (
-                                  <div
-                                    key={cell.date}
-                                    className="aspect-square w-full rounded-[3px] bg-transparent"
-                                  />
-                                );
-                              }
-                              const colorCls =
-                                HEATMAP_LEVEL_CLASSES[cell.level] || HEATMAP_LEVEL_CLASSES[0];
-                              const tooltipText = `${formatDateVi(cell.date)} · ${cell.xpEarned} XP · ${cell.srsReviews} lượt thẻ · ${cell.minutesStudied} phút`;
-                              return (
-                                <button
-                                  key={cell.date}
-                                  type="button"
-                                  title={tooltipText}
-                                  aria-label={tooltipText}
-                                  onMouseEnter={() => setHoveredCell(cell)}
-                                  onFocus={() => setHoveredCell(cell)}
-                                  onClick={() => setHoveredCell(cell)}
-                                  className={`aspect-square w-full rounded-[3px] border transition hover:scale-125 focus:outline-none focus:ring-2 focus:ring-[#1E293B] ${colorCls}`}
-                                />
-                              );
-                            })}
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Footer: Hover Detail + Intensity Legend */}
-            {!heatmapQuery.isLoading && (
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#EFE8D5] pt-3 text-xs">
-                <div className="font-semibold text-[#57534E]">
-                  {hoveredCell ? (
-                    <span>
-                      <strong className="text-[#1E293B]">{formatDateVi(hoveredCell.date)}</strong>:{' '}
-                      <strong className="text-[#065F46]">{hoveredCell.xpEarned} XP</strong> ·{' '}
-                      {hoveredCell.srsReviews} thẻ · {hoveredCell.minutesStudied} phút
-                    </span>
-                  ) : (
-                    <span>Rê chuột vào một ô để xem thống kê chi tiết ngày học.</span>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#57534E]">
-                  <span>Ít</span>
-                  {[0, 1, 2, 3, 4].map((lvl) => (
-                    <span
-                      key={lvl}
-                      className={`inline-block h-3 w-3 rounded-[3px] border ${HEATMAP_LEVEL_CLASSES[lvl]}`}
-                    />
-                  ))}
-                  <span>Nhiều</span>
-                </div>
-              </div>
-            )}
-          </section>
+          {/* RIGHT: 6-Month Activity Heatmap (Isolated Memo Component) */}
+          <ActivityHeatmap
+            entries={heatmapEntries}
+            days={heatmapData?.days ?? 180}
+            totalActiveDays={heatmapData?.totalActiveDays ?? 0}
+            currentStreak={heatmapData?.currentStreak ?? user?.currentStreak ?? 0}
+            isLoading={heatmapQuery.isLoading}
+          />
         </div>
 
         {/* ======================================================
@@ -1026,7 +800,7 @@ function DashboardContent() {
                 {badgesData!.badges.map((badge) => (
                   <div
                     key={badge.id || badge.code}
-                    className={`flex items-start gap-2.5 rounded-xl border-[1.5px] px-3 py-2.5 transition ${
+                    className={`flex items-start gap-2.5 rounded-xl border-[1.5px] px-3 py-2.5 transition-[background-color,border-color,opacity] duration-150 ${
                       badge.earned
                         ? 'border-[#1E293B] bg-[#FEF9E7] shadow-[2px_2px_0_#1E293B]'
                         : 'border-[#E7E0CC] bg-[#FCF9F0] opacity-80'
@@ -1180,8 +954,8 @@ function DashboardContent() {
                       <div className="mt-2">
                         <div className="h-2 w-full overflow-hidden rounded-full border border-[#1E293B] bg-white">
                           <div
-                            className="h-full bg-[#34D399] transition-all"
-                            style={{ width: `${weeklyPct}%` }}
+                            className="h-full w-full origin-left bg-[#34D399] transition-transform duration-300 ease-out"
+                            style={{ transform: `scaleX(${weeklyPct / 100})` }}
                           />
                         </div>
                         <div className="mt-1 flex justify-between text-[10px] font-semibold text-[#57534E]">
@@ -1204,7 +978,7 @@ function DashboardContent() {
                       <Link
                         key={way.label}
                         href={way.href}
-                        className="flex min-w-0 items-center justify-between gap-1.5 rounded-lg border border-[#E7E0CC] bg-white px-2.5 py-2 text-[11px] font-bold text-[#1E293B] transition hover:border-[#1E293B] hover:bg-[#FEF9E7] sm:py-1.5"
+                        className="flex min-w-0 items-center justify-between gap-1.5 rounded-lg border border-[#E7E0CC] bg-white px-2.5 py-2 text-[11px] font-bold text-[#1E293B] transition-[background-color,border-color] duration-150 hover:border-[#1E293B] hover:bg-[#FEF9E7] sm:py-1.5"
                       >
                         <span className="truncate">{way.label}</span>
                         <span className="shrink-0 font-extrabold text-[#065F46]">{way.reward}</span>

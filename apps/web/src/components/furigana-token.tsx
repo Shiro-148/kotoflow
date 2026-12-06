@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   BookOpen,
@@ -34,6 +34,7 @@ const JLPT_RANK: Record<string, number> = {
 };
 
 const PUNCTUATION_RE = /^[\s、。！？「」『』（）()［］\[\]・…—―,.\-!?:：；;'"“”‘’]+$/;
+const KANJI_CHAR_RE = /[\u4E00-\u9FAF\u3400-\u4DBF]/;
 
 export function isClickableToken(token: AnalyzedToken): boolean {
   if (!token?.surface) return false;
@@ -69,13 +70,27 @@ function getSegments(token: AnalyzedToken): RubySegment[] {
   if (Array.isArray(token.ruby_segments) && token.ruby_segments.length > 0) {
     return token.ruby_segments;
   }
-  const hasKanji = /[\u4E00-\u9FAF\u3400-\u4DBF]/.test(token.surface);
+  const hasKanji = KANJI_CHAR_RE.test(token.surface);
   return [
     {
       text: token.surface,
       furigana: hasKanji && token.reading && token.reading !== token.surface ? token.reading : null,
     },
   ];
+}
+
+function areRubySegmentsEqual(
+  a?: RubySegment[] | null,
+  b?: RubySegment[] | null,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i].text !== b[i].text || a[i].furigana !== b[i].furigana) {
+      return false;
+    }
+  }
+  return true;
 }
 
 export interface FuriganaTokenProps {
@@ -86,7 +101,27 @@ export interface FuriganaTokenProps {
   onSelect?: (token: ReadingTokenDto) => void;
 }
 
-export function FuriganaToken({
+function areFuriganaTokenPropsEqual(
+  prev: FuriganaTokenProps,
+  next: FuriganaTokenProps,
+): boolean {
+  if (prev.furiganaMode !== next.furiganaMode) return false;
+  if ((prev.userLevel ?? 'N5') !== (next.userLevel ?? 'N5')) return false;
+  if (Boolean(prev.isSelected) !== Boolean(next.isSelected)) return false;
+  if (prev.onSelect !== next.onSelect) return false;
+  if (prev.token === next.token) return true;
+  return (
+    prev.token.surface === next.token.surface &&
+    prev.token.lemma === next.token.lemma &&
+    prev.token.reading === next.token.reading &&
+    prev.token.pos === next.token.pos &&
+    prev.token.jlpt_level === next.token.jlpt_level &&
+    prev.token.dict_entry_id === next.token.dict_entry_id &&
+    areRubySegmentsEqual(prev.token.ruby_segments, next.token.ruby_segments)
+  );
+}
+
+function FuriganaTokenInner({
   token,
   furiganaMode,
   userLevel = 'N5',
@@ -140,6 +175,9 @@ export function FuriganaToken({
   );
 }
 
+export const FuriganaToken = memo(FuriganaTokenInner, areFuriganaTokenPropsEqual);
+FuriganaToken.displayName = 'FuriganaToken';
+
 const POS_LABELS_VI: Record<string, string> = {
   noun: 'Danh từ',
   verb: 'Động từ',
@@ -168,7 +206,7 @@ interface ReadingWordLookupPanelProps {
   onSavedToSrs?: (lemma: string) => void;
 }
 
-export function ReadingWordLookupPanel({
+function ReadingWordLookupPanelInner({
   selected,
   onClose,
   onSavedToSrs,
@@ -451,7 +489,7 @@ export function ReadingWordLookupPanel({
                         key={item.char}
                         type="button"
                         onClick={() => setSelectedKanjiChar(active ? null : item.char)}
-                        className={`inline-flex items-center gap-1.5 rounded-lg border-[1.25px] border-[#1E293B] px-2.5 py-1 text-xs font-extrabold transition ${
+                        className={`inline-flex items-center gap-1.5 rounded-lg border-[1.25px] border-[#1E293B] px-2.5 py-1 text-xs font-extrabold transition-[background-color,color,border-color] duration-150 ${
                           active
                             ? 'bg-[#1E293B] text-[#FACC15]'
                             : 'bg-[#FEF6D8] text-[#1E293B] hover:bg-[#FACC15]'
@@ -529,7 +567,7 @@ export function ReadingWordLookupPanel({
               type="button"
               onClick={handleSaveCard}
               disabled={saveSrsMutation.isPending}
-              className={`flex w-full items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-4 py-2.5 text-xs font-extrabold transition ${
+              className={`flex w-full items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-4 py-2.5 text-xs font-extrabold transition-[background-color,color,transform] duration-150 ${
                 savedState
                   ? 'bg-[#D1FAE5] text-[#065F46]'
                   : 'bg-[#FACC15] text-[#1E293B] shadow-[2px_2px_0_#1E293B] hover:bg-[#FDE047]'
@@ -570,3 +608,6 @@ export function ReadingWordLookupPanel({
     </div>
   );
 }
+
+export const ReadingWordLookupPanel = memo(ReadingWordLookupPanelInner);
+ReadingWordLookupPanel.displayName = 'ReadingWordLookupPanel';

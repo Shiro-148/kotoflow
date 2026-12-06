@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useCallback, useMemo, useState } from 'react';
+import { memo, useCallback, useDeferredValue, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
@@ -57,6 +57,176 @@ function computeSkillPercent(correct: number, total: number, rawAccuracy?: numbe
   return Math.round((correct / total) * 100);
 }
 
+interface FlattenedReviewItem {
+  sectionId: string;
+  sectionIdx: number;
+  sectionTitle: string;
+  questionIdxInSection: number;
+  question: ExamResultQuestionDto;
+}
+
+const ReviewQuestionCard = memo(function ReviewQuestionCard({
+  item,
+  isPulsed,
+}: {
+  item: FlattenedReviewItem;
+  isPulsed: boolean;
+}) {
+  const q = item.question;
+  const options = Array.isArray(q.optionsJson) ? q.optionsJson : q.options ?? [];
+  const imgSrc = resolveMediaUrl(q.imageUrl);
+  const unanswered = q.selectedOptionIndex === null || q.selectedOptionIndex === undefined;
+  const questionLabel = `P${item.sectionIdx + 1} · Câu ${item.questionIdxInSection + 1}`;
+
+  return (
+    <article
+      id={`question-${q.id}`}
+      data-question-card="true"
+      data-question-id={q.id}
+      data-question-label={questionLabel}
+      className={`kf-cv-card kf-card-interactive min-w-0 scroll-mt-24 rounded-2xl border-[1.5px] bg-white p-4 sm:p-5 ${
+        isPulsed
+          ? 'border-[#1E293B] ring-2 ring-[#FACC15]'
+          : q.isCorrect
+            ? 'border-[#D6CEB8]'
+            : 'border-[#FCA5A5]'
+      }`}
+    >
+      {/* Top metadata row */}
+      <div className="mb-3 flex select-none flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-lg border border-[#1E293B] bg-[#FBF2D5] px-2.5 py-0.5 text-xs font-extrabold text-[#1E293B]">
+            Phần {item.sectionIdx + 1} · Câu {item.questionIdxInSection + 1}
+          </span>
+          {q.mondai && (
+            <span className="rounded-md border border-[#E7E0CC] bg-[#FCF9F0] px-2 py-0.5 text-xs font-bold text-[#57534E]">
+              {q.mondai}
+            </span>
+          )}
+          <span className="rounded-full border border-[#E7E0CC] bg-[#FCF9F0] px-2 py-0.5 text-[11px] font-bold text-[#57534E] uppercase">
+            {q.skillTag}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {q.exportedToSrs && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-[#0284C7] bg-[#E0F2FE] px-2 py-0.5 text-[11px] font-extrabold text-[#075985]">
+              <Brain className="h-3 w-3" />
+              Đã lưu SRS
+            </span>
+          )}
+          {q.isCorrect ? (
+            <span className="inline-flex items-center gap-1 rounded-full border border-[#059669] bg-[#D1FAE5] px-2.5 py-0.5 text-xs font-extrabold text-[#065F46]">
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              Chính xác
+            </span>
+          ) : unanswered ? (
+            <span className="inline-flex items-center gap-1 rounded-full border border-[#D97706] bg-[#FEF3C7] px-2.5 py-0.5 text-xs font-extrabold text-[#92400E]">
+              <AlertTriangle className="h-3.5 w-3.5" />
+              Bỏ trống
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1 rounded-full border border-[#DC2626] bg-[#FEE2E2] px-2.5 py-0.5 text-xs font-extrabold text-[#991B1B]">
+              <XCircle className="h-3.5 w-3.5" />
+              Chưa đúng
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Collapsible Passage for reading questions to keep review tidy */}
+      {q.passageText && (
+        <details className="mb-3 min-w-0 overflow-hidden rounded-xl border border-[#E7E0CC] bg-[#FFFDF7]">
+          <summary className="cursor-pointer select-none px-3.5 py-2.5 text-xs font-extrabold text-[#92400E]">
+            Xem bài đọc / bảng thông tin của câu này
+          </summary>
+          <div
+            data-exam-selectable="true"
+            className="min-w-0 border-t border-[#E7E0CC] p-2.5 sm:p-3"
+          >
+            <ExamPassageBox passageText={q.passageText} compact />
+          </div>
+        </details>
+      )}
+
+      {imgSrc && (
+        <div className="mb-3 overflow-hidden rounded-xl border border-[#E7E0CC] bg-[#FFFDF7] p-2.5 text-center">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={imgSrc}
+            alt={`Minh họa câu ${item.questionIdxInSection + 1}`}
+            className="mx-auto h-auto max-h-64 max-w-full rounded-lg object-contain"
+          />
+        </div>
+      )}
+
+      <div data-exam-selectable="true" className="mb-3.5 min-w-0">
+        <ExamPromptText text={q.promptText} />
+      </div>
+
+      {/* Options Comparison */}
+      <div className="grid min-w-0 gap-2 sm:grid-cols-2">
+        {options.map((optText, optIdx) => {
+          const isCorrectChoice = optIdx === q.correctOptionIndex;
+          const isUserChoice = optIdx === q.selectedOptionIndex;
+
+          let boxStyle = 'border-[#E7E0CC] bg-[#FCF9F0]/60 text-[#334155]';
+          if (isCorrectChoice) {
+            boxStyle = 'border-[#059669] bg-[#D1FAE5]/70 text-[#065F46]';
+          } else if (isUserChoice && !isCorrectChoice) {
+            boxStyle = 'border-[#DC2626] bg-[#FEE2E2]/80 text-[#991B1B]';
+          }
+
+          return (
+            <div
+              key={optIdx}
+              className={`flex min-w-0 items-start justify-between gap-2 rounded-xl border px-3 py-2.5 text-sm ${boxStyle}`}
+            >
+              <div className="flex min-w-0 flex-1 items-start gap-2">
+                <span className="mt-0.5 flex h-5 w-5 shrink-0 select-none items-center justify-center rounded-full border border-current text-[11px] font-extrabold">
+                  {optIdx + 1}
+                </span>
+                <span
+                  data-exam-selectable="true"
+                  className="min-w-0 flex-1 select-text break-words whitespace-pre-line font-medium [overflow-wrap:anywhere]"
+                >
+                  {optText}
+                </span>
+              </div>
+
+              <div className="flex shrink-0 select-none flex-col items-end gap-1">
+                {isCorrectChoice && (
+                  <span className="whitespace-nowrap rounded bg-[#059669] px-1.5 py-0.5 text-[10px] font-extrabold text-white">
+                    Đáp án đúng
+                  </span>
+                )}
+                {isUserChoice && !isCorrectChoice && (
+                  <span className="whitespace-nowrap rounded bg-[#DC2626] px-1.5 py-0.5 text-[10px] font-extrabold text-white">
+                    Bạn chọn
+                  </span>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Vietnamese Explanation */}
+      {q.explanationVi && (
+        <div className="mt-3.5 min-w-0 break-words rounded-xl border border-[#E7E0CC] bg-[#FEF9E7] px-3.5 py-3 text-sm leading-relaxed text-[#1E293B] [overflow-wrap:anywhere] sm:px-4">
+          <span className="select-none font-extrabold text-[#92400E]">Giải thích: </span>
+          <span data-exam-selectable="true">{q.explanationVi}</span>
+        </div>
+      )}
+
+      {/* Collapsible Listening Script (M:/F:) */}
+      {q.listeningScriptJson !== null && q.listeningScriptJson !== undefined && (
+        <ExamListeningScriptCollapsible script={q.listeningScriptJson} />
+      )}
+    </article>
+  );
+});
+
 function ExamResultContent() {
   const params = useParams<{ attemptId: string }>();
   const attemptId = params?.attemptId ?? '';
@@ -64,6 +234,8 @@ function ExamResultContent() {
 
   const [reviewFilter, setReviewFilter] = useState<'all' | 'wrong'>('all');
   const [sectionFilter, setSectionFilter] = useState<string>('ALL');
+  const deferredReviewFilter = useDeferredValue(reviewFilter);
+  const deferredSectionFilter = useDeferredValue(sectionFilter);
   const [notesDrawerOpen, setNotesDrawerOpen] = useState(false);
   const [drawerFocusRequest, setDrawerFocusRequest] = useState<DrawerFocusRequest | null>(null);
   const [exportModalNonce, setExportModalNonce] = useState(0);
@@ -270,16 +442,12 @@ function ExamResultContent() {
   }, [diagnostic?.skills, sortedSections]);
 
   // All questions flattened for review + counts
-  const allReviewItems = useMemo(() => {
-    const list: Array<{
-      sectionId: string;
-      sectionIdx: number;
-      sectionTitle: string;
-      questionIdxInSection: number;
-      question: ExamResultQuestionDto;
-    }> = [];
+  const { allReviewItems, correctQuestionsCount } = useMemo(() => {
+    const list: FlattenedReviewItem[] = [];
+    let correct = 0;
     sortedSections.forEach((sec, sIdx) => {
       sec.questions.forEach((q, qIdx) => {
+        if (q.isCorrect) correct += 1;
         list.push({
           sectionId: sec.id,
           sectionIdx: sIdx,
@@ -289,22 +457,38 @@ function ExamResultContent() {
         });
       });
     });
-    return list;
+    return { allReviewItems: list, correctQuestionsCount: correct };
   }, [sortedSections]);
 
   const totalQuestions = allReviewItems.length;
-  const correctQuestionsCount = allReviewItems.filter((item) => item.question.isCorrect).length;
   const missedQuestionsCount =
     data?.missedCount ?? Math.max(0, totalQuestions - correctQuestionsCount);
   const exportableMissedCount = data?.exportableMissedCount ?? missedQuestionsCount;
 
   const filteredReviewItems = useMemo(() => {
     return allReviewItems.filter((item) => {
-      if (reviewFilter === 'wrong' && item.question.isCorrect) return false;
-      if (sectionFilter !== 'ALL' && item.sectionId !== sectionFilter) return false;
+      if (deferredReviewFilter === 'wrong' && item.question.isCorrect) return false;
+      if (deferredSectionFilter !== 'ALL' && item.sectionId !== deferredSectionFilter) return false;
       return true;
     });
-  }, [allReviewItems, reviewFilter, sectionFilter]);
+  }, [allReviewItems, deferredReviewFilter, deferredSectionFilter]);
+
+  const handleCloseNotesDrawer = useCallback(() => setNotesDrawerOpen(false), []);
+  const handleToggleNotesDrawer = useCallback(() => setNotesDrawerOpen((v) => !v), []);
+  const handleClearSelection = useCallback(() => clearSelection(false), [clearSelection]);
+  const handleExportSuccess = useCallback(
+    (res: { addedCount: number; skippedCount: number; deckName: string; deckId: string }) => {
+      setToastMsg({
+        type: 'success',
+        text: `Đã xuất ${res.addedCount} thẻ vào "${res.deckName}"${
+          res.skippedCount > 0 ? ` (bỏ qua ${res.skippedCount} thẻ trùng)` : ''
+        }!`,
+        addedCount: res.addedCount,
+        deckId: res.deckId,
+      });
+    },
+    [],
+  );
 
   return (
     <div className="min-h-screen bg-[#FCF9F0] text-[#1E293B]">
@@ -519,7 +703,7 @@ function ExamResultContent() {
                             setNotesDrawerOpen(true);
                           }
                         }}
-                        className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] bg-[#FACC15] px-3 py-2 text-xs font-extrabold text-[#1E293B] transition hover:bg-[#FDE047] sm:min-h-[38px]"
+                        className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] bg-[#FACC15] px-3 py-2 text-xs font-extrabold text-[#1E293B] transition-[background-color] duration-150 hover:bg-[#FDE047] sm:min-h-[38px]"
                       >
                         <Brain className="h-3.5 w-3.5 shrink-0" />
                         <span>Xuất bộ Flashcard (FSRS-5)</span>
@@ -602,10 +786,10 @@ function ExamResultContent() {
 
                           <div className="relative h-5 w-full overflow-hidden rounded-full border-[1.5px] border-[#1E293B] bg-[#FCF9F0]">
                             <div
-                              className={`h-full transition-all duration-300 ${
+                              className={`h-full w-full origin-left transition-transform duration-300 ease-out ${
                                 belowCutoff ? 'bg-[#EF4444]' : 'bg-[#10B981]'
                               }`}
-                              style={{ width: `${scorePct}%` }}
+                              style={{ transform: `scaleX(${scorePct / 100})` }}
                             />
                             {/* Vertical Cutoff Line */}
                             <div
@@ -649,8 +833,8 @@ function ExamResultContent() {
                       </div>
                       <div className="h-3.5 w-full overflow-hidden rounded-full border-[1.25px] border-[#1E293B] bg-[#FCF9F0]">
                         <div
-                          className={`h-full transition-all duration-300 ${skill.color}`}
-                          style={{ width: `${skill.pct}%` }}
+                          className={`h-full w-full origin-left transition-transform duration-300 ease-out ${skill.color}`}
+                          style={{ transform: `scaleX(${skill.pct / 100})` }}
                         />
                       </div>
                     </div>
@@ -678,7 +862,7 @@ function ExamResultContent() {
                     <button
                       type="button"
                       onClick={() => setReviewFilter('all')}
-                      className={`min-h-[34px] rounded-lg px-3 py-1 text-xs font-extrabold transition ${
+                      className={`min-h-[34px] rounded-lg px-3 py-1 text-xs font-extrabold transition-[background-color,color] duration-150 ${
                         reviewFilter === 'all'
                           ? 'bg-[#1E293B] text-white'
                           : 'text-[#57534E] hover:bg-[#FBF2D5]'
@@ -689,7 +873,7 @@ function ExamResultContent() {
                     <button
                       type="button"
                       onClick={() => setReviewFilter('wrong')}
-                      className={`min-h-[34px] rounded-lg px-3 py-1 text-xs font-extrabold transition ${
+                      className={`min-h-[34px] rounded-lg px-3 py-1 text-xs font-extrabold transition-[background-color,color] duration-150 ${
                         reviewFilter === 'wrong'
                           ? 'bg-[#DC2626] text-white'
                           : 'text-[#57534E] hover:bg-[#FEE2E2]'
@@ -715,8 +899,8 @@ function ExamResultContent() {
 
                   <button
                     type="button"
-                    onClick={() => setNotesDrawerOpen((v) => !v)}
-                    className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border-[1.25px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition sm:min-h-0 ${
+                    onClick={handleToggleNotesDrawer}
+                    className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border-[1.25px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-[background-color,color] duration-150 sm:min-h-0 ${
                       notesDrawerOpen
                         ? 'bg-[#FACC15] text-[#1E293B]'
                         : 'bg-[#FBF2D5] text-[#1E293B] hover:bg-[#FACC15]'
@@ -742,169 +926,13 @@ function ExamResultContent() {
                 </div>
               ) : (
                 <div className="space-y-4">
-                  {filteredReviewItems.map((item) => {
-                    const q = item.question;
-                    const options = Array.isArray(q.optionsJson)
-                      ? q.optionsJson
-                      : q.options ?? [];
-                    const imgSrc = resolveMediaUrl(q.imageUrl);
-                    const unanswered =
-                      q.selectedOptionIndex === null || q.selectedOptionIndex === undefined;
-
-                    const questionLabel = `P${item.sectionIdx + 1} · Câu ${item.questionIdxInSection + 1}`;
-                    const isPulsed = highlightedQuestionId === q.id;
-
-                    return (
-                      <article
-                        key={q.id}
-                        id={`question-${q.id}`}
-                        data-question-card="true"
-                        data-question-id={q.id}
-                        data-question-label={questionLabel}
-                        className={`min-w-0 scroll-mt-24 rounded-2xl border-[1.5px] bg-white p-4 transition sm:p-5 ${
-                          isPulsed
-                            ? 'border-[#1E293B] ring-2 ring-[#FACC15]'
-                            : q.isCorrect
-                              ? 'border-[#D6CEB8]'
-                              : 'border-[#FCA5A5]'
-                        }`}
-                      >
-                        {/* Top metadata row */}
-                        <div className="mb-3 flex select-none flex-wrap items-center justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="rounded-lg border border-[#1E293B] bg-[#FBF2D5] px-2.5 py-0.5 text-xs font-extrabold text-[#1E293B]">
-                              Phần {item.sectionIdx + 1} · Câu {item.questionIdxInSection + 1}
-                            </span>
-                            {q.mondai && (
-                              <span className="rounded-md border border-[#E7E0CC] bg-[#FCF9F0] px-2 py-0.5 text-xs font-bold text-[#57534E]">
-                                {q.mondai}
-                              </span>
-                            )}
-                            <span className="rounded-full border border-[#E7E0CC] bg-[#FCF9F0] px-2 py-0.5 text-[11px] font-bold text-[#57534E] uppercase">
-                              {q.skillTag}
-                            </span>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-2">
-                            {q.exportedToSrs && (
-                              <span className="inline-flex items-center gap-1 rounded-full border border-[#0284C7] bg-[#E0F2FE] px-2 py-0.5 text-[11px] font-extrabold text-[#075985]">
-                                <Brain className="h-3 w-3" />
-                                Đã lưu SRS
-                              </span>
-                            )}
-                            {q.isCorrect ? (
-                              <span className="inline-flex items-center gap-1 rounded-full border border-[#059669] bg-[#D1FAE5] px-2.5 py-0.5 text-xs font-extrabold text-[#065F46]">
-                                <CheckCircle2 className="h-3.5 w-3.5" />
-                                Chính xác
-                              </span>
-                            ) : unanswered ? (
-                              <span className="inline-flex items-center gap-1 rounded-full border border-[#D97706] bg-[#FEF3C7] px-2.5 py-0.5 text-xs font-extrabold text-[#92400E]">
-                                <AlertTriangle className="h-3.5 w-3.5" />
-                                Bỏ trống
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 rounded-full border border-[#DC2626] bg-[#FEE2E2] px-2.5 py-0.5 text-xs font-extrabold text-[#991B1B]">
-                                <XCircle className="h-3.5 w-3.5" />
-                                Chưa đúng
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Collapsible Passage for reading questions to keep review tidy */}
-                        {q.passageText && (
-                          <details className="mb-3 min-w-0 overflow-hidden rounded-xl border border-[#E7E0CC] bg-[#FFFDF7]">
-                            <summary className="cursor-pointer select-none px-3.5 py-2.5 text-xs font-extrabold text-[#92400E]">
-                              Xem bài đọc / bảng thông tin của câu này
-                            </summary>
-                            <div
-                              data-exam-selectable="true"
-                              className="min-w-0 border-t border-[#E7E0CC] p-2.5 sm:p-3"
-                            >
-                              <ExamPassageBox passageText={q.passageText} compact />
-                            </div>
-                          </details>
-                        )}
-
-                        {imgSrc && (
-                          <div className="mb-3 overflow-hidden rounded-xl border border-[#E7E0CC] bg-[#FFFDF7] p-2.5 text-center">
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img
-                              src={imgSrc}
-                              alt={`Minh họa câu ${item.questionIdxInSection + 1}`}
-                              className="mx-auto h-auto max-h-64 max-w-full rounded-lg object-contain"
-                            />
-                          </div>
-                        )}
-
-                        <div data-exam-selectable="true" className="mb-3.5 min-w-0">
-                          <ExamPromptText text={q.promptText} />
-                        </div>
-
-                        {/* Options Comparison */}
-                        <div className="grid min-w-0 gap-2 sm:grid-cols-2">
-                          {options.map((optText, optIdx) => {
-                            const isCorrectChoice = optIdx === q.correctOptionIndex;
-                            const isUserChoice = optIdx === q.selectedOptionIndex;
-
-                            let boxStyle = 'border-[#E7E0CC] bg-[#FCF9F0]/60 text-[#334155]';
-                            if (isCorrectChoice) {
-                              boxStyle = 'border-[#059669] bg-[#D1FAE5]/70 text-[#065F46]';
-                            } else if (isUserChoice && !isCorrectChoice) {
-                              boxStyle = 'border-[#DC2626] bg-[#FEE2E2]/80 text-[#991B1B]';
-                            }
-
-                            return (
-                              <div
-                                key={optIdx}
-                                className={`flex min-w-0 items-start justify-between gap-2 rounded-xl border px-3 py-2.5 text-sm ${boxStyle}`}
-                              >
-                                <div className="flex min-w-0 flex-1 items-start gap-2">
-                                  <span className="mt-0.5 flex h-5 w-5 shrink-0 select-none items-center justify-center rounded-full border border-current text-[11px] font-extrabold">
-                                    {optIdx + 1}
-                                  </span>
-                                  <span
-                                    data-exam-selectable="true"
-                                    className="min-w-0 flex-1 select-text break-words whitespace-pre-line font-medium [overflow-wrap:anywhere]"
-                                  >
-                                    {optText}
-                                  </span>
-                                </div>
-
-                                <div className="flex shrink-0 select-none flex-col items-end gap-1">
-                                  {isCorrectChoice && (
-                                    <span className="whitespace-nowrap rounded bg-[#059669] px-1.5 py-0.5 text-[10px] font-extrabold text-white">
-                                      Đáp án đúng
-                                    </span>
-                                  )}
-                                  {isUserChoice && !isCorrectChoice && (
-                                    <span className="whitespace-nowrap rounded bg-[#DC2626] px-1.5 py-0.5 text-[10px] font-extrabold text-white">
-                                      Bạn chọn
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-
-                        {/* Vietnamese Explanation */}
-                        {q.explanationVi && (
-                          <div className="mt-3.5 min-w-0 break-words rounded-xl border border-[#E7E0CC] bg-[#FEF9E7] px-3.5 py-3 text-sm leading-relaxed text-[#1E293B] [overflow-wrap:anywhere] sm:px-4">
-                            <span className="select-none font-extrabold text-[#92400E]">
-                              Giải thích:{' '}
-                            </span>
-                            <span data-exam-selectable="true">{q.explanationVi}</span>
-                          </div>
-                        )}
-
-                        {/* Collapsible Listening Script (M:/F:) */}
-                        {q.listeningScriptJson !== null && q.listeningScriptJson !== undefined && (
-                          <ExamListeningScriptCollapsible script={q.listeningScriptJson} />
-                        )}
-                      </article>
-                    );
-                  })}
+                  {filteredReviewItems.map((item) => (
+                    <ReviewQuestionCard
+                      key={item.question.id}
+                      item={item}
+                      isPulsed={highlightedQuestionId === item.question.id}
+                    />
+                  ))}
                 </div>
               )}
             </section>
@@ -925,12 +953,12 @@ function ExamResultContent() {
             onPinNote={examNotes.pinNote}
             onOpenNoteInDrawer={handleOpenNoteInDrawer}
             onSaveSingleSrs={handleSaveSingleSrs}
-            onClearSelection={() => clearSelection(false)}
+            onClearSelection={handleClearSelection}
           />
 
           <ExamNotesDrawer
             open={notesDrawerOpen}
-            onClose={() => setNotesDrawerOpen(false)}
+            onClose={handleCloseNotesDrawer}
             mode="review"
             examTitle={data.exam.title}
             notes={examNotes.notes}
@@ -946,16 +974,7 @@ function ExamResultContent() {
             onEnrichAllNotes={examNotes.enrichAllNotes}
             onExportToSrs={examNotes.exportToSrs}
             onJumpToQuestion={handleJumpToQuestion}
-            onExportSuccess={(res) => {
-              setToastMsg({
-                type: 'success',
-                text: `Đã xuất ${res.addedCount} thẻ vào "${res.deckName}"${
-                  res.skippedCount > 0 ? ` (bỏ qua ${res.skippedCount} thẻ trùng)` : ''
-                }!`,
-                addedCount: res.addedCount,
-                deckId: res.deckId,
-              });
-            }}
+            onExportSuccess={handleExportSuccess}
           />
         </>
       )}

@@ -1,9 +1,9 @@
 'use client';
 
 import {
+  memo,
   useCallback,
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -129,7 +129,7 @@ function speakJapanese(text: string) {
   }
 }
 
-export function ExamSelectionToolbar({
+export const ExamSelectionToolbar = memo(function ExamSelectionToolbar({
   mode,
   selection,
   isFinePointer,
@@ -171,6 +171,12 @@ export function ExamSelectionToolbar({
 
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lookupReqIdRef = useRef(0);
+  const measureRafRef = useRef<number | null>(null);
+  const lastSizeRef = useRef<{ width: number; toolbarHeight: number; totalHeight: number }>({
+    width: 340,
+    toolbarHeight: 42,
+    totalHeight: 42,
+  });
 
   const announce = useCallback((msg: string) => {
     liveParityRef.current = !liveParityRef.current;
@@ -215,54 +221,87 @@ export function ExamSelectionToolbar({
     onClearSelection?.();
   }, [onClearSelection]);
 
-  const recomputeCoords = useCallback(() => {
+  const computeClampedCoords = useCallback(
+    (
+      selRect: ExamTextSelection['rect'],
+      measuredW: number,
+      toolbarHeight: number,
+      totalHeight: number,
+    ) => {
+      const margin = 8;
+      const viewportW = window.innerWidth;
+      const viewportH = window.innerHeight;
+      const maxAllowedW = Math.max(160, viewportW - margin * 2);
+      const toolbarWidth = Math.min(
+        maxAllowedW,
+        measuredW > 0 ? measuredW : Math.min(340, maxAllowedW),
+      );
+      const centerX = selRect.left + selRect.width / 2;
+      const maxLeft = Math.max(margin, viewportW - toolbarWidth - margin);
+      const clampedLeft = Math.round(
+        Math.max(margin, Math.min(maxLeft, centerX - toolbarWidth / 2)),
+      );
+
+      const wouldCollideHeader = selRect.top < stickyHeaderHeight + toolbarHeight + margin;
+      const placedBelow = wouldCollideHeader;
+      const rawTop = placedBelow ? selRect.bottom + 10 : selRect.top - toolbarHeight - 10;
+      const maxTop = Math.max(margin, viewportH - totalHeight - margin);
+      const minTop = Math.min(stickyHeaderHeight + 4, maxTop);
+      const clampedTop = Math.round(Math.max(minTop, Math.min(maxTop, rawTop)));
+
+      return { top: clampedTop, left: clampedLeft, placedBelow };
+    },
+    [stickyHeaderHeight],
+  );
+
+  // Measure layout cleanly inside requestAnimationFrame to prevent forced synchronous reflow
+  const scheduleRecomputeCoords = useCallback(() => {
     if (!isOpen || !activeSelection || !isFinePointer || typeof window === 'undefined') return;
+    if (measureRafRef.current !== null) {
+      cancelAnimationFrame(measureRafRef.current);
+    }
+    measureRafRef.current = requestAnimationFrame(() => {
+      measureRafRef.current = null;
+      const contentRect = contentWrapRef.current?.getBoundingClientRect();
+      const barRect = toolbarRef.current?.getBoundingClientRect();
+      const measuredW = Math.max(
+        barRect && barRect.width > 0 ? barRect.width : 0,
+        contentRect && contentRect.width > 0 ? contentRect.width : 0,
+      );
+      const toolbarHeight = barRect && barRect.height > 0 ? barRect.height : 42;
+      const totalHeight =
+        contentRect && contentRect.height > 0 ? contentRect.height : toolbarHeight;
 
-    const margin = 8;
-    const viewportW = window.innerWidth;
-    const viewportH = window.innerHeight;
-    const maxAllowedW = Math.max(160, viewportW - margin * 2);
+      if (measuredW > 0) {
+        lastSizeRef.current = { width: measuredW, toolbarHeight, totalHeight };
+      }
 
-    const contentRect = contentWrapRef.current?.getBoundingClientRect();
-    const barRect = toolbarRef.current?.getBoundingClientRect();
-    const measuredW = Math.max(
-      barRect && barRect.width > 0 ? barRect.width : 0,
-      contentRect && contentRect.width > 0 ? contentRect.width : 0,
-    );
-    const toolbarWidth = Math.min(maxAllowedW, measuredW > 0 ? measuredW : Math.min(340, maxAllowedW));
-    const toolbarHeight = barRect && barRect.height > 0 ? barRect.height : 42;
-    const totalHeight =
-      contentRect && contentRect.height > 0 ? contentRect.height : toolbarHeight;
+      const next = computeClampedCoords(
+        activeSelection.rect,
+        measuredW || lastSizeRef.current.width,
+        toolbarHeight,
+        totalHeight,
+      );
 
-    const selRect = activeSelection.rect;
-    const centerX = selRect.left + selRect.width / 2;
-    const maxLeft = Math.max(margin, viewportW - toolbarWidth - margin);
-    const clampedLeft = Math.max(
-      margin,
-      Math.min(maxLeft, centerX - toolbarWidth / 2),
-    );
+      setCoords((prev) =>
+        prev.top === next.top && prev.left === next.left && prev.placedBelow === next.placedBelow
+          ? prev
+          : next,
+      );
+    });
+  }, [isOpen, activeSelection, isFinePointer, computeClampedCoords]);
 
-    const wouldCollideHeader = selRect.top < stickyHeaderHeight + toolbarHeight + margin;
-    const placedBelow = wouldCollideHeader;
-    const rawTop = placedBelow ? selRect.bottom + 10 : selRect.top - toolbarHeight - 10;
-    const maxTop = Math.max(margin, viewportH - totalHeight - margin);
-    const minTop = Math.min(stickyHeaderHeight + 4, maxTop);
-    const clampedTop = Math.max(minTop, Math.min(maxTop, rawTop));
-
-    setCoords((prev) =>
-      prev.top === clampedTop && prev.left === clampedLeft && prev.placedBelow === placedBelow
-        ? prev
-        : { top: clampedTop, left: clampedLeft, placedBelow },
-    );
-  }, [isOpen, activeSelection, isFinePointer, stickyHeaderHeight]);
-
-  // Sync top-layer Popover API AND compute desktop floating coordinates before paint
-  useLayoutEffect(() => {
+  // Sync top-layer Popover API & schedule rAF layout measurement (0 forced synchronous reflow)
+  useEffect(() => {
     const el = popoverRef.current;
     if (!el) return;
     const supportsPopover = typeof el.showPopover === 'function';
 
     if (!isOpen || !activeSelection) {
+      if (measureRafRef.current !== null) {
+        cancelAnimationFrame(measureRafRef.current);
+        measureRafRef.current = null;
+      }
       if (supportsPopover) {
         try {
           if (el.matches(':popover-open')) {
@@ -275,6 +314,21 @@ export function ExamSelectionToolbar({
       return;
     }
 
+    // Immediate zero-DOM-read initial placement using cached dimensions before rAF refines
+    if (isFinePointer && typeof window !== 'undefined') {
+      const est = computeClampedCoords(
+        activeSelection.rect,
+        lastSizeRef.current.width,
+        lastSizeRef.current.toolbarHeight,
+        lastSizeRef.current.totalHeight,
+      );
+      setCoords((prev) =>
+        prev.top === est.top && prev.left === est.left && prev.placedBelow === est.placedBelow
+          ? prev
+          : est,
+      );
+    }
+
     if (supportsPopover) {
       try {
         if (!el.matches(':popover-open')) {
@@ -285,7 +339,14 @@ export function ExamSelectionToolbar({
       }
     }
 
-    recomputeCoords();
+    scheduleRecomputeCoords();
+
+    return () => {
+      if (measureRafRef.current !== null) {
+        cancelAnimationFrame(measureRafRef.current);
+        measureRafRef.current = null;
+      }
+    };
   }, [
     isOpen,
     activeSelection,
@@ -297,16 +358,17 @@ export function ExamSelectionToolbar({
     lookupResult,
     lookupError,
     srsFeedback,
-    recomputeCoords,
+    computeClampedCoords,
+    scheduleRecomputeCoords,
   ]);
 
-  // Re-clamp floating popover on viewport resize so narrow screens never clip
+  // Re-clamp floating popover on viewport resize inside rAF so narrow screens never clip
   useEffect(() => {
     if (!isOpen || !isFinePointer || typeof window === 'undefined') return;
-    const onResize = () => recomputeCoords();
+    const onResize = () => scheduleRecomputeCoords();
     window.addEventListener('resize', onResize, { passive: true });
     return () => window.removeEventListener('resize', onResize);
-  }, [isOpen, isFinePointer, recomputeCoords]);
+  }, [isOpen, isFinePointer, scheduleRecomputeCoords]);
 
   // Close lookup popover on outside pointerdown or Escape
   useEffect(() => {
@@ -515,12 +577,14 @@ export function ExamSelectionToolbar({
     }
   };
 
-  // Positioning style for top-layer popover container
+  // GPU-composited positioning via independent `translate` property so it composes cleanly
+  // with `.kf-selection-popover[popover]` `@starting-style` `transform` enter/exit transitions
   const popoverStyle: React.CSSProperties = isFinePointer
     ? {
         position: 'fixed',
-        top: `${coords.top}px`,
-        left: `${coords.left}px`,
+        top: 0,
+        left: 0,
+        translate: `${coords.left}px ${coords.top}px`,
         maxWidth: 'calc(100vw - 16px)',
         zIndex: 60,
       }
@@ -729,7 +793,7 @@ export function ExamSelectionToolbar({
             type="button"
             onClick={() => void handlePin(false)}
             disabled={pinning}
-            className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition ${
+            className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-[background-color,color] duration-150 ${
               duplicateNote
                 ? 'bg-[#D1FAE5] text-[#065F46]'
                 : 'bg-[#FBF2D5] text-[#1E293B] hover:bg-[#FACC15]'
@@ -750,7 +814,7 @@ export function ExamSelectionToolbar({
               type="button"
               onClick={() => void handleSaveSingleSrs()}
               disabled={srsState === 'saving'}
-              className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition ${
+              className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-[background-color,color] duration-150 ${
                 srsState === 'added' || srsState === 'exists'
                   ? 'bg-[#D1FAE5] text-[#065F46]'
                   : 'bg-[#1E293B] text-white hover:bg-[#0F172A]'
@@ -824,7 +888,7 @@ export function ExamSelectionToolbar({
                 type="button"
                 data-copied={copied ? 'true' : 'false'}
                 onClick={() => void handleCopy()}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-extrabold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] ${
+                className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-extrabold transition-[background-color,color] duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] ${
                   copied
                     ? 'bg-[#059669] text-white'
                     : 'bg-white/10 text-white hover:bg-white/20'
@@ -840,7 +904,7 @@ export function ExamSelectionToolbar({
                   type="button"
                   onClick={() => void handleQuickLookup()}
                   aria-expanded={lookupOpen}
-                  className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-extrabold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] ${
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-extrabold transition-[background-color,color] duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] ${
                     lookupOpen
                       ? 'bg-[#FACC15] text-[#1E293B]'
                       : 'bg-white/10 text-white hover:bg-white/20'
@@ -857,7 +921,7 @@ export function ExamSelectionToolbar({
                   type="button"
                   onClick={() => void handlePin(false)}
                   disabled={pinning}
-                  className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-extrabold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] ${
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-extrabold transition-[background-color,color] duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] ${
                     duplicateNote
                       ? 'bg-[#D1FAE5] text-[#065F46] hover:bg-[#A7F3D0]'
                       : 'bg-[#FACC15] text-[#1E293B] hover:bg-[#FDE047]'
@@ -886,7 +950,7 @@ export function ExamSelectionToolbar({
                   type="button"
                   onClick={() => void handlePin(true)}
                   disabled={pinning}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-2.5 py-1.5 text-xs font-extrabold text-white transition hover:bg-white/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15]"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-2.5 py-1.5 text-xs font-extrabold text-white transition-[background-color] duration-150 hover:bg-white/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15]"
                 >
                   <NotebookPen className="h-3.5 w-3.5" />
                   <span>Ghim + Ghi chú</span>
@@ -899,7 +963,7 @@ export function ExamSelectionToolbar({
                   type="button"
                   onClick={() => void handleSaveSingleSrs()}
                   disabled={srsState === 'saving'}
-                  className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-extrabold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] ${
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-extrabold transition-[background-color,color] duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] ${
                     srsState === 'added' || srsState === 'exists'
                       ? 'bg-[#059669] text-white'
                       : 'bg-[#38BDF8] text-[#0F172A] hover:bg-[#7DD3FC]'
@@ -949,4 +1013,4 @@ export function ExamSelectionToolbar({
       </div>
     </>
   );
-}
+});

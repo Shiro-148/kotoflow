@@ -1,15 +1,24 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { Suspense, useEffect, useRef, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  memo,
+  Suspense,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowUpRight,
   BookMarked,
   BookOpen,
   Check,
-  Database,
   Languages,
   Layers,
   PenTool,
@@ -21,13 +30,35 @@ import {
 } from 'lucide-react';
 import { AppNavbar } from '@/components/app-navbar';
 import { useAuth } from '@/components/auth-provider';
-import { KanjiStrokeAnimator } from '@/components/kanji-stroke-animator';
+import { PaginationBar } from '@/components/pagination-bar';
 import { extractKanjiChars, JlptBadge } from '@/components/ui-helpers';
 import { useImeGuard } from '@/hooks/use-ime-guard';
 import { ApiError, dictionaryApi, srsApi } from '@/lib/api';
 import type { DictEntryDto, KanjiDetailDto, KanjiEntryDto, SrsDeckDto } from '@/lib/types';
 
+// Lazy-load KanjiStrokeAnimator so /dictionary skips SVG animator JS until a Kanji is inspected
+const KanjiStrokeAnimator = dynamic(
+  () => import('@/components/kanji-stroke-animator').then((mod) => mod.KanjiStrokeAnimator),
+  {
+    ssr: false,
+    loading: () => (
+      <div
+        className="flex w-full min-w-0 flex-col items-center gap-3"
+        aria-label="Đang tải mô phỏng thứ tự nét Kanji..."
+      >
+        <div className="relative aspect-square w-full max-w-[204px] animate-pulse overflow-hidden rounded-2xl border-[1.5px] border-[#1E293B]/25 bg-[#FCF9F0] shadow-[3px_3px_0_rgba(30,41,59,0.12)]">
+          <div className="pointer-events-none absolute inset-x-0 top-1/2 border-t border-dashed border-[#D6CEB8]" />
+          <div className="pointer-events-none absolute inset-y-0 left-1/2 border-l border-dashed border-[#D6CEB8]" />
+        </div>
+        <div className="h-8 w-48 animate-pulse rounded-lg bg-[#FBF2D5]" />
+      </div>
+    ),
+  },
+);
+
 const LEVEL_FILTERS = ['ALL', 'N5', 'N4', 'N3', 'N2', 'N1'] as const;
+const VOCAB_PAGE_SIZE_OPTIONS = [12, 24];
+const KANJI_PAGE_SIZE = 12;
 const QUICK_SUGGESTIONS = ['taberu', '柱', '愛', '導入', '図書館', '経済', '妥協'] as const;
 const SAMPLE_KANJI = ['柱', '愛', '漢', '学', '道', '語'] as const;
 const SINGLE_KANJI_RE = /^[\u4E00-\u9FAF\u3400-\u4DBF]$/;
@@ -57,6 +88,221 @@ function formatKanjiGrade(grade?: number | null): string | null {
   return `Cấp ${grade}`;
 }
 
+interface MatchingKanjiChipProps {
+  kanji: KanjiEntryDto;
+  isSelected: boolean;
+  onSelect: (char: string) => void;
+}
+
+const MatchingKanjiChip = memo(function MatchingKanjiChip({
+  kanji: k,
+  isSelected,
+  onSelect,
+}: MatchingKanjiChipProps) {
+  const shortMeaning = k.meaningVi?.trim() || k.meaningEn?.trim() || '';
+  const isEnOnly = !k.meaningVi?.trim() && Boolean(k.meaningEn?.trim());
+
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(k.character)}
+      className={`kf-card-interactive flex min-w-0 w-full items-center gap-3 rounded-xl border-[1.5px] border-[#1E293B] p-2.5 text-left transition-[transform,background-color,color,box-shadow] duration-150 ${
+        isSelected
+          ? 'bg-[#1E293B] text-white shadow-[2px_2px_0_#FACC15]'
+          : 'bg-white text-[#1E293B] hover:bg-[#FEF9E7]'
+      }`}
+    >
+      <div
+        className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border-[1.25px] text-2xl font-extrabold ${
+          isSelected
+            ? 'border-[#FACC15] bg-[#0F172A] text-[#FACC15]'
+            : 'border-[#1E293B] bg-[#FCF9F0] text-[#1E293B]'
+        }`}
+        style={{ fontFamily: 'var(--font-noto-jp), "Noto Sans JP", sans-serif' }}
+      >
+        {k.character}
+      </div>
+
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {k.hanViet && (
+            <span
+              className={`text-xs font-extrabold uppercase ${
+                isSelected ? 'text-[#FACC15]' : 'text-[#DC2626]'
+              }`}
+            >
+              {k.hanViet}
+            </span>
+          )}
+          <span
+            className={`text-[11px] font-bold ${isSelected ? 'text-white/75' : 'text-[#57534E]'}`}
+          >
+            {k.strokeCount} nét
+          </span>
+          {k.jlptLevel && <JlptBadge level={k.jlptLevel} className="px-1.5 py-0 text-[10px]" />}
+        </div>
+
+        {shortMeaning && (
+          <p
+            className={`mt-0.5 truncate text-xs font-semibold ${
+              isSelected ? 'text-white/90' : 'text-[#57534E]'
+            }`}
+          >
+            {isEnOnly && (
+              <span
+                className={`mr-1 rounded border px-1 text-[9px] font-extrabold uppercase ${
+                  isSelected
+                    ? 'border-white/30 bg-white/10 text-white'
+                    : 'border-[#E7E0CC] bg-[#FCF9F0] text-[#57534E]'
+                }`}
+              >
+                EN
+              </span>
+            )}
+            {shortMeaning}
+          </p>
+        )}
+      </div>
+    </button>
+  );
+});
+
+interface DictResultCardProps {
+  entry: DictEntryDto;
+  kanjiChars: string[];
+  activeKanjiInCard: string | null;
+  savedState: 'added' | 'exists' | undefined;
+  isSaving: boolean;
+  onSelectKanji: (char: string) => void;
+  onSaveEntry: (entry: DictEntryDto) => void;
+}
+
+const DictResultCard = memo(function DictResultCard({
+  entry,
+  kanjiChars,
+  activeKanjiInCard,
+  savedState,
+  isSaving,
+  onSelectKanji,
+  onSaveEntry,
+}: DictResultCardProps) {
+  const meaningsVi = Array.isArray(entry.meaningsVi) ? entry.meaningsVi.filter(Boolean) : [];
+  const meaningsEn = Array.isArray(entry.meaningsEn) ? entry.meaningsEn.filter(Boolean) : [];
+
+  return (
+    <article className="kf-card kf-shadow kf-cv-row kf-card-interactive min-w-0 p-4 sm:p-5">
+      <div className="flex min-w-0 flex-col justify-between gap-3 sm:flex-row sm:items-start">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="jp-furigana break-words text-xl font-extrabold text-[#1E293B] sm:text-2xl">
+              <ruby>
+                {entry.lemma}
+                {entry.reading && entry.reading !== entry.lemma && <rt>{entry.reading}</rt>}
+              </ruby>
+            </span>
+            <button
+              type="button"
+              onClick={() => speakJapanese(entry.reading || entry.lemma)}
+              title={`Nghe phát âm ${entry.lemma}`}
+              aria-label={`Nghe phát âm ${entry.lemma}`}
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#1E293B]/35 bg-[#FCF9F0] text-[#1E293B] transition-[background-color,border-color] duration-150 hover:border-[#1E293B] hover:bg-[#FACC15] sm:h-7 sm:w-7"
+            >
+              <Volume2 className="h-3.5 w-3.5" />
+            </button>
+            {entry.romaji && (
+              <span className="break-words text-xs font-bold text-[#57534E]">{entry.romaji}</span>
+            )}
+            <JlptBadge level={entry.jlptLevel} />
+          </div>
+
+          {entry.partOfSpeech?.length > 0 && (
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {entry.partOfSpeech.slice(0, 5).map((pos) => (
+                <span
+                  key={pos}
+                  className="rounded-md border border-[#E7E0CC] bg-[#FCF9F0] px-2 py-0.5 text-[11px] font-bold text-[#57534E]"
+                >
+                  {pos}
+                </span>
+              ))}
+            </div>
+          )}
+
+          {/* Meanings: Vietnamese prominent + JMdict English below or clean EN fallback */}
+          {meaningsVi.length > 0 ? (
+            <>
+              <p className="mt-2.5 break-words text-sm font-extrabold leading-snug text-[#1E293B]">
+                {meaningsVi.join(' · ')}
+              </p>
+              {meaningsEn.length > 0 && (
+                <p className="mt-1 flex flex-wrap items-baseline gap-1.5 break-words text-xs text-[#57534E]">
+                  <span className="rounded border border-[#E7E0CC] bg-[#FCF9F0] px-1.5 py-0 text-[10px] font-extrabold tracking-wide text-[#57534E] uppercase">
+                    EN
+                  </span>
+                  <span className="break-words">{meaningsEn.slice(0, 4).join('; ')}</span>
+                </p>
+              )}
+            </>
+          ) : meaningsEn.length > 0 ? (
+            <div className="mt-2.5 flex flex-wrap items-baseline gap-1.5">
+              <span className="shrink-0 rounded border border-[#1E293B]/30 bg-[#FEF6D8] px-1.5 py-0.5 text-[10px] font-extrabold tracking-wide text-[#92400E] uppercase">
+                JMdict EN
+              </span>
+              <p className="break-words text-sm font-bold leading-snug text-[#1E293B]">
+                {meaningsEn.slice(0, 5).join('; ')}
+              </p>
+            </div>
+          ) : (
+            <p className="mt-2.5 text-sm font-semibold text-[#57534E]">—</p>
+          )}
+
+          {kanjiChars.length > 0 && (
+            <div className="mt-3 flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-bold text-[#57534E]">Phân tích Kanji:</span>
+              {kanjiChars.map((ch) => (
+                <button
+                  key={ch}
+                  type="button"
+                  onClick={() => onSelectKanji(ch)}
+                  className={`inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-lg border-[1.25px] border-[#1E293B] px-2.5 py-0.5 text-sm font-extrabold transition-[background-color,color] duration-150 sm:min-h-0 sm:min-w-0 ${
+                    activeKanjiInCard === ch
+                      ? 'bg-[#1E293B] text-[#FACC15]'
+                      : 'bg-[#FEF6D8] text-[#1E293B] hover:bg-[#FACC15]'
+                  }`}
+                >
+                  {ch}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => onSaveEntry(entry)}
+          disabled={isSaving}
+          className={`inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 self-start rounded-xl border-[1.5px] border-[#1E293B] px-3.5 py-2 text-xs font-extrabold transition-[background-color,color,opacity] duration-150 sm:min-h-[38px] sm:w-auto ${
+            savedState
+              ? 'bg-[#D1FAE5] text-[#065F46]'
+              : 'bg-[#FACC15] text-[#1E293B] shadow-[2px_2px_0_#1E293B] hover:bg-[#FDE047]'
+          }`}
+        >
+          {savedState ? (
+            <Check className="h-3.5 w-3.5 shrink-0" />
+          ) : (
+            <Plus className="h-3.5 w-3.5 shrink-0" />
+          )}
+          {savedState === 'added'
+            ? 'Đã lưu SRS'
+            : savedState === 'exists'
+              ? 'Đã có trong SRS'
+              : 'Lưu vào SRS'}
+        </button>
+      </div>
+    </article>
+  );
+});
+
 function DictionaryPageContent() {
   const { isAuthenticated } = useAuth();
   const queryClient = useQueryClient();
@@ -67,7 +313,9 @@ function DictionaryPageContent() {
 
   const [inputQuery, setInputQuery] = useState(initialQ);
   const [debouncedQuery, setDebouncedQuery] = useState(initialQ);
+  const deferredQuery = useDeferredValue(debouncedQuery);
   const [level, setLevel] = useState<(typeof LEVEL_FILTERS)[number]>('ALL');
+  const deferredLevel = useDeferredValue(level);
   const [selectedKanji, setSelectedKanji] = useState<string | null>(
     SINGLE_KANJI_RE.test(initialKanji)
       ? initialKanji
@@ -78,6 +326,9 @@ function DictionaryPageContent() {
   const [savedIds, setSavedIds] = useState<Record<string, 'added' | 'exists'>>({});
   const [selectedDeckId, setSelectedDeckId] = useState<string>('');
   const [notice, setNotice] = useState<string | null>(null);
+  const [vocabPage, setVocabPage] = useState(1);
+  const [vocabPageSize, setVocabPageSize] = useState(12);
+  const [kanjiPage, setKanjiPage] = useState(1);
 
   const kanjiPanelRef = useRef<HTMLElement | null>(null);
 
@@ -109,6 +360,12 @@ function DictionaryPageContent() {
     }
   }, [debouncedQuery]);
 
+  // Reset pagination to page 1 when search query or JLPT filter changes
+  useEffect(() => {
+    setVocabPage(1);
+    setKanjiPage(1);
+  }, [deferredQuery, deferredLevel]);
+
   const statsQuery = useQuery({
     queryKey: ['dictionary', 'stats'],
     queryFn: () => dictionaryApi.getStats(),
@@ -116,13 +373,14 @@ function DictionaryPageContent() {
   });
 
   const searchQuery = useQuery({
-    queryKey: ['dictionary', 'search', debouncedQuery, level],
+    queryKey: ['dictionary', 'search', deferredQuery, deferredLevel],
     queryFn: () =>
       dictionaryApi.search({
-        q: debouncedQuery || undefined,
-        level: level === 'ALL' ? undefined : level,
-        limit: 30,
+        q: deferredQuery || undefined,
+        level: deferredLevel === 'ALL' ? undefined : deferredLevel,
+        limit: 48,
       }),
+    placeholderData: keepPreviousData,
   });
 
   const kanjiQuery = useQuery({
@@ -195,25 +453,35 @@ function DictionaryPageContent() {
     },
   });
 
-  function selectKanjiCharacter(char: string) {
+  const selectKanjiCharacter = useCallback((char: string) => {
     setSelectedKanji(char);
     if (typeof window !== 'undefined' && window.innerWidth < 1024) {
       requestAnimationFrame(() => {
         kanjiPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       });
     }
-  }
+  }, []);
 
-  function jumpToWord(term: string) {
+  const jumpToWord = useCallback((term: string) => {
     setInputQuery(term);
     setDebouncedQuery(term);
-    if (level !== 'ALL') {
-      setLevel('ALL');
-    }
-  }
+    setLevel((prev) => (prev !== 'ALL' ? 'ALL' : prev));
+  }, []);
 
-  function handleSaveDictEntry(entry: DictEntryDto) {
-    if (!isAuthenticated) {
+  const saveCtxRef = useRef({
+    isAuthenticated,
+    activeTargetDeck,
+    mutate: addSrsMutation.mutate,
+  });
+  saveCtxRef.current = {
+    isAuthenticated,
+    activeTargetDeck,
+    mutate: addSrsMutation.mutate,
+  };
+
+  const handleSaveDictEntry = useCallback((entry: DictEntryDto) => {
+    const { isAuthenticated: authed, activeTargetDeck: deck, mutate } = saveCtxRef.current;
+    if (!authed) {
       setNotice('Bạn cần đăng nhập để lưu từ vựng vào bộ thẻ FSRS-5.');
       return;
     }
@@ -226,27 +494,28 @@ function DictionaryPageContent() {
           ? meaningsEn.slice(0, 3).join('; ')
           : entry.romaji || entry.lemma;
 
-    addSrsMutation.mutate({
+    mutate({
       key: `dict-${entry.id}`,
       sourceType: 'vocab',
       sourceRefId: entry.id,
       frontText: entry.lemma,
       reading: entry.reading,
       meaningVi: primaryMeaning,
-      deckId: activeTargetDeck?.id,
-      deckLabel: activeTargetDeck?.name ?? 'Từ vựng Từ điển',
+      deckId: deck?.id,
+      deckLabel: deck?.name ?? 'Từ vựng Từ điển',
     });
-  }
+  }, []);
 
-  function handleSaveKanjiEntry(k: KanjiDetailDto) {
-    if (!isAuthenticated) {
+  const handleSaveKanjiEntry = useCallback((k: KanjiDetailDto) => {
+    const { isAuthenticated: authed, activeTargetDeck: deck, mutate } = saveCtxRef.current;
+    if (!authed) {
       setNotice('Vui lòng đăng nhập để lưu Kanji vào bộ thẻ FSRS-5.');
       return;
     }
     const meaningBody = k.meaningVi?.trim() || k.meaningEn?.trim() || k.character;
     const hanVietPrefix = k.hanViet ? `[${k.hanViet.toUpperCase()}] ` : '';
 
-    addSrsMutation.mutate({
+    mutate({
       key: `kanji-${k.character}`,
       sourceType: 'kanji',
       sourceRefId: k.character,
@@ -258,14 +527,52 @@ function DictionaryPageContent() {
         .filter(Boolean)
         .join(' · '),
       meaningVi: `${hanVietPrefix}${meaningBody}`,
-      deckId: activeTargetDeck?.id,
-      deckLabel: activeTargetDeck?.name ?? 'Từ vựng Từ điển',
+      deckId: deck?.id,
+      deckLabel: deck?.name ?? 'Từ vựng Từ điển',
     });
-  }
+  }, []);
 
   const results: DictEntryDto[] = searchQuery.data?.items ?? [];
   const matchingKanji: KanjiEntryDto[] = searchQuery.data?.kanji ?? [];
   const stats = statsQuery.data;
+
+  const vocabTotalPages = Math.max(1, Math.ceil(results.length / vocabPageSize));
+  const safeVocabPage = Math.min(Math.max(1, vocabPage), vocabTotalPages);
+
+  useEffect(() => {
+    if (vocabPage > vocabTotalPages) {
+      setVocabPage(vocabTotalPages);
+    }
+  }, [vocabPage, vocabTotalPages]);
+
+  const paginatedVocab = useMemo(() => {
+    const start = (safeVocabPage - 1) * vocabPageSize;
+    return results.slice(start, start + vocabPageSize);
+  }, [results, safeVocabPage, vocabPageSize]);
+
+  const handleVocabPageSizeChange = useCallback((size: number) => {
+    setVocabPageSize(size);
+    setVocabPage(1);
+  }, []);
+
+  const kanjiTotalPages = Math.max(1, Math.ceil(matchingKanji.length / KANJI_PAGE_SIZE));
+  const safeKanjiPage = Math.min(Math.max(1, kanjiPage), kanjiTotalPages);
+
+  useEffect(() => {
+    if (kanjiPage > kanjiTotalPages) {
+      setKanjiPage(kanjiTotalPages);
+    }
+  }, [kanjiPage, kanjiTotalPages]);
+
+  const paginatedKanji = useMemo(() => {
+    const start = (safeKanjiPage - 1) * KANJI_PAGE_SIZE;
+    return matchingKanji.slice(start, start + KANJI_PAGE_SIZE);
+  }, [matchingKanji, safeKanjiPage]);
+
+  const entryKanjiCharsList = useMemo(
+    () => paginatedVocab.map((entry) => extractKanjiChars(entry.lemma)),
+    [paginatedVocab],
+  );
 
   const kanjiDetail = kanjiQuery.data;
   const kanjiSavedState = kanjiDetail ? savedIds[`kanji-${kanjiDetail.character}`] : undefined;
@@ -304,21 +611,21 @@ function DictionaryPageContent() {
               </p>
             </div>
 
-            {/* Live Coverage Stats Pills */}
-            <div className="flex min-w-0 flex-wrap items-center gap-2 lg:justify-end">
+            {/* Live Coverage Stats Pills (reserved geometry for 0 CLS on stats load) */}
+            <div className="flex min-h-[68px] min-w-0 flex-wrap content-start items-center gap-2 lg:w-[372px] lg:shrink-0 lg:justify-end">
               {stats ? (
                 <>
-                  <span className="inline-flex items-center gap-1.5 rounded-full border-[1.25px] border-[#1E293B] bg-white px-3 py-1 text-xs font-extrabold text-[#1E293B] shadow-[2px_2px_0_#1E293B]">
+                  <span className="inline-flex h-[30px] items-center gap-1.5 rounded-full border-[1.25px] border-[#1E293B] bg-white px-3 text-xs font-extrabold text-[#1E293B] shadow-[2px_2px_0_#1E293B]">
                     <BookOpen className="h-3.5 w-3.5 shrink-0 text-[#92400E]" />
                     <span className="tabular-nums">{formatNumberVi(stats.dictCount)}</span>
                     <span>Từ vựng</span>
                   </span>
-                  <span className="inline-flex items-center gap-1.5 rounded-full border-[1.25px] border-[#1E293B] bg-white px-3 py-1 text-xs font-extrabold text-[#1E293B] shadow-[2px_2px_0_#1E293B]">
+                  <span className="inline-flex h-[30px] items-center gap-1.5 rounded-full border-[1.25px] border-[#1E293B] bg-white px-3 text-xs font-extrabold text-[#1E293B] shadow-[2px_2px_0_#1E293B]">
                     <Languages className="h-3.5 w-3.5 shrink-0 text-[#DC2626]" />
                     <span className="tabular-nums">{formatNumberVi(stats.kanjiCount)}</span>
                     <span>Chữ Kanji</span>
                   </span>
-                  <span className="inline-flex items-center gap-1.5 rounded-full border-[1.25px] border-[#1E293B] bg-[#FEF9E7] px-3 py-1 text-xs font-extrabold text-[#1E293B] shadow-[2px_2px_0_#1E293B]">
+                  <span className="inline-flex h-[30px] items-center gap-1.5 rounded-full border-[1.25px] border-[#1E293B] bg-[#FEF9E7] px-3 text-xs font-extrabold text-[#1E293B] shadow-[2px_2px_0_#1E293B]">
                     <PenTool className="h-3.5 w-3.5 shrink-0 text-[#059669]" />
                     <span className="tabular-nums">
                       {formatNumberVi(stats.withStrokePathsCount)}
@@ -327,12 +634,32 @@ function DictionaryPageContent() {
                   </span>
                 </>
               ) : (
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#1E293B]/30 bg-white/80 px-3 py-1 text-xs font-bold text-[#57534E]">
-                    <Database className="h-3.5 w-3.5 shrink-0" />
-                    Từ điển mở JMdict · KANJIDIC2 · KanjiVG
+                <>
+                  <span
+                    aria-hidden="true"
+                    className="inline-flex h-[30px] items-center gap-1.5 rounded-full border-[1.25px] border-[#1E293B]/25 bg-white/80 px-3 text-xs font-extrabold text-[#57534E]"
+                  >
+                    <BookOpen className="h-3.5 w-3.5 shrink-0 text-[#92400E]/60" />
+                    <span className="inline-block h-3 w-11 animate-pulse rounded bg-[#E7E0CC]" />
+                    <span>Từ vựng</span>
                   </span>
-                </div>
+                  <span
+                    aria-hidden="true"
+                    className="inline-flex h-[30px] items-center gap-1.5 rounded-full border-[1.25px] border-[#1E293B]/25 bg-white/80 px-3 text-xs font-extrabold text-[#57534E]"
+                  >
+                    <Languages className="h-3.5 w-3.5 shrink-0 text-[#DC2626]/60" />
+                    <span className="inline-block h-3 w-9 animate-pulse rounded bg-[#E7E0CC]" />
+                    <span>Chữ Kanji</span>
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className="inline-flex h-[30px] items-center gap-1.5 rounded-full border-[1.25px] border-[#1E293B]/25 bg-[#FEF9E7]/80 px-3 text-xs font-extrabold text-[#57534E]"
+                  >
+                    <PenTool className="h-3.5 w-3.5 shrink-0 text-[#059669]/60" />
+                    <span className="inline-block h-3 w-9 animate-pulse rounded bg-[#E7E0CC]" />
+                    <span>Thứ tự nét KanjiVG</span>
+                  </span>
+                </>
               )}
             </div>
           </div>
@@ -386,7 +713,7 @@ function DictionaryPageContent() {
               ))}
             </div>
 
-            <div className="flex w-full min-w-0 flex-col gap-2 rounded-xl border-[1.25px] border-[#1E293B] bg-white px-3 py-2 shadow-[2px_2px_0_#1E293B] sm:w-auto sm:flex-row sm:items-center sm:py-1.5">
+            <div className="flex min-h-[44px] w-full min-w-0 flex-col justify-center gap-2 rounded-xl border-[1.25px] border-[#1E293B] bg-white px-3 py-2 shadow-[2px_2px_0_#1E293B] sm:w-auto sm:flex-row sm:items-center sm:py-1.5">
               <label
                 htmlFor="dictTargetDeck"
                 className="inline-flex shrink-0 items-center gap-1.5 text-xs font-extrabold text-[#1E293B]"
@@ -400,7 +727,7 @@ function DictionaryPageContent() {
                   value={activeTargetDeck ? selectedDeckId : ''}
                   onChange={(e) => setSelectedDeckId(e.target.value)}
                   aria-label="Chọn bộ thẻ SRS để lưu từ vựng và Kanji"
-                  className="min-h-[40px] w-full min-w-0 rounded-lg border border-[#1E293B]/35 bg-[#FCF9F0] px-2.5 py-1 text-base font-extrabold text-[#1E293B] outline-none focus:border-[#1E293B] focus:ring-2 focus:ring-[#FACC15] sm:min-h-0 sm:w-auto sm:max-w-[230px] sm:text-xs"
+                  className="min-h-[40px] w-full min-w-0 rounded-lg border border-[#1E293B]/35 bg-[#FCF9F0] px-2.5 py-1 text-base font-extrabold text-[#1E293B] outline-none focus:border-[#1E293B] focus:ring-2 focus:ring-[#FACC15] sm:min-h-[30px] sm:w-auto sm:max-w-[230px] sm:text-xs"
                 >
                   <option value="">Tự động (Từ vựng Từ điển)</option>
                   {userDecks.map((deck) => (
@@ -412,7 +739,7 @@ function DictionaryPageContent() {
               ) : (
                 <Link
                   href="/login?next=/dictionary"
-                  className="text-xs font-bold text-[#92400E] underline hover:text-[#1E293B]"
+                  className="inline-flex min-h-[40px] items-center text-xs font-bold text-[#92400E] underline hover:text-[#1E293B] sm:min-h-[30px]"
                 >
                   Đăng nhập để chọn bộ thẻ
                 </Link>
@@ -447,7 +774,10 @@ function DictionaryPageContent() {
           <section className="min-w-0 space-y-5">
             {/* Matching Kanji Cards (when backend returns kanji matches for query) */}
             {matchingKanji.length > 0 && (
-              <div className="kf-card kf-shadow min-w-0 bg-[#FFFDF7] p-3.5 sm:p-4">
+              <div
+                id="dict-kanji-top"
+                className="kf-card kf-shadow min-w-0 scroll-mt-24 bg-[#FFFDF7] p-3.5 sm:p-4"
+              >
                 <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
                   <h2 className="flex items-center gap-1.5 text-xs font-extrabold tracking-wider text-[#57534E] uppercase">
                     <Languages className="h-3.5 w-3.5 shrink-0 text-[#DC2626]" />
@@ -459,86 +789,34 @@ function DictionaryPageContent() {
                 </div>
 
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                  {matchingKanji.map((k) => {
-                    const isSelected = selectedKanji === k.character;
-                    const shortMeaning = k.meaningVi?.trim() || k.meaningEn?.trim() || '';
-                    const isEnOnly = !k.meaningVi?.trim() && Boolean(k.meaningEn?.trim());
-
-                    return (
-                      <button
-                        key={k.character}
-                        type="button"
-                        onClick={() => selectKanjiCharacter(k.character)}
-                        className={`flex min-w-0 w-full items-center gap-3 rounded-xl border-[1.5px] border-[#1E293B] p-2.5 text-left transition ${
-                          isSelected
-                            ? 'bg-[#1E293B] text-white shadow-[2px_2px_0_#FACC15]'
-                            : 'bg-white text-[#1E293B] hover:-translate-y-0.5 hover:bg-[#FEF9E7]'
-                        }`}
-                      >
-                        <div
-                          className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border-[1.25px] text-2xl font-extrabold ${
-                            isSelected
-                              ? 'border-[#FACC15] bg-[#0F172A] text-[#FACC15]'
-                              : 'border-[#1E293B] bg-[#FCF9F0] text-[#1E293B]'
-                          }`}
-                          style={{ fontFamily: 'var(--font-noto-jp), "Noto Sans JP", sans-serif' }}
-                        >
-                          {k.character}
-                        </div>
-
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {k.hanViet && (
-                              <span
-                                className={`text-xs font-extrabold uppercase ${
-                                  isSelected ? 'text-[#FACC15]' : 'text-[#DC2626]'
-                                }`}
-                              >
-                                {k.hanViet}
-                              </span>
-                            )}
-                            <span
-                              className={`text-[11px] font-bold ${
-                                isSelected ? 'text-white/75' : 'text-[#57534E]'
-                              }`}
-                            >
-                              {k.strokeCount} nét
-                            </span>
-                            {k.jlptLevel && (
-                              <JlptBadge level={k.jlptLevel} className="px-1.5 py-0 text-[10px]" />
-                            )}
-                          </div>
-
-                          {shortMeaning && (
-                            <p
-                              className={`mt-0.5 truncate text-xs font-semibold ${
-                                isSelected ? 'text-white/90' : 'text-[#57534E]'
-                              }`}
-                            >
-                              {isEnOnly && (
-                                <span
-                                  className={`mr-1 rounded border px-1 text-[9px] font-extrabold uppercase ${
-                                    isSelected
-                                      ? 'border-white/30 bg-white/10 text-white'
-                                      : 'border-[#E7E0CC] bg-[#FCF9F0] text-[#57534E]'
-                                  }`}
-                                >
-                                  EN
-                                </span>
-                              )}
-                              {shortMeaning}
-                            </p>
-                          )}
-                        </div>
-                      </button>
-                    );
-                  })}
+                  {paginatedKanji.map((k) => (
+                    <MatchingKanjiChip
+                      key={k.character}
+                      kanji={k}
+                      isSelected={selectedKanji === k.character}
+                      onSelect={selectKanjiCharacter}
+                    />
+                  ))}
                 </div>
+
+                {matchingKanji.length > KANJI_PAGE_SIZE && (
+                  <PaginationBar
+                    compact
+                    currentPage={safeKanjiPage}
+                    totalPages={kanjiTotalPages}
+                    totalItems={matchingKanji.length}
+                    pageSize={KANJI_PAGE_SIZE}
+                    itemLabel="chữ Kanji"
+                    scrollTargetId="dict-kanji-top"
+                    onPageChange={setKanjiPage}
+                    className="mt-3"
+                  />
+                )}
               </div>
             )}
 
             {/* Vocabulary Results Section */}
-            <div className="space-y-3.5">
+            <div id="dict-vocab-top" className="scroll-mt-24 space-y-3.5">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-extrabold tracking-wider text-[#57534E] uppercase">
                   Từ vựng ({results.length})
@@ -577,139 +855,39 @@ function DictionaryPageContent() {
                   </p>
                 </div>
               ) : (
-                results.map((entry) => {
-                  const kanjiChars = extractKanjiChars(entry.lemma);
-                  const key = `dict-${entry.id}`;
-                  const savedState = savedIds[key];
-                  const meaningsVi = Array.isArray(entry.meaningsVi)
-                    ? entry.meaningsVi.filter(Boolean)
-                    : [];
-                  const meaningsEn = Array.isArray(entry.meaningsEn)
-                    ? entry.meaningsEn.filter(Boolean)
-                    : [];
+                <>
+                  {paginatedVocab.map((entry, idx) => {
+                    const kanjiChars = entryKanjiCharsList[idx] ?? [];
+                    const activeKanjiInCard =
+                      selectedKanji && kanjiChars.includes(selectedKanji) ? selectedKanji : null;
+                    return (
+                      <DictResultCard
+                        key={entry.id}
+                        entry={entry}
+                        kanjiChars={kanjiChars}
+                        activeKanjiInCard={activeKanjiInCard}
+                        savedState={savedIds[`dict-${entry.id}`]}
+                        isSaving={addSrsMutation.isPending}
+                        onSelectKanji={selectKanjiCharacter}
+                        onSaveEntry={handleSaveDictEntry}
+                      />
+                    );
+                  })}
 
-                  return (
-                    <article
-                      key={entry.id}
-                      className="kf-card kf-shadow min-w-0 p-4 transition hover:-translate-y-0.5 sm:p-5"
-                    >
-                      <div className="flex min-w-0 flex-col justify-between gap-3 sm:flex-row sm:items-start">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="jp-furigana break-words text-xl font-extrabold text-[#1E293B] sm:text-2xl">
-                              <ruby>
-                                {entry.lemma}
-                                {entry.reading && entry.reading !== entry.lemma && (
-                                  <rt>{entry.reading}</rt>
-                                )}
-                              </ruby>
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => speakJapanese(entry.reading || entry.lemma)}
-                              title={`Nghe phát âm ${entry.lemma}`}
-                              aria-label={`Nghe phát âm ${entry.lemma}`}
-                              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#1E293B]/35 bg-[#FCF9F0] text-[#1E293B] transition hover:border-[#1E293B] hover:bg-[#FACC15] sm:h-7 sm:w-7"
-                            >
-                              <Volume2 className="h-3.5 w-3.5" />
-                            </button>
-                            {entry.romaji && (
-                              <span className="break-words text-xs font-bold text-[#57534E]">
-                                {entry.romaji}
-                              </span>
-                            )}
-                            <JlptBadge level={entry.jlptLevel} />
-                          </div>
-
-                          {entry.partOfSpeech?.length > 0 && (
-                            <div className="mt-1.5 flex flex-wrap gap-1.5">
-                              {entry.partOfSpeech.slice(0, 5).map((pos) => (
-                                <span
-                                  key={pos}
-                                  className="rounded-md border border-[#E7E0CC] bg-[#FCF9F0] px-2 py-0.5 text-[11px] font-bold text-[#57534E]"
-                                >
-                                  {pos}
-                                </span>
-                              ))}
-                            </div>
-                          )}
-
-                          {/* Meanings: Vietnamese prominent + JMdict English below or clean EN fallback */}
-                          {meaningsVi.length > 0 ? (
-                            <>
-                              <p className="mt-2.5 break-words text-sm font-extrabold leading-snug text-[#1E293B]">
-                                {meaningsVi.join(' · ')}
-                              </p>
-                              {meaningsEn.length > 0 && (
-                                <p className="mt-1 flex flex-wrap items-baseline gap-1.5 break-words text-xs text-[#57534E]">
-                                  <span className="rounded border border-[#E7E0CC] bg-[#FCF9F0] px-1.5 py-0 text-[10px] font-extrabold tracking-wide text-[#57534E] uppercase">
-                                    EN
-                                  </span>
-                                  <span className="break-words">{meaningsEn.slice(0, 4).join('; ')}</span>
-                                </p>
-                              )}
-                            </>
-                          ) : meaningsEn.length > 0 ? (
-                            <div className="mt-2.5 flex flex-wrap items-baseline gap-1.5">
-                              <span className="shrink-0 rounded border border-[#1E293B]/30 bg-[#FEF6D8] px-1.5 py-0.5 text-[10px] font-extrabold tracking-wide text-[#92400E] uppercase">
-                                JMdict EN
-                              </span>
-                              <p className="break-words text-sm font-bold leading-snug text-[#1E293B]">
-                                {meaningsEn.slice(0, 5).join('; ')}
-                              </p>
-                            </div>
-                          ) : (
-                            <p className="mt-2.5 text-sm font-semibold text-[#57534E]">—</p>
-                          )}
-
-                          {kanjiChars.length > 0 && (
-                            <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                              <span className="text-[11px] font-bold text-[#57534E]">
-                                Phân tích Kanji:
-                              </span>
-                              {kanjiChars.map((ch) => (
-                                <button
-                                  key={ch}
-                                  type="button"
-                                  onClick={() => selectKanjiCharacter(ch)}
-                                  className={`inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-lg border-[1.25px] border-[#1E293B] px-2.5 py-0.5 text-sm font-extrabold transition sm:min-h-0 sm:min-w-0 ${
-                                    selectedKanji === ch
-                                      ? 'bg-[#1E293B] text-[#FACC15]'
-                                      : 'bg-[#FEF6D8] text-[#1E293B] hover:bg-[#FACC15]'
-                                  }`}
-                                >
-                                  {ch}
-                                </button>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => handleSaveDictEntry(entry)}
-                          disabled={addSrsMutation.isPending}
-                          className={`inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 self-start rounded-xl border-[1.5px] border-[#1E293B] px-3.5 py-2 text-xs font-extrabold transition sm:min-h-[38px] sm:w-auto ${
-                            savedState
-                              ? 'bg-[#D1FAE5] text-[#065F46]'
-                              : 'bg-[#FACC15] text-[#1E293B] shadow-[2px_2px_0_#1E293B] hover:bg-[#FDE047]'
-                          }`}
-                        >
-                          {savedState ? (
-                            <Check className="h-3.5 w-3.5 shrink-0" />
-                          ) : (
-                            <Plus className="h-3.5 w-3.5 shrink-0" />
-                          )}
-                          {savedState === 'added'
-                            ? 'Đã lưu SRS'
-                            : savedState === 'exists'
-                              ? 'Đã có trong SRS'
-                              : 'Lưu vào SRS'}
-                        </button>
-                      </div>
-                    </article>
-                  );
-                })
+                  {results.length > 12 && (
+                    <PaginationBar
+                      currentPage={safeVocabPage}
+                      totalPages={vocabTotalPages}
+                      totalItems={results.length}
+                      pageSize={vocabPageSize}
+                      pageSizeOptions={VOCAB_PAGE_SIZE_OPTIONS}
+                      itemLabel="từ vựng"
+                      scrollTargetId="dict-vocab-top"
+                      onPageChange={setVocabPage}
+                      onPageSizeChange={handleVocabPageSizeChange}
+                    />
+                  )}
+                </>
               )}
             </div>
           </section>

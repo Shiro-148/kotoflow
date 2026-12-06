@@ -73,7 +73,7 @@ function CoursesContent() {
               return (
                 <article
                   key={course.id}
-                  className="kf-card kf-shadow flex min-w-0 flex-col justify-between p-4 transition-transform hover:-translate-y-0.5 sm:p-5"
+                  className="kf-card kf-shadow kf-cv-card kf-card-interactive flex min-w-0 flex-col justify-between p-4 sm:p-5"
                 >
                   <div className="min-w-0">
                     <div
@@ -108,12 +108,12 @@ function CoursesContent() {
                       </span>
                     </div>
 
-                    {/* Progress bar */}
+                    {/* Progress bar (GPU scaleX) */}
                     <div className="mt-3 flex items-center gap-3">
                       <div className="h-3 min-w-0 flex-1 overflow-hidden rounded-full border-[1.5px] border-[#1E293B] bg-[#FCF9F0]">
                         <div
-                          className="h-full bg-[#059669] transition-all"
-                          style={{ width: `${pct}%` }}
+                          className="h-full w-full origin-left bg-[#059669] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+                          style={{ transform: `scaleX(${Math.min(1, Math.max(0, pct / 100))})` }}
                         />
                       </div>
                       <span className="shrink-0 text-xs font-extrabold text-[#1E293B]">{pct}%</span>

@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -138,7 +139,7 @@ interface NoteCardItemProps {
   onJumpToQuestion?: (questionId: string) => void;
 }
 
-function NoteCardItem({
+const NoteCardItem = memo(function NoteCardItem({
   note,
   isStrict,
   highlighted,
@@ -216,10 +217,10 @@ function NoteCardItem({
   return (
     <div
       ref={cardRef}
-      className={`rounded-2xl border-[1.5px] bg-white p-3.5 transition ${
+      className={`rounded-2xl border-[1.5px] bg-white p-3.5 transition-[border-color,background-color,box-shadow] duration-150 ${
         highlighted
           ? 'border-[#1E293B] bg-[#FFFBEB] ring-2 ring-[#FACC15]'
-          : 'border-[#D6CEB8] hover:border-[#1E293B]/60'
+          : 'kf-cv-card border-[#D6CEB8] hover:border-[#1E293B]/60'
       }`}
     >
       {/* Top header row: Term + Reading + Badges + Actions */}
@@ -393,9 +394,102 @@ function NoteCardItem({
       </div>
     </div>
   );
+});
+
+interface ExportDraftRowCardProps {
+  row: ExportDraftRow;
+  onUpdate: (noteId: string, patch: Partial<ExportDraftRow>) => void;
 }
 
-export function ExamNotesDrawer({
+const ExportDraftRowCard = memo(function ExportDraftRowCard({
+  row,
+  onUpdate,
+}: ExportDraftRowCardProps) {
+  const { imeProps } = useImeGuard();
+  const missingMeaning = row.selected && !row.meaningVi.trim();
+
+  return (
+    <div
+      className={`kf-cv-row rounded-xl border p-3 transition-[border-color,background-color,opacity] duration-150 ${
+        !row.selected
+          ? 'border-[#E7E0CC] bg-white/50 opacity-65'
+          : missingMeaning
+            ? 'border-[#F59E0B] bg-[#FFFBEB]'
+            : 'border-[#D6CEB8] bg-white'
+      }`}
+    >
+      <div className="flex items-start gap-2.5">
+        <input
+          type="checkbox"
+          checked={row.selected}
+          onChange={(e) => onUpdate(row.noteId, { selected: e.target.checked })}
+          aria-label={`Chọn xuất từ ${row.frontText}`}
+          className="mt-1.5 h-4 w-4 shrink-0 accent-[#1E293B]"
+        />
+
+        <div className="min-w-0 flex-1 space-y-2">
+          <div className="grid gap-2 sm:grid-cols-2">
+            <div>
+              <label className="mb-0.5 block text-[10px] font-extrabold text-[#57534E] uppercase">
+                Từ / Cụm từ (Mặt trước)
+              </label>
+              <input
+                type="text"
+                value={row.frontText}
+                onChange={(e) => onUpdate(row.noteId, { frontText: e.target.value })}
+                {...imeProps}
+                className="w-full rounded-lg border border-[#D6CEB8] bg-white px-2.5 py-1.5 text-base font-extrabold text-[#1E293B] focus:border-[#1E293B] focus:outline-none sm:py-1 sm:text-xs"
+              />
+            </div>
+
+            <div>
+              <label className="mb-0.5 block text-[10px] font-extrabold text-[#57534E] uppercase">
+                Cách đọc (Hiragana)
+              </label>
+              <input
+                type="text"
+                value={row.reading}
+                onChange={(e) => onUpdate(row.noteId, { reading: e.target.value })}
+                placeholder="Tự điền hoặc nhập cách đọc..."
+                {...imeProps}
+                className="w-full rounded-lg border border-[#D6CEB8] bg-white px-2.5 py-1.5 text-base font-semibold text-[#92400E] focus:border-[#1E293B] focus:outline-none sm:py-1 sm:text-xs"
+              />
+            </div>
+          </div>
+
+          <div>
+            <div className="mb-0.5 flex flex-wrap items-center justify-between gap-1">
+              <label className="text-[10px] font-extrabold text-[#57534E] uppercase">
+                Nghĩa tiếng Việt (Mặt sau)
+              </label>
+              {row.alreadyExported && (
+                <span className="text-[10px] font-bold text-[#059669]">
+                  Đã xuất trước đó (sẽ cập nhật nếu sửa)
+                </span>
+              )}
+            </div>
+            <input
+              type="text"
+              value={row.meaningVi}
+              onChange={(e) => onUpdate(row.noteId, { meaningVi: e.target.value })}
+              placeholder={
+                row.userNote
+                  ? `Để trống sẽ dùng ghi chú: "${row.userNote}"`
+                  : 'Nhập nghĩa tiếng Việt (hoặc để trống để sửa sau trong SRS)...'
+              }
+              {...imeProps}
+              className={`w-full rounded-lg border px-2.5 py-1.5 text-base font-semibold text-[#1E293B] placeholder:font-normal placeholder:text-[#A8A29E] focus:border-[#1E293B] focus:outline-none sm:text-xs ${
+                missingMeaning ? 'border-[#F59E0B] bg-white' : 'border-[#D6CEB8] bg-white'
+              }`}
+            />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+});
+
+export const ExamNotesDrawer = memo(function ExamNotesDrawer({
   open,
   onClose,
   mode,
@@ -419,6 +513,9 @@ export function ExamNotesDrawer({
   const { imeProps, isEventComposing } = useImeGuard();
 
   const [isDesktop, setIsDesktop] = useState(true);
+  // Keep drawer DOM mounted through CSS @starting-style / allow-discrete exit animation (220ms)
+  const [drawerRendered, setDrawerRendered] = useState(open);
+  const [exportModalRendered, setExportModalRendered] = useState(false);
   const desktopDialogRef = useRef<HTMLDialogElement | null>(null);
   const mobileDialogRef = useRef<HTMLDialogElement | null>(null);
   const exportDialogRef = useRef<HTMLDialogElement | null>(null);
@@ -445,6 +542,26 @@ export function ExamNotesDrawer({
     mq.addListener(onChange);
     return () => mq.removeListener(onChange);
   }, []);
+
+  // Keep drawer content mounted during the 220ms GPU slide/fade exit transition
+  useEffect(() => {
+    if (open) {
+      setDrawerRendered(true);
+      return;
+    }
+    const timer = setTimeout(() => setDrawerRendered(false), 260);
+    return () => clearTimeout(timer);
+  }, [open]);
+
+  // Keep export modal content mounted during the 220ms GPU fade/scale exit transition
+  useEffect(() => {
+    if (exportModalOpen) {
+      setExportModalRendered(true);
+      return;
+    }
+    const timer = setTimeout(() => setExportModalRendered(false), 260);
+    return () => clearTimeout(timer);
+  }, [exportModalOpen]);
 
   // Sync desktop non-modal <dialog popover="manual"> and mobile modal <dialog>
   useEffect(() => {
@@ -613,7 +730,7 @@ export function ExamNotesDrawer({
   );
   const allSelected = draftRows.length > 0 && selectedRows.length === draftRows.length;
 
-  const updateDraftRow = (noteId: string, patch: Partial<ExportDraftRow>) => {
+  const updateDraftRow = useCallback((noteId: string, patch: Partial<ExportDraftRow>) => {
     if (
       patch.frontText !== undefined ||
       patch.reading !== undefined ||
@@ -622,7 +739,17 @@ export function ExamNotesDrawer({
       editedDraftIdsRef.current.add(noteId);
     }
     setDraftRows((prev) => prev.map((r) => (r.noteId === noteId ? { ...r, ...patch } : r)));
-  };
+  }, []);
+
+  const handleJumpFromCard = useCallback(
+    (qId: string) => {
+      onJumpToQuestion?.(qId);
+      if (!isDesktop) {
+        onClose();
+      }
+    },
+    [onJumpToQuestion, isDesktop, onClose],
+  );
 
   const handleToggleAllRows = () => {
     const nextVal = !allSelected;
@@ -787,12 +914,7 @@ export function ExamNotesDrawer({
                   autoFocusField={isHighlighted ? (focusRequest?.field ?? null) : null}
                   onUpdateNote={onUpdateNote}
                   onDeleteNote={onDeleteNote}
-                  onJumpToQuestion={(qId) => {
-                    onJumpToQuestion?.(qId);
-                    if (!isDesktop) {
-                      onClose();
-                    }
-                  }}
+                  onJumpToQuestion={onJumpToQuestion ? handleJumpFromCard : undefined}
                 />
               );
             })}
@@ -826,7 +948,7 @@ export function ExamNotesDrawer({
         aria-labelledby="exam-notes-drawer-title"
         className="kf-notes-drawer-popover h-[100dvh] w-full max-w-md"
       >
-        {isDesktop && open ? drawerBody : null}
+        {isDesktop && drawerRendered ? drawerBody : null}
       </dialog>
 
       {/* Mobile Modal Drawer (<dialog> via showModal()) */}
@@ -840,7 +962,7 @@ export function ExamNotesDrawer({
         onClick={(e) => handleDialogBackdropClick(e, onClose)}
         className="kf-notes-drawer-modal h-[100dvh] w-full max-w-md"
       >
-        {!isDesktop && open ? drawerBody : null}
+        {!isDesktop && drawerRendered ? drawerBody : null}
       </dialog>
 
       {/* Export Preview Native Modal (<dialog closedby="any">) */}
@@ -852,7 +974,7 @@ export function ExamNotesDrawer({
         onClick={(e) => handleDialogBackdropClick(e, closeExportModal)}
         className="m-auto max-h-[88dvh] w-[calc(100vw-2rem)] max-w-xl overflow-y-auto rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] p-0 text-[#1E293B] shadow-[5px_5px_0_#1E293B] backdrop:bg-black/50"
       >
-        {exportModalOpen && (
+        {exportModalRendered && (
           <div className="flex max-h-[88dvh] min-h-0 flex-col">
             {/* Modal Header */}
             <div className="flex shrink-0 items-start justify-between gap-3 border-b-[1.5px] border-[#1E293B] bg-[#FBF2D5] px-4 py-3.5 sm:px-5 sm:py-4">
@@ -985,99 +1107,13 @@ export function ExamNotesDrawer({
                 </p>
               ) : (
                 <div className="space-y-2.5">
-                  {draftRows.map((row) => {
-                    const missingMeaning = row.selected && !row.meaningVi.trim();
-                    return (
-                      <div
-                        key={row.noteId}
-                        className={`rounded-xl border p-3 transition ${
-                          !row.selected
-                            ? 'border-[#E7E0CC] bg-white/50 opacity-65'
-                            : missingMeaning
-                              ? 'border-[#F59E0B] bg-[#FFFBEB]'
-                              : 'border-[#D6CEB8] bg-white'
-                        }`}
-                      >
-                        <div className="flex items-start gap-2.5">
-                          <input
-                            type="checkbox"
-                            checked={row.selected}
-                            onChange={(e) =>
-                              updateDraftRow(row.noteId, { selected: e.target.checked })
-                            }
-                            aria-label={`Chọn xuất từ ${row.frontText}`}
-                            className="mt-1.5 h-4 w-4 shrink-0 accent-[#1E293B]"
-                          />
-
-                          <div className="min-w-0 flex-1 space-y-2">
-                            <div className="grid gap-2 sm:grid-cols-2">
-                              <div>
-                                <label className="mb-0.5 block text-[10px] font-extrabold text-[#57534E] uppercase">
-                                  Từ / Cụm từ (Mặt trước)
-                                </label>
-                                <input
-                                  type="text"
-                                  value={row.frontText}
-                                  onChange={(e) =>
-                                    updateDraftRow(row.noteId, { frontText: e.target.value })
-                                  }
-                                  {...imeProps}
-                                  className="w-full rounded-lg border border-[#D6CEB8] bg-white px-2.5 py-1.5 text-base font-extrabold text-[#1E293B] focus:border-[#1E293B] focus:outline-none sm:py-1 sm:text-xs"
-                                />
-                              </div>
-
-                              <div>
-                                <label className="mb-0.5 block text-[10px] font-extrabold text-[#57534E] uppercase">
-                                  Cách đọc (Hiragana)
-                                </label>
-                                <input
-                                  type="text"
-                                  value={row.reading}
-                                  onChange={(e) =>
-                                    updateDraftRow(row.noteId, { reading: e.target.value })
-                                  }
-                                  placeholder="Tự điền hoặc nhập cách đọc..."
-                                  {...imeProps}
-                                  className="w-full rounded-lg border border-[#D6CEB8] bg-white px-2.5 py-1.5 text-base font-semibold text-[#92400E] focus:border-[#1E293B] focus:outline-none sm:py-1 sm:text-xs"
-                                />
-                              </div>
-                            </div>
-
-                            <div>
-                              <div className="mb-0.5 flex flex-wrap items-center justify-between gap-1">
-                                <label className="text-[10px] font-extrabold text-[#57534E] uppercase">
-                                  Nghĩa tiếng Việt (Mặt sau)
-                                </label>
-                                {row.alreadyExported && (
-                                  <span className="text-[10px] font-bold text-[#059669]">
-                                    Đã xuất trước đó (sẽ cập nhật nếu sửa)
-                                  </span>
-                                )}
-                              </div>
-                              <input
-                                type="text"
-                                value={row.meaningVi}
-                                onChange={(e) =>
-                                  updateDraftRow(row.noteId, { meaningVi: e.target.value })
-                                }
-                                placeholder={
-                                  row.userNote
-                                    ? `Để trống sẽ dùng ghi chú: "${row.userNote}"`
-                                    : 'Nhập nghĩa tiếng Việt (hoặc để trống để sửa sau trong SRS)...'
-                                }
-                                {...imeProps}
-                                className={`w-full rounded-lg border px-2.5 py-1.5 text-base font-semibold text-[#1E293B] placeholder:font-normal placeholder:text-[#A8A29E] focus:border-[#1E293B] focus:outline-none sm:text-xs ${
-                                  missingMeaning
-                                    ? 'border-[#F59E0B] bg-white'
-                                    : 'border-[#D6CEB8] bg-white'
-                                }`}
-                              />
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
+                  {draftRows.map((row) => (
+                    <ExportDraftRowCard
+                      key={row.noteId}
+                      row={row}
+                      onUpdate={updateDraftRow}
+                    />
+                  ))}
                 </div>
               )}
 
@@ -1122,4 +1158,4 @@ export function ExamNotesDrawer({
       </dialog>
     </>
   );
-}
+});

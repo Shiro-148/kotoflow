@@ -95,27 +95,94 @@ export class ReadingService {
       ...(query.format ? { contentFormat: query.format } : {}),
     };
 
+    // Explicit select excludes heavy tokensJson, sentencesJson, and rawContent blobs
     const articles = await this.prisma.readingArticle.findMany({
       where,
       orderBy: [{ createdAt: 'asc' }],
+      select: {
+        id: true,
+        title: true,
+        titleVi: true,
+        jlptLevel: true,
+        topic: true,
+        contentFormat: true,
+        audioUrl: true,
+        wordCount: true,
+        createdAt: true,
+      },
     });
 
+    const articleIds = articles.map((a) => a.id);
+    const sentenceMetaMap = new Map<
+      string,
+      { sentenceCount: number; durationMs: number | null }
+    >();
     const progressMap = new Map<string, ReadingUserProgressDto>();
-    if (userId && articles.length > 0) {
-      const progressRows = await this.prisma.userReadingProgress.findMany({
-        where: {
-          userId,
-          articleId: { in: articles.map((a) => a.id) },
-        },
-      });
+
+    if (articleIds.length > 0) {
+      const [sentenceMetaRows, progressRows] = await Promise.all([
+        this.prisma.$queryRaw<
+          Array<{
+            id: string;
+            sentence_count: number;
+            duration_ms: number | null;
+          }>
+        >(Prisma.sql`
+          SELECT
+            ra.id::text AS id,
+            CASE
+              WHEN jsonb_typeof(ra.sentences_json) = 'array'
+                THEN jsonb_array_length(ra.sentences_json)
+              ELSE 0
+            END::int AS sentence_count,
+            CASE
+              WHEN jsonb_typeof(ra.sentences_json) = 'array' THEN (
+                SELECT MAX((elem->>'end_ms')::double precision)
+                FROM jsonb_array_elements(ra.sentences_json) AS elem
+                WHERE jsonb_typeof(elem->'end_ms') = 'number'
+              )
+              ELSE NULL
+            END AS duration_ms
+          FROM reading_articles ra
+          WHERE ra.id = ANY(${articleIds}::uuid[])
+        `),
+        userId
+          ? this.prisma.userReadingProgress.findMany({
+              where: {
+                userId,
+                articleId: { in: articleIds },
+              },
+              select: {
+                articleId: true,
+                status: true,
+                savedWordsCount: true,
+                lastPositionMs: true,
+                shadowingCount: true,
+                completedAt: true,
+              },
+            })
+          : Promise.resolve([]),
+      ]);
+
+      for (const row of sentenceMetaRows) {
+        const rawDur = row.duration_ms;
+        const durationMs =
+          rawDur != null && Number.isFinite(Number(rawDur))
+            ? Math.round(Number(rawDur))
+            : null;
+        sentenceMetaMap.set(row.id, {
+          sentenceCount: Number(row.sentence_count) || 0,
+          durationMs,
+        });
+      }
+
       for (const row of progressRows) {
         progressMap.set(row.articleId, this.serializeProgress(row));
       }
     }
 
     const mapped: ReadingArticleSummaryDto[] = articles.map((article) => {
-      const sentences = this.parseSentencesJson(article.sentencesJson);
-      const durationMs = this.computeDurationMs(sentences);
+      const meta = sentenceMetaMap.get(article.id);
       const progress = userId
         ? (progressMap.get(article.id) ?? {
             status: 'not_started' as const,
@@ -135,8 +202,8 @@ export class ReadingService {
         contentFormat: this.normalizeContentFormat(article.contentFormat),
         audioUrl: article.audioUrl,
         wordCount: article.wordCount,
-        sentenceCount: sentences.length,
-        durationMs,
+        sentenceCount: meta?.sentenceCount ?? 0,
+        durationMs: meta?.durationMs ?? null,
         createdAt: article.createdAt.toISOString(),
         userProgress: progress,
       };
@@ -164,9 +231,25 @@ export class ReadingService {
       );
     }
 
-    let article = await this.prisma.readingArticle.findUnique({
-      where: { id: articleId },
-    });
+    const [initialArticle, existingProgress] = await Promise.all([
+      this.prisma.readingArticle.findUnique({
+        where: { id: articleId },
+      }),
+      userId
+        ? this.prisma.userReadingProgress.findUnique({
+            where: { userId_articleId: { userId, articleId } },
+            select: {
+              status: true,
+              savedWordsCount: true,
+              lastPositionMs: true,
+              shadowingCount: true,
+              completedAt: true,
+            },
+          })
+        : Promise.resolve(null),
+    ]);
+
+    let article = initialArticle;
 
     if (!article || !article.isPublished) {
       throw new ApiException(
@@ -193,14 +276,8 @@ export class ReadingService {
       }
     }
 
-    let userProgress: ReadingUserProgressDto | null = null;
-    if (userId) {
-      const existingProgress = await this.prisma.userReadingProgress.findUnique(
-        {
-          where: { userId_articleId: { userId, articleId: article.id } },
-        },
-      );
-      userProgress = existingProgress
+    const userProgress: ReadingUserProgressDto | null = userId
+      ? existingProgress
         ? this.serializeProgress(existingProgress)
         : {
             status: 'not_started',
@@ -208,8 +285,8 @@ export class ReadingService {
             lastPositionMs: 0,
             shadowingCount: 0,
             completedAt: null,
-          };
-    }
+          }
+      : null;
 
     return {
       id: article.id,

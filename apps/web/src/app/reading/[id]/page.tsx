@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, type MutableRefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
@@ -147,7 +147,318 @@ interface SentenceRecording {
   similarity?: number;
 }
 
+interface EchoSession {
+  sentenceIdx: number;
+  deadline: number;
+  totalMs: number;
+}
+
 const DEFAULT_WAVEFORM = [18, 28, 42, 24, 52, 36, 22, 46, 30, 56, 34, 24, 44, 28, 38, 20];
+
+const EchoCountdownBar = memo(function EchoCountdownBar({
+  echoSession,
+  onCancel,
+}: {
+  echoSession: EchoSession;
+  onCancel: () => void;
+}) {
+  const barRef = useRef<HTMLDivElement | null>(null);
+  const labelRef = useRef<HTMLSpanElement | null>(null);
+
+  useEffect(() => {
+    let rafId = 0;
+    const { deadline, totalMs } = echoSession;
+    const safeTotal = Math.max(1, totalMs);
+
+    const tick = () => {
+      const left = Math.max(0, deadline - Date.now());
+      const ratio = Math.max(0, Math.min(1, left / safeTotal));
+      if (barRef.current) {
+        barRef.current.style.transform = `scaleX(${ratio.toFixed(4)})`;
+      }
+      if (labelRef.current) {
+        labelRef.current.textContent = `${(left / 1000).toFixed(1)}s`;
+      }
+      if (left > 0) {
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [echoSession]);
+
+  return (
+    <div className="kf-fade-rise mt-3 rounded-xl border border-[#1E293B] bg-white px-3.5 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold text-[#92400E]">
+        <span className="tabular-nums">
+          ⏳ Dừng chờ nhại (Câu {echoSession.sentenceIdx + 1}):{' '}
+          <span ref={labelRef}>{(echoSession.totalMs / 1000).toFixed(1)}s</span>
+        </span>
+        <button
+          type="button"
+          onClick={onCancel}
+          className="text-[11px] font-bold text-[#57534E] underline hover:text-[#1E293B]"
+        >
+          Dừng đếm
+        </button>
+      </div>
+      <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full border border-[#1E293B] bg-[#FCF9F0]">
+        <div
+          ref={barRef}
+          className="h-full w-full origin-left bg-[#FACC15] will-change-transform"
+          style={{ transform: 'scaleX(1)' }}
+        />
+      </div>
+    </div>
+  );
+});
+
+const EchoSentenceBadge = memo(function EchoSentenceBadge({ deadline }: { deadline: number }) {
+  const labelRef = useRef<HTMLSpanElement | null>(null);
+
+  useEffect(() => {
+    const update = () => {
+      const left = Math.max(0, deadline - Date.now());
+      if (labelRef.current) {
+        labelRef.current.textContent = `${(left / 1000).toFixed(1)}s`;
+      }
+    };
+    update();
+    const id = window.setInterval(update, 100);
+    return () => window.clearInterval(id);
+  }, [deadline]);
+
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full border border-[#1E293B] bg-white px-2 py-0.5 text-[10px] font-extrabold tabular-nums text-[#92400E]">
+      ⏳ Dừng chờ nhại: <span ref={labelRef}>{Math.max(0, (deadline - Date.now()) / 1000).toFixed(1)}s</span>
+    </span>
+  );
+});
+
+interface ReadingSentenceRowProps {
+  sentence: ReadingSentenceDto;
+  sIdx: number;
+  isActive: boolean;
+  isPlayingActive: boolean;
+  isRecordingActive: boolean;
+  isPlayingMyVoiceActive: boolean;
+  echoDeadline: number | null;
+  recording: SentenceRecording | undefined;
+  furiganaMode: FuriganaMode;
+  userLevel: string;
+  showTranslations: boolean;
+  hasAudio: boolean;
+  selectedTokenKey: string | null;
+  onSeekSentence: (idx: number, shouldPlay: boolean) => void;
+  onSelectWord: (token: ReadingTokenDto, sentence: ReadingSentenceDto, sentenceIdx: number) => void;
+  onPlaySample: () => void;
+  onToggleMic: () => void;
+  onPlayMyVoice: () => void;
+  mobileBarRefs: MutableRefObject<(HTMLSpanElement | null)[]>;
+}
+
+const ReadingSentenceRow = memo(function ReadingSentenceRow({
+  sentence,
+  sIdx,
+  isActive,
+  isPlayingActive,
+  isRecordingActive,
+  isPlayingMyVoiceActive,
+  echoDeadline,
+  recording,
+  furiganaMode,
+  userLevel,
+  showTranslations,
+  hasAudio,
+  selectedTokenKey,
+  onSeekSentence,
+  onSelectWord,
+  onPlaySample,
+  onToggleMic,
+  onPlayMyVoice,
+  mobileBarRefs,
+}: ReadingSentenceRowProps) {
+  const hasRec = Boolean(recording);
+  const translation = sentence.meaning_vi || sentence.meaningVi || null;
+
+  const handleSelectToken = useCallback(
+    (clicked: ReadingTokenDto) => {
+      onSelectWord(clicked, sentence, sIdx);
+    },
+    [onSelectWord, sentence, sIdx],
+  );
+
+  return (
+    <div
+      onClick={() => onSeekSentence(sIdx, false)}
+      className={`kf-cv-row cursor-pointer rounded-xl border px-3 py-3 transition-[background-color,border-color] duration-150 sm:px-4 sm:py-3.5 ${
+        isActive
+          ? 'border-[#1E293B] border-l-4 border-l-[#1E293B] bg-[#FEF3C7]'
+          : 'border-[#EFE8D5] bg-[#FCF9F0]/60 hover:border-[#1E293B]/40 hover:bg-[#FEF9E7]/70'
+      }`}
+    >
+      {/* Sentence meta row */}
+      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
+          <span className="rounded-md border border-[#1E293B]/30 bg-white px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#57534E]">
+            #{sIdx + 1}
+          </span>
+          {sentence.speaker && (
+            <span className="rounded-md border border-[#1E293B] bg-[#FBF2D5] px-2 py-0.5 text-[11px] font-extrabold text-[#92400E]">
+              {sentence.speaker}
+            </span>
+          )}
+          {isPlayingActive && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-[#1E293B] bg-[#FACC15] px-2 py-0.5 text-[10px] font-extrabold text-[#1E293B]">
+              Đang Shadowing &raquo;
+            </span>
+          )}
+          {echoDeadline !== null && <EchoSentenceBadge deadline={echoDeadline} />}
+          {hasRec && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-[#065F46] bg-[#D1FAE5] px-2 py-0.5 text-[10px] font-extrabold text-[#065F46]">
+              <Mic className="h-2.5 w-2.5 shrink-0" />
+              Đã ghi âm
+              {typeof recording?.similarity === 'number' ? ` (${recording.similarity}%)` : ''}
+            </span>
+          )}
+        </div>
+
+        {typeof sentence.start_ms === 'number' && typeof sentence.end_ms === 'number' && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onSeekSentence(sIdx, true);
+            }}
+            title="Nghe từ câu này"
+            className="inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-lg border border-[#1E293B]/30 bg-white px-2.5 py-1 font-mono text-[10px] font-bold text-[#57534E] transition-colors duration-150 hover:border-[#1E293B] hover:bg-[#FACC15] hover:text-[#1E293B] sm:min-h-0 sm:px-2 sm:py-0.5"
+          >
+            <Play className="h-2.5 w-2.5 fill-current" />
+            {formatClock(sentence.start_ms / 1000)}
+          </button>
+        )}
+      </div>
+
+      {/* Interactive Furigana Sentence Body */}
+      <p className="jp-furigana break-words text-[17px] font-medium text-[#1E293B] sm:text-[19px]">
+        {Array.isArray(sentence.tokens) && sentence.tokens.length > 0
+          ? sentence.tokens.map((tok, tIdx) => {
+              const isTokSelected = selectedTokenKey === `${tok.surface}\0${tok.lemma}`;
+              return (
+                <FuriganaToken
+                  key={`${sIdx}-${tIdx}`}
+                  token={tok}
+                  furiganaMode={furiganaMode}
+                  userLevel={userLevel}
+                  isSelected={isTokSelected}
+                  onSelect={handleSelectToken}
+                />
+              );
+            })
+          : sentence.text}
+      </p>
+
+      {/* Optional Vietnamese Translation */}
+      {showTranslations && translation && (
+        <p
+          className="mt-2 break-words border-t border-[#1E293B]/10 pt-2 text-xs font-medium leading-relaxed text-[#57534E]"
+          style={{ fontFamily: 'var(--font-sans)' }}
+        >
+          {translation}
+        </p>
+      )}
+
+      {/* Mobile/Tablet Quick Per-Sentence Shadowing Controls on Active Sentence */}
+      {isActive && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-[#1E293B]/15 pt-2.5 lg:hidden"
+          style={{ fontFamily: 'var(--font-sans)' }}
+        >
+          <button
+            type="button"
+            onClick={onPlaySample}
+            disabled={!hasAudio}
+            className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border-[1.25px] border-[#1E293B] bg-[#E0F2FE] px-3 py-1.5 text-xs font-extrabold text-[#075985] transition-colors duration-150 hover:bg-[#BAE6FD] disabled:opacity-40"
+          >
+            <Volume2 className="h-3.5 w-3.5 shrink-0" />
+            Nghe câu
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleMic}
+            className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border-[1.25px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-colors duration-150 ${
+              isRecordingActive
+                ? 'bg-[#DC2626] text-white'
+                : 'bg-white text-[#1E293B] hover:bg-[#FEE2E2]'
+            }`}
+          >
+            {isRecordingActive ? (
+              <>
+                <Square className="h-3 w-3 fill-white" />
+                Dừng ghi
+              </>
+            ) : (
+              <>
+                <Mic className="h-3.5 w-3.5 shrink-0 text-[#DC2626]" />
+                Ghi âm nhại giọng
+              </>
+            )}
+          </button>
+
+          {hasRec && (
+            <button
+              type="button"
+              onClick={onPlayMyVoice}
+              className={`inline-flex min-h-[40px] items-center gap-1 rounded-xl border-[1.25px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-colors duration-150 ${
+                isPlayingMyVoiceActive
+                  ? 'bg-[#059669] text-white'
+                  : 'bg-[#D1FAE5] text-[#065F46] hover:bg-[#A7F3D0]'
+              }`}
+            >
+              <User className="h-3.5 w-3.5 shrink-0" />
+              {isPlayingMyVoiceActive ? 'Đang phát...' : 'Nghe lại'}
+            </button>
+          )}
+
+          {isRecordingActive && (
+            <div
+              className="inline-flex h-8 items-end gap-[2px] overflow-hidden rounded-lg border border-[#DC2626]/40 bg-white px-2 py-1"
+              aria-label="Sóng âm thanh đang ghi"
+            >
+              {DEFAULT_WAVEFORM.slice(0, 12).map((baseHeight, idx) => (
+                <span
+                  key={idx}
+                  ref={(el) => {
+                    mobileBarRefs.current[idx] = el;
+                  }}
+                  className="h-full w-[3px] origin-bottom rounded-full bg-[#DC2626] will-change-transform"
+                  style={{ transform: `scaleY(${(baseHeight / 100).toFixed(3)})` }}
+                />
+              ))}
+            </div>
+          )}
+
+          {!isRecordingActive && typeof recording?.similarity === 'number' && (
+            <span
+              className={`inline-flex min-h-[28px] items-center rounded-full border border-[#1E293B] px-2.5 py-0.5 text-[11px] font-extrabold ${
+                recording.similarity >= 75
+                  ? 'bg-[#D1FAE5] text-[#065F46]'
+                  : recording.similarity >= 45
+                    ? 'bg-[#FEF3C7] text-[#92400E]'
+                    : 'bg-[#FEE2E2] text-[#991B1B]'
+              }`}
+            >
+              Độ khớp: {recording.similarity}%
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+});
 
 export default function ReadingStudioPage() {
   const params = useParams<{ id: string }>();
@@ -163,33 +474,33 @@ export default function ReadingStudioPage() {
   // Audio & Shadowing controls
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const myVoiceAudioRef = useRef<HTMLAudioElement | null>(null);
+  const scrubInputRef = useRef<HTMLInputElement | null>(null);
+  const currentTimeLabelRef = useRef<HTMLSpanElement | null>(null);
+  const currentTimeSecRef = useRef(0);
+  const lastClockSecRef = useRef(-1);
+  const isScrubbingRef = useRef(false);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [currentTimeSec, setCurrentTimeSec] = useState(0);
   const [durationSec, setDurationSec] = useState(0);
   const [playbackRate, setPlaybackRate] = useState<number>(1.0);
   const [shadowingMode, setShadowingMode] = useState<ShadowingMode>('continuous');
   const [activeSentenceIdx, setActiveSentenceIdx] = useState(0);
   const [audioLoadError, setAudioLoadError] = useState<string | null>(null);
 
-  // Echo mode pause state
-  const [echoState, setEchoState] = useState<{
-    active: boolean;
-    remainingMs: number;
-    totalMs: number;
-    sentenceIdx: number;
-  } | null>(null);
-  const echoTimerRef = useRef<number | null>(null);
+  // Echo mode pause state (deadline-driven so countdown never re-renders the reading canvas)
+  const [echoSession, setEchoSession] = useState<EchoSession | null>(null);
+  const echoTimeoutRef = useRef<number | null>(null);
   const sampleStopMsRef = useRef<number | null>(null);
   const echoTriggeredIdxRef = useRef<number | null>(null);
 
-  // Mic Recording & A/B Comparison state
+  // Mic Recording & A/B Comparison state (waveform bars driven directly via DOM refs in rAF)
   const [isRecording, setIsRecording] = useState(false);
   const [micError, setMicError] = useState<string | null>(null);
-  const [waveformBars, setWaveformBars] = useState<number[]>(DEFAULT_WAVEFORM);
   const [recordings, setRecordings] = useState<Record<number, SentenceRecording>>({});
   const [isPlayingMyVoice, setIsPlayingMyVoice] = useState(false);
   const [liveTranscript, setLiveTranscript] = useState('');
 
+  const controllerBarRefs = useRef<(HTMLSpanElement | null)[]>([]);
+  const mobileBarRefs = useRef<(HTMLSpanElement | null)[]>([]);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -199,9 +510,10 @@ export default function ReadingStudioPage() {
   const recordingSentenceIdxRef = useRef<number>(0);
   const recordedUrlsRef = useRef<string[]>([]);
 
-  // Session progress tracking
+  // Session progress tracking (sessionSeconds driven via ref/DOM to avoid 1-Hz full-page re-renders)
   const [practicedSet, setPracticedSet] = useState<number[]>([]);
-  const [sessionSeconds, setSessionSeconds] = useState(0);
+  const sessionSecondsRef = useRef(0);
+  const sessionSecondsLabelRef = useRef<HTMLElement | null>(null);
   const [toast, setToast] = useState<{ type: 'success' | 'info' | 'error'; message: string } | null>(
     null,
   );
@@ -267,43 +579,101 @@ export default function ReadingStudioPage() {
     setPracticedSet((prev) => (prev.includes(idx) ? prev : [...prev, idx]));
   }, []);
 
-  const clearEchoTimer = useCallback(() => {
-    if (echoTimerRef.current !== null) {
-      window.clearInterval(echoTimerRef.current);
-      echoTimerRef.current = null;
+  const syncScrubDisplay = useCallback((sec: number, forceInput = false) => {
+    const safeSec = Number.isFinite(sec) && sec >= 0 ? sec : 0;
+    currentTimeSecRef.current = safeSec;
+    if ((forceInput || !isScrubbingRef.current) && scrubInputRef.current) {
+      scrubInputRef.current.value = String(safeSec);
     }
-    setEchoState(null);
+    const wholeSec = Math.floor(safeSec);
+    if (wholeSec !== lastClockSecRef.current) {
+      lastClockSecRef.current = wholeSec;
+      if (currentTimeLabelRef.current) {
+        currentTimeLabelRef.current.textContent = formatClock(safeSec);
+      }
+    }
   }, []);
 
-  // Keep refs fresh for audio event handlers
+  const resetWaveformBars = useCallback(() => {
+    const cBars = controllerBarRefs.current;
+    const mBars = mobileBarRefs.current;
+    for (let i = 0; i < DEFAULT_WAVEFORM.length; i += 1) {
+      const transformVal = `scaleY(${(DEFAULT_WAVEFORM[i] / 100).toFixed(3)})`;
+      const cEl = cBars[i];
+      if (cEl) cEl.style.transform = transformVal;
+      if (i < 12) {
+        const mEl = mBars[i];
+        if (mEl) mEl.style.transform = transformVal;
+      }
+    }
+  }, []);
+
+  const clearEchoTimer = useCallback(() => {
+    if (echoTimeoutRef.current !== null) {
+      window.clearTimeout(echoTimeoutRef.current);
+      echoTimeoutRef.current = null;
+    }
+    setEchoSession(null);
+  }, []);
+
+  // Keep refs fresh for audio & memoized row callbacks
   const shadowingModeRef = useRef(shadowingMode);
   shadowingModeRef.current = shadowingMode;
   const activeSentenceIdxRef = useRef(activeSentenceIdx);
   activeSentenceIdxRef.current = activeSentenceIdx;
   const sentencesRef = useRef(sentences);
   sentencesRef.current = sentences;
+  const playbackRateRef = useRef(playbackRate);
+  playbackRateRef.current = playbackRate;
+  const resolvedAudioUrlRef = useRef(resolvedAudioUrl);
+  resolvedAudioUrlRef.current = resolvedAudioUrl;
+  const isRecordingRef = useRef(isRecording);
+  isRecordingRef.current = isRecording;
+  const isPlayingMyVoiceRef = useRef(isPlayingMyVoice);
+  isPlayingMyVoiceRef.current = isPlayingMyVoice;
+  const recordingsRef = useRef(recordings);
+  recordingsRef.current = recordings;
 
-  // Apply playbackRate to <audio>
+  // Apply playbackRate to <audio> and reset scrub indicator when switching articles
   useEffect(() => {
     if (audioRef.current) {
       audioRef.current.playbackRate = playbackRate;
     }
   }, [playbackRate, resolvedAudioUrl]);
 
-  // Accumulate active practice seconds while audio is playing, Echo is counting down, or user is recording
   useEffect(() => {
-    if (!isPlaying && !echoState?.active && !isRecording) return;
+    lastClockSecRef.current = -1;
+    syncScrubDisplay(0, true);
+  }, [resolvedAudioUrl, syncScrubDisplay]);
+
+  // Dismiss mobile bottom sheet with Escape key
+  useEffect(() => {
+    if (!mobileSheetOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileSheetOpen(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [mobileSheetOpen]);
+
+  // Accumulate active practice seconds via ref + DOM text (0 React re-renders per second)
+  const isEchoActive = Boolean(echoSession);
+  useEffect(() => {
+    if (!isPlaying && !isEchoActive && !isRecording) return;
     const id = window.setInterval(() => {
-      setSessionSeconds((s) => s + 1);
+      sessionSecondsRef.current += 1;
+      if (sessionSecondsLabelRef.current) {
+        sessionSecondsLabelRef.current.textContent = `${sessionSecondsRef.current}s`;
+      }
     }, 1000);
     return () => window.clearInterval(id);
-  }, [isPlaying, echoState?.active, isRecording]);
+  }, [isPlaying, isEchoActive, isRecording]);
 
   // Clean up mic, timers, and blob URLs on unmount
   useEffect(() => {
     return () => {
-      if (echoTimerRef.current !== null) {
-        window.clearInterval(echoTimerRef.current);
+      if (echoTimeoutRef.current !== null) {
+        window.clearTimeout(echoTimeoutRef.current);
       }
       if (waveformRafRef.current !== null) {
         cancelAnimationFrame(waveformRafRef.current);
@@ -328,7 +698,7 @@ export default function ReadingStudioPage() {
     };
   }, []);
 
-  // Seek audio to a specific sentence
+  // Seek audio to a specific sentence (referentially stable for React.memo sentence rows)
   const seekToSentence = useCallback(
     (idx: number, shouldPlay = false) => {
       const target = sentencesRef.current[idx];
@@ -341,15 +711,16 @@ export default function ReadingStudioPage() {
 
       const audio = audioRef.current;
       if (audio && typeof target.start_ms === 'number') {
-        audio.currentTime = target.start_ms / 1000;
-        setCurrentTimeSec(target.start_ms / 1000);
+        const targetSec = target.start_ms / 1000;
+        audio.currentTime = targetSec;
+        syncScrubDisplay(targetSec, true);
         if (shouldPlay) {
-          audio.playbackRate = playbackRate;
+          audio.playbackRate = playbackRateRef.current;
           void audio.play().catch(() => undefined);
         }
       }
     },
-    [clearEchoTimer, markSentencePracticed, playbackRate],
+    [clearEchoTimer, markSentencePracticed, syncScrubDisplay],
   );
 
   const startEchoPause = useCallback(
@@ -360,52 +731,45 @@ export default function ReadingStudioPage() {
       const deadline = Date.now() + waitMs;
       markSentencePracticed(sentenceIdx);
 
-      setEchoState({
-        active: true,
-        remainingMs: waitMs,
-        totalMs: waitMs,
+      setEchoSession({
         sentenceIdx,
+        deadline,
+        totalMs: waitMs,
       });
 
-      echoTimerRef.current = window.setInterval(() => {
-        const left = deadline - Date.now();
-        if (left <= 0) {
-          clearEchoTimer();
-          const nextIdx = sentenceIdx + 1;
-          const all = sentencesRef.current;
-          if (nextIdx < all.length) {
-            const nextSentence = all[nextIdx];
-            setActiveSentenceIdx(nextIdx);
-            echoTriggeredIdxRef.current = null;
-            const audio = audioRef.current;
-            if (audio && typeof nextSentence.start_ms === 'number') {
-              audio.currentTime = nextSentence.start_ms / 1000;
-              void audio.play().catch(() => undefined);
-            }
-          } else {
-            // Reached end of article
-            echoTriggeredIdxRef.current = null;
+      echoTimeoutRef.current = window.setTimeout(() => {
+        echoTimeoutRef.current = null;
+        setEchoSession(null);
+        const nextIdx = sentenceIdx + 1;
+        const all = sentencesRef.current;
+        if (nextIdx < all.length) {
+          const nextSentence = all[nextIdx];
+          setActiveSentenceIdx(nextIdx);
+          echoTriggeredIdxRef.current = null;
+          const audio = audioRef.current;
+          if (audio && typeof nextSentence.start_ms === 'number') {
+            const nextSec = nextSentence.start_ms / 1000;
+            audio.currentTime = nextSec;
+            syncScrubDisplay(nextSec, true);
+            void audio.play().catch(() => undefined);
           }
         } else {
-          setEchoState({
-            active: true,
-            remainingMs: left,
-            totalMs: waitMs,
-            sentenceIdx,
-          });
+          // Reached end of article
+          echoTriggeredIdxRef.current = null;
         }
-      }, 60);
+      }, waitMs);
     },
-    [clearEchoTimer, markSentencePracticed],
+    [clearEchoTimer, markSentencePracticed, syncScrubDisplay],
   );
 
   // Main <audio> timeupdate handler powering Continuous, Loop, Echo, and Sample playback
+  // Scrub bar & clock are synced via DOM refs so audio playback triggers 0 unnecessary React re-renders
   const handleAudioTimeUpdate = useCallback(() => {
     const audio = audioRef.current;
     if (!audio) return;
     const nowSec = audio.currentTime;
     const nowMs = nowSec * 1000;
-    setCurrentTimeSec(nowSec);
+    syncScrubDisplay(nowSec);
 
     // 1. Single-sentence sample playback ([Nghe mẫu])
     if (sampleStopMsRef.current !== null && nowMs >= sampleStopMsRef.current - 30) {
@@ -428,7 +792,9 @@ export default function ReadingStudioPage() {
       ) {
         if (nowMs >= curSentence.end_ms - 30) {
           markSentencePracticed(curIdx);
-          audio.currentTime = curSentence.start_ms / 1000;
+          const loopStartSec = curSentence.start_ms / 1000;
+          audio.currentTime = loopStartSec;
+          syncScrubDisplay(loopStartSec, true);
           if (audio.paused) {
             void audio.play().catch(() => undefined);
           }
@@ -465,14 +831,14 @@ export default function ReadingStudioPage() {
         }
       }
     }
-  }, [markSentencePracticed, startEchoPause]);
+  }, [markSentencePracticed, startEchoPause, syncScrubDisplay]);
 
   function togglePlayPause() {
     const audio = audioRef.current;
     if (!audio || !resolvedAudioUrl) return;
     sampleStopMsRef.current = null;
 
-    if (echoState?.active) {
+    if (echoSession) {
       clearEchoTimer();
       return;
     }
@@ -487,7 +853,9 @@ export default function ReadingStudioPage() {
       ) {
         const nowMs = audio.currentTime * 1000;
         if (nowMs < cur.start_ms || nowMs >= cur.end_ms - 50) {
-          audio.currentTime = cur.start_ms / 1000;
+          const startSec = cur.start_ms / 1000;
+          audio.currentTime = startSec;
+          syncScrubDisplay(startSec, true);
         }
         echoTriggeredIdxRef.current = null;
       }
@@ -501,39 +869,41 @@ export default function ReadingStudioPage() {
     }
   }
 
-  function handlePlaySampleSentence() {
+  const handlePlaySampleSentence = useCallback(() => {
     const audio = audioRef.current;
-    if (!audio || !resolvedAudioUrl || !activeSentence) return;
+    const curIdx = activeSentenceIdxRef.current;
+    const curSentence = sentencesRef.current[curIdx] ?? sentencesRef.current[0] ?? null;
+    if (!audio || !resolvedAudioUrlRef.current || !curSentence) return;
     clearEchoTimer();
     if (myVoiceAudioRef.current && !myVoiceAudioRef.current.paused) {
       myVoiceAudioRef.current.pause();
       setIsPlayingMyVoice(false);
     }
 
-    if (
-      typeof activeSentence.start_ms === 'number' &&
-      typeof activeSentence.end_ms === 'number'
-    ) {
-      sampleStopMsRef.current = activeSentence.end_ms;
-      audio.currentTime = activeSentence.start_ms / 1000;
-      audio.playbackRate = playbackRate;
-      markSentencePracticed(activeSentenceIdx);
+    if (typeof curSentence.start_ms === 'number' && typeof curSentence.end_ms === 'number') {
+      sampleStopMsRef.current = curSentence.end_ms;
+      const startSec = curSentence.start_ms / 1000;
+      audio.currentTime = startSec;
+      syncScrubDisplay(startSec, true);
+      audio.playbackRate = playbackRateRef.current;
+      markSentencePracticed(curIdx);
       void audio.play().catch(() => undefined);
     } else {
       // Fallback: play from current time
-      audio.playbackRate = playbackRate;
+      audio.playbackRate = playbackRateRef.current;
       void audio.play().catch(() => undefined);
     }
-  }
+  }, [clearEchoTimer, markSentencePracticed, syncScrubDisplay]);
 
-  function handlePlayMyVoice() {
-    if (!activeRecording?.url) return;
+  const handlePlayMyVoice = useCallback(() => {
+    const curRec = recordingsRef.current[activeSentenceIdxRef.current];
+    if (!curRec?.url) return;
     if (audioRef.current && !audioRef.current.paused) {
       audioRef.current.pause();
     }
     clearEchoTimer();
 
-    if (isPlayingMyVoice && myVoiceAudioRef.current) {
+    if (isPlayingMyVoiceRef.current && myVoiceAudioRef.current) {
       myVoiceAudioRef.current.pause();
       myVoiceAudioRef.current.currentTime = 0;
       setIsPlayingMyVoice(false);
@@ -542,14 +912,14 @@ export default function ReadingStudioPage() {
 
     const player = myVoiceAudioRef.current || new Audio();
     myVoiceAudioRef.current = player;
-    player.src = activeRecording.url;
+    player.src = curRec.url;
     player.onended = () => setIsPlayingMyVoice(false);
     player.onpause = () => setIsPlayingMyVoice(false);
     setIsPlayingMyVoice(true);
     void player.play().catch(() => setIsPlayingMyVoice(false));
-  }
+  }, [clearEchoTimer]);
 
-  function stopMicCapture() {
+  const stopMicCapture = useCallback(() => {
     if (waveformRafRef.current !== null) {
       cancelAnimationFrame(waveformRafRef.current);
       waveformRafRef.current = null;
@@ -577,11 +947,11 @@ export default function ReadingStudioPage() {
     }
 
     setIsRecording(false);
-    setWaveformBars(DEFAULT_WAVEFORM);
-  }
+    resetWaveformBars();
+  }, [resetWaveformBars]);
 
-  async function toggleMicRecording() {
-    if (isRecording) {
+  const toggleMicRecording = useCallback(async () => {
+    if (isRecordingRef.current) {
       stopMicCapture();
       return;
     }
@@ -608,13 +978,13 @@ export default function ReadingStudioPage() {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       mediaStreamRef.current = stream;
 
-      const targetIdx = activeSentenceIdx;
-      const targetText = activeSentence?.text || '';
+      const targetIdx = activeSentenceIdxRef.current;
+      const targetText = sentencesRef.current[targetIdx]?.text || '';
       recordingSentenceIdxRef.current = targetIdx;
       transcriptDraftRef.current = '';
       setLiveTranscript('');
 
-      // Live Web Audio API waveform analyser
+      // Live Web Audio API waveform analyser — drives DOM scaleY directly at 60fps (0 React re-renders)
       const AudioCtxCtor =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -629,13 +999,19 @@ export default function ReadingStudioPage() {
 
         const updateWave = () => {
           analyser.getByteFrequencyData(dataArray);
-          const bars: number[] = [];
-          const barCount = 16;
-          for (let i = 0; i < barCount; i += 1) {
+          const cBars = controllerBarRefs.current;
+          const mBars = mobileBarRefs.current;
+          for (let i = 0; i < 16; i += 1) {
             const val = dataArray[i] ?? 0;
-            bars.push(Math.max(12, Math.min(100, Math.round((val / 255) * 100))));
+            const scale = Math.max(0.18, Math.min(1, val / 255));
+            const transformVal = `scaleY(${scale.toFixed(3)})`;
+            const cEl = cBars[i];
+            if (cEl) cEl.style.transform = transformVal;
+            if (i < 12) {
+              const mEl = mBars[i];
+              if (mEl) mEl.style.transform = transformVal;
+            }
           }
-          setWaveformBars(bars);
           waveformRafRef.current = requestAnimationFrame(updateWave);
         };
         waveformRafRef.current = requestAnimationFrame(updateWave);
@@ -712,7 +1088,11 @@ export default function ReadingStudioPage() {
       }
       stopMicCapture();
     }
-  }
+  }, [clearEchoTimer, markSentencePracticed, stopMicCapture]);
+
+  const handleToggleMic = useCallback(() => {
+    void toggleMicRecording();
+  }, [toggleMicRecording]);
 
   // Save Shadowing Log mutation
   const saveShadowingMutation = useMutation({
@@ -733,9 +1113,9 @@ export default function ReadingStudioPage() {
         mode: shadowingMode,
         playbackRate,
         sentencesPracticed: Math.max(1, practicedSet.length),
-        durationSeconds: Math.max(5, sessionSeconds),
+        durationSeconds: Math.max(5, sessionSecondsRef.current),
         transcriptMatchAvg: avgMatchRatio,
-        lastPositionMs: Math.max(0, Math.round(currentTimeSec * 1000)),
+        lastPositionMs: Math.max(0, Math.round(currentTimeSecRef.current * 1000)),
       });
     },
     onSuccess: (res) => {
@@ -747,7 +1127,10 @@ export default function ReadingStudioPage() {
           typeof streak === 'number' ? ` · Chuỗi ${streak} ngày` : ''
         }`,
       });
-      setSessionSeconds(0);
+      sessionSecondsRef.current = 0;
+      if (sessionSecondsLabelRef.current) {
+        sessionSecondsLabelRef.current.textContent = '0s';
+      }
       void queryClient.invalidateQueries({ queryKey: ['reading'] });
       void refreshUser();
     },
@@ -805,6 +1188,8 @@ export default function ReadingStudioPage() {
 
   const userLevel = user?.currentLevel || 'N5';
   const isCompleted = article?.userProgress?.status === 'completed';
+  const hasAudio = Boolean(resolvedAudioUrl);
+  const isMobileSheetVisible = mobileSheetOpen && Boolean(selectedWord);
 
   return (
     <div className="min-h-screen bg-[#FCF9F0] text-[#1E293B]">
@@ -890,7 +1275,7 @@ export default function ReadingStudioPage() {
                             ? `Ẩn Furigana từ <= ${userLevel}, hiện với từ khó hơn`
                             : opt.label
                         }
-                        className={`min-h-[40px] flex-1 rounded-lg px-2 py-1.5 text-xs font-extrabold transition sm:min-h-0 sm:flex-none sm:px-2.5 sm:py-1 ${
+                        className={`min-h-[40px] flex-1 rounded-lg px-2 py-1.5 text-xs font-extrabold transition-colors duration-150 sm:min-h-0 sm:flex-none sm:px-2.5 sm:py-1 ${
                           furiganaMode === opt.value
                             ? 'bg-[#1E293B] text-white'
                             : 'text-[#57534E] hover:text-[#1E293B]'
@@ -915,7 +1300,7 @@ export default function ReadingStudioPage() {
                   <button
                     type="button"
                     onClick={() => setShowTranslations((v) => !v)}
-                    className={`inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border-[1.25px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition sm:min-h-0 sm:flex-none ${
+                    className={`inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border-[1.25px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-colors duration-150 sm:min-h-0 sm:flex-none ${
                       showTranslations
                         ? 'bg-[#FEF6D8] text-[#1E293B]'
                         : 'bg-white text-[#57534E] hover:bg-[#FCF9F0]'
@@ -1029,21 +1414,37 @@ export default function ReadingStudioPage() {
                     )}
                   </button>
 
-                  {/* Scrub Bar & Clock */}
+                  {/* Scrub Bar & Clock (DOM-ref driven — 0 React re-renders during MP3 playback) */}
                   <div className="order-last flex w-full min-w-0 items-center gap-2.5 sm:order-none sm:w-auto sm:min-w-[180px] sm:flex-1">
-                    <span className="shrink-0 font-mono text-xs font-bold text-[#1E293B]">
-                      {formatClock(currentTimeSec)}
+                    <span
+                      ref={currentTimeLabelRef}
+                      className="shrink-0 font-mono text-xs font-bold tabular-nums text-[#1E293B]"
+                    >
+                      00:00
                     </span>
                     <input
+                      ref={scrubInputRef}
                       type="range"
                       min={0}
                       max={durationSec || 100}
                       step={0.05}
-                      value={Math.min(currentTimeSec, durationSec || 100)}
+                      defaultValue={0}
                       disabled={!resolvedAudioUrl || durationSec <= 0}
+                      onPointerDown={() => {
+                        isScrubbingRef.current = true;
+                      }}
+                      onPointerUp={() => {
+                        isScrubbingRef.current = false;
+                      }}
+                      onPointerCancel={() => {
+                        isScrubbingRef.current = false;
+                      }}
+                      onBlur={() => {
+                        isScrubbingRef.current = false;
+                      }}
                       onChange={(e) => {
                         const val = Number(e.target.value);
-                        setCurrentTimeSec(val);
+                        syncScrubDisplay(val, false);
                         if (audioRef.current) {
                           clearEchoTimer();
                           sampleStopMsRef.current = null;
@@ -1053,7 +1454,7 @@ export default function ReadingStudioPage() {
                       aria-label="Thanh tua âm thanh"
                       className="h-2.5 min-w-0 flex-1 cursor-pointer accent-[#1E293B] disabled:opacity-40 sm:h-2"
                     />
-                    <span className="shrink-0 font-mono text-xs font-bold text-[#57534E]">
+                    <span className="shrink-0 font-mono text-xs font-bold tabular-nums text-[#57534E]">
                       {formatClock(durationSec)}
                     </span>
                   </div>
@@ -1065,7 +1466,7 @@ export default function ReadingStudioPage() {
                         key={spd}
                         type="button"
                         onClick={() => setPlaybackRate(spd)}
-                        className={`min-h-[36px] rounded-lg px-2 py-1 text-[11px] font-extrabold transition sm:min-h-0 ${
+                        className={`min-h-[36px] rounded-lg px-2 py-1 text-[11px] font-extrabold transition-colors duration-150 sm:min-h-0 ${
                           playbackRate === spd
                             ? 'bg-[#1E293B] text-[#FACC15]'
                             : 'text-[#57534E] hover:text-[#1E293B]'
@@ -1097,7 +1498,7 @@ export default function ReadingStudioPage() {
                     type="button"
                     onClick={() => completeArticleMutation.mutate()}
                     disabled={completeArticleMutation.isPending}
-                    className={`inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold shadow-[2px_2px_0_#1E293B] transition disabled:opacity-50 sm:min-h-0 sm:flex-none ${
+                    className={`inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold shadow-[2px_2px_0_#1E293B] transition-colors duration-150 disabled:opacity-50 sm:min-h-0 sm:flex-none ${
                       isCompleted
                         ? 'bg-[#D1FAE5] text-[#065F46]'
                         : 'bg-[#FACC15] text-[#1E293B] hover:bg-[#FDE047]'
@@ -1130,7 +1531,7 @@ export default function ReadingStudioPage() {
                         echoTriggeredIdxRef.current = null;
                         setShadowingMode(m.value);
                       }}
-                      className={`inline-flex min-h-[40px] items-center gap-1 rounded-xl border-[1.25px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition sm:min-h-0 sm:py-1 ${
+                      className={`inline-flex min-h-[40px] items-center gap-1 rounded-xl border-[1.25px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-colors duration-150 sm:min-h-0 sm:py-1 ${
                         shadowingMode === m.value
                           ? 'bg-[#1E293B] text-white'
                           : 'bg-white text-[#1E293B] hover:bg-[#FCF9F0]'
@@ -1147,8 +1548,8 @@ export default function ReadingStudioPage() {
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => void toggleMicRecording()}
-                    className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border-[1.25px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition sm:min-h-0 ${
+                    onClick={handleToggleMic}
+                    className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border-[1.25px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-colors duration-150 sm:min-h-0 ${
                       isRecording
                         ? 'bg-[#DC2626] text-white'
                         : 'bg-white text-[#1E293B] hover:bg-[#FEE2E2]'
@@ -1187,7 +1588,7 @@ export default function ReadingStudioPage() {
                         ? 'Phát lại bản ghi âm giọng của bạn cho câu này'
                         : 'Hãy bấm Ghi âm câu này trước'
                     }
-                    className={`inline-flex min-h-[40px] items-center gap-1 rounded-xl border-[1.25px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition disabled:opacity-40 sm:min-h-0 ${
+                    className={`inline-flex min-h-[40px] items-center gap-1 rounded-xl border-[1.25px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-colors duration-150 disabled:opacity-40 sm:min-h-0 ${
                       isPlayingMyVoice
                         ? 'bg-[#059669] text-white'
                         : 'bg-[#D1FAE5] text-[#065F46] hover:bg-[#A7F3D0]'
@@ -1197,52 +1598,30 @@ export default function ReadingStudioPage() {
                     {isPlayingMyVoice ? 'Đang phát...' : 'Giọng tôi'}
                   </button>
 
-                  {/* Live Waveform Visualizer */}
+                  {/* Live Waveform Visualizer (DOM-ref scaleY in rAF — 0 React renders/sec) */}
                   <div
                     className="flex h-9 max-w-full items-end gap-[2px] overflow-hidden rounded-lg border border-[#1E293B]/30 bg-white px-2 py-1 sm:h-7"
                     aria-label="Sóng âm thanh ghi âm"
                   >
-                    {waveformBars.map((height, idx) => (
+                    {DEFAULT_WAVEFORM.map((baseHeight, idx) => (
                       <span
                         key={idx}
-                        className={`w-[3px] rounded-full transition-all duration-75 ${
+                        ref={(el) => {
+                          controllerBarRefs.current[idx] = el;
+                        }}
+                        className={`h-full w-[3px] origin-bottom rounded-full will-change-transform transition-colors duration-150 ${
                           isRecording ? 'bg-[#DC2626]' : 'bg-[#1E293B]/35'
                         }`}
-                        style={{ height: `${Math.max(18, height)}%` }}
+                        style={{ transform: `scaleY(${(baseHeight / 100).toFixed(3)})` }}
                       />
                     ))}
                   </div>
                 </div>
               </div>
 
-              {/* Echo Live Countdown Bar */}
-              {echoState?.active && (
-                <div className="mt-3 rounded-xl border border-[#1E293B] bg-white px-3.5 py-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold text-[#92400E]">
-                    <span>
-                      ⏳ Dừng chờ nhại (Câu {echoState.sentenceIdx + 1}):{' '}
-                      {(echoState.remainingMs / 1000).toFixed(1)}s
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => clearEchoTimer()}
-                      className="text-[11px] font-bold text-[#57534E] underline hover:text-[#1E293B]"
-                    >
-                      Dừng đếm
-                    </button>
-                  </div>
-                  <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full border border-[#1E293B] bg-[#FCF9F0]">
-                    <div
-                      className="h-full bg-[#FACC15] transition-all duration-75"
-                      style={{
-                        width: `${Math.max(
-                          0,
-                          Math.min(100, (echoState.remainingMs / Math.max(1, echoState.totalMs)) * 100),
-                        )}%`,
-                      }}
-                    />
-                  </div>
-                </div>
+              {/* Echo Live Countdown Bar (GPU scaleX in isolated rAF component) */}
+              {echoSession && (
+                <EchoCountdownBar echoSession={echoSession} onCancel={clearEchoTimer} />
               )}
 
               {/* Live Speech Transcript / Similarity Feedback */}
@@ -1291,7 +1670,9 @@ export default function ReadingStudioPage() {
                   </h2>
                   <span className="text-xs font-bold text-[#57534E]">
                     Phiên này: <strong className="text-[#1E293B]">{practicedSet.length}</strong> câu ·{' '}
-                    <strong className="text-[#1E293B]">{sessionSeconds}s</strong>
+                    <strong ref={sessionSecondsLabelRef} className="tabular-nums text-[#1E293B]">
+                      {sessionSecondsRef.current}s
+                    </strong>
                   </span>
                 </div>
 
@@ -1308,189 +1689,36 @@ export default function ReadingStudioPage() {
                 >
                   {sentences.map((sentence, sIdx) => {
                     const isActive = sIdx === activeSentenceIdx;
-                    const isEchoOnThis = echoState?.active && echoState.sentenceIdx === sIdx;
-                    const sentenceRec = recordings[sIdx];
-                    const hasRec = Boolean(sentenceRec);
-                    const translation = sentence.meaning_vi || sentence.meaningVi || null;
+                    const selectedTokenKey =
+                      selectedWord?.sentenceIndex === sIdx
+                        ? `${selectedWord.token.surface}\0${selectedWord.token.lemma}`
+                        : null;
+                    const echoDeadline =
+                      echoSession && echoSession.sentenceIdx === sIdx ? echoSession.deadline : null;
 
                     return (
-                      <div
+                      <ReadingSentenceRow
                         key={sentence.index ?? sIdx}
-                        onClick={() => seekToSentence(sIdx, false)}
-                        className={`cursor-pointer rounded-xl border px-3 py-3 transition sm:px-4 sm:py-3.5 ${
-                          isActive
-                            ? 'border-[#1E293B] border-l-4 border-l-[#1E293B] bg-[#FEF3C7]'
-                            : 'border-[#EFE8D5] bg-[#FCF9F0]/60 hover:border-[#1E293B]/40 hover:bg-[#FEF9E7]/70'
-                        }`}
-                      >
-                        {/* Sentence meta row */}
-                        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
-                            <span className="rounded-md border border-[#1E293B]/30 bg-white px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#57534E]">
-                              #{sIdx + 1}
-                            </span>
-                            {sentence.speaker && (
-                              <span className="rounded-md border border-[#1E293B] bg-[#FBF2D5] px-2 py-0.5 text-[11px] font-extrabold text-[#92400E]">
-                                {sentence.speaker}
-                              </span>
-                            )}
-                            {isActive && isPlaying && (
-                              <span className="inline-flex items-center gap-1 rounded-full border border-[#1E293B] bg-[#FACC15] px-2 py-0.5 text-[10px] font-extrabold text-[#1E293B]">
-                                Đang Shadowing &raquo;
-                              </span>
-                            )}
-                            {isEchoOnThis && (
-                              <span className="inline-flex items-center gap-1 rounded-full border border-[#1E293B] bg-white px-2 py-0.5 text-[10px] font-extrabold text-[#92400E]">
-                                ⏳ Dừng chờ nhại: {(echoState.remainingMs / 1000).toFixed(1)}s
-                              </span>
-                            )}
-                            {hasRec && (
-                              <span className="inline-flex items-center gap-1 rounded-full border border-[#065F46] bg-[#D1FAE5] px-2 py-0.5 text-[10px] font-extrabold text-[#065F46]">
-                                <Mic className="h-2.5 w-2.5 shrink-0" />
-                                Đã ghi âm
-                                {typeof sentenceRec?.similarity === 'number'
-                                  ? ` (${sentenceRec.similarity}%)`
-                                  : ''}
-                              </span>
-                            )}
-                          </div>
-
-                          {typeof sentence.start_ms === 'number' &&
-                            typeof sentence.end_ms === 'number' && (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  seekToSentence(sIdx, true);
-                                }}
-                                title="Nghe từ câu này"
-                                className="inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-lg border border-[#1E293B]/30 bg-white px-2.5 py-1 font-mono text-[10px] font-bold text-[#57534E] hover:border-[#1E293B] hover:bg-[#FACC15] hover:text-[#1E293B] sm:min-h-0 sm:px-2 sm:py-0.5"
-                              >
-                                <Play className="h-2.5 w-2.5 fill-current" />
-                                {formatClock(sentence.start_ms / 1000)}
-                              </button>
-                            )}
-                        </div>
-
-                        {/* Interactive Furigana Sentence Body */}
-                        <p className="jp-furigana break-words text-[17px] font-medium text-[#1E293B] sm:text-[19px]">
-                          {Array.isArray(sentence.tokens) && sentence.tokens.length > 0
-                            ? sentence.tokens.map((tok, tIdx) => {
-                                const isTokSelected =
-                                  selectedWord?.sentenceIndex === sIdx &&
-                                  selectedWord?.token.surface === tok.surface &&
-                                  selectedWord?.token.lemma === tok.lemma;
-                                return (
-                                  <FuriganaToken
-                                    key={`${sIdx}-${tIdx}`}
-                                    token={tok}
-                                    furiganaMode={furiganaMode}
-                                    userLevel={userLevel}
-                                    isSelected={isTokSelected}
-                                    onSelect={(clicked) =>
-                                      handleSelectWord(clicked, sentence, sIdx)
-                                    }
-                                  />
-                                );
-                              })
-                            : sentence.text}
-                        </p>
-
-                        {/* Optional Vietnamese Translation */}
-                        {showTranslations && translation && (
-                          <p
-                            className="mt-2 break-words border-t border-[#1E293B]/10 pt-2 text-xs font-medium leading-relaxed text-[#57534E]"
-                            style={{ fontFamily: 'var(--font-sans)' }}
-                          >
-                            {translation}
-                          </p>
-                        )}
-
-                        {/* Mobile/Tablet Quick Per-Sentence Shadowing Controls on Active Sentence */}
-                        {isActive && (
-                          <div
-                            onClick={(e) => e.stopPropagation()}
-                            className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-[#1E293B]/15 pt-2.5 lg:hidden"
-                            style={{ fontFamily: 'var(--font-sans)' }}
-                          >
-                            <button
-                              type="button"
-                              onClick={handlePlaySampleSentence}
-                              disabled={!resolvedAudioUrl}
-                              className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border-[1.25px] border-[#1E293B] bg-[#E0F2FE] px-3 py-1.5 text-xs font-extrabold text-[#075985] hover:bg-[#BAE6FD] disabled:opacity-40"
-                            >
-                              <Volume2 className="h-3.5 w-3.5 shrink-0" />
-                              Nghe câu
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => void toggleMicRecording()}
-                              className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border-[1.25px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition ${
-                                isRecording
-                                  ? 'bg-[#DC2626] text-white'
-                                  : 'bg-white text-[#1E293B] hover:bg-[#FEE2E2]'
-                              }`}
-                            >
-                              {isRecording ? (
-                                <>
-                                  <Square className="h-3 w-3 fill-white" />
-                                  Dừng ghi
-                                </>
-                              ) : (
-                                <>
-                                  <Mic className="h-3.5 w-3.5 shrink-0 text-[#DC2626]" />
-                                  Ghi âm nhại giọng
-                                </>
-                              )}
-                            </button>
-
-                            {hasRec && (
-                              <button
-                                type="button"
-                                onClick={handlePlayMyVoice}
-                                className={`inline-flex min-h-[40px] items-center gap-1 rounded-xl border-[1.25px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition ${
-                                  isPlayingMyVoice
-                                    ? 'bg-[#059669] text-white'
-                                    : 'bg-[#D1FAE5] text-[#065F46] hover:bg-[#A7F3D0]'
-                                }`}
-                              >
-                                <User className="h-3.5 w-3.5 shrink-0" />
-                                {isPlayingMyVoice ? 'Đang phát...' : 'Nghe lại'}
-                              </button>
-                            )}
-
-                            {isRecording && (
-                              <div
-                                className="inline-flex h-8 items-end gap-[2px] overflow-hidden rounded-lg border border-[#DC2626]/40 bg-white px-2 py-1"
-                                aria-label="Sóng âm thanh đang ghi"
-                              >
-                                {waveformBars.slice(0, 12).map((height, idx) => (
-                                  <span
-                                    key={idx}
-                                    className="w-[3px] rounded-full bg-[#DC2626] transition-all duration-75"
-                                    style={{ height: `${Math.max(18, height)}%` }}
-                                  />
-                                ))}
-                              </div>
-                            )}
-
-                            {!isRecording && typeof sentenceRec?.similarity === 'number' && (
-                              <span
-                                className={`inline-flex min-h-[28px] items-center rounded-full border border-[#1E293B] px-2.5 py-0.5 text-[11px] font-extrabold ${
-                                  sentenceRec.similarity >= 75
-                                    ? 'bg-[#D1FAE5] text-[#065F46]'
-                                    : sentenceRec.similarity >= 45
-                                      ? 'bg-[#FEF3C7] text-[#92400E]'
-                                      : 'bg-[#FEE2E2] text-[#991B1B]'
-                                }`}
-                              >
-                                Độ khớp: {sentenceRec.similarity}%
-                              </span>
-                            )}
-                          </div>
-                        )}
-                      </div>
+                        sentence={sentence}
+                        sIdx={sIdx}
+                        isActive={isActive}
+                        isPlayingActive={isActive && isPlaying}
+                        isRecordingActive={isActive && isRecording}
+                        isPlayingMyVoiceActive={isActive && isPlayingMyVoice}
+                        echoDeadline={echoDeadline}
+                        recording={recordings[sIdx]}
+                        furiganaMode={furiganaMode}
+                        userLevel={userLevel}
+                        showTranslations={showTranslations}
+                        hasAudio={hasAudio}
+                        selectedTokenKey={selectedTokenKey}
+                        onSeekSentence={seekToSentence}
+                        onSelectWord={handleSelectWord}
+                        onPlaySample={handlePlaySampleSentence}
+                        onToggleMic={handleToggleMic}
+                        onPlayMyVoice={handlePlayMyVoice}
+                        mobileBarRefs={mobileBarRefs}
+                      />
                     );
                   })}
                 </div>
@@ -1516,23 +1744,35 @@ export default function ReadingStudioPage() {
               />
             </div>
 
-            {/* Mobile Dismissible Bottom Sheet when tapping a word */}
-            {mobileSheetOpen && selectedWord && (
-              <>
-                <div
-                  className="fixed inset-0 z-30 bg-[#1E293B]/35 backdrop-blur-[1px] lg:hidden"
-                  onClick={() => setMobileSheetOpen(false)}
-                  aria-hidden="true"
+            {/* Mobile Dismissible Bottom Sheet (GPU translateY + backdrop opacity transition) */}
+            <div
+              className={`fixed inset-0 z-30 bg-[#1E293B]/35 backdrop-blur-[1px] transition-[opacity,visibility] duration-200 ease-out motion-reduce:transition-none lg:hidden ${
+                isMobileSheetVisible
+                  ? 'pointer-events-auto visible opacity-100'
+                  : 'pointer-events-none invisible opacity-0'
+              }`}
+              onClick={() => setMobileSheetOpen(false)}
+              aria-hidden="true"
+            />
+            <div
+              role="dialog"
+              aria-modal={isMobileSheetVisible || undefined}
+              aria-hidden={!isMobileSheetVisible}
+              aria-label="Tra từ điển nhanh"
+              className={`fixed inset-x-0 bottom-0 z-40 max-h-[75dvh] overflow-y-auto overscroll-contain rounded-t-3xl border-t-2 border-[#1E293B] bg-[#FCF9F0] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-8px_24px_rgba(30,41,59,0.2)] transition-[transform,opacity,visibility] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform motion-reduce:transition-none lg:hidden ${
+                isMobileSheetVisible
+                  ? 'pointer-events-auto visible translate-y-0 opacity-100'
+                  : 'pointer-events-none invisible translate-y-full opacity-0'
+              }`}
+            >
+              <div className="mx-auto mb-3 h-1.5 w-12 rounded-full bg-[#1E293B]/25" />
+              {selectedWord && (
+                <ReadingWordLookupPanel
+                  selected={selectedWord}
+                  onClose={() => setMobileSheetOpen(false)}
                 />
-                <div className="fixed inset-x-0 bottom-0 z-40 max-h-[75dvh] overflow-y-auto rounded-t-3xl border-t-2 border-[#1E293B] bg-[#FCF9F0] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-8px_24px_rgba(30,41,59,0.2)] lg:hidden">
-                  <div className="mx-auto mb-3 h-1.5 w-12 rounded-full bg-[#1E293B]/25" />
-                  <ReadingWordLookupPanel
-                    selected={selectedWord}
-                    onClose={() => setMobileSheetOpen(false)}
-                  />
-                </div>
-              </>
-            )}
+              )}
+            </div>
           </>
         )}
       </main>

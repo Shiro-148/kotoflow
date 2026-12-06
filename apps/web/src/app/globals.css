@@ -21,6 +21,11 @@
   --accent-sky: #38BDF8;
   --accent-vermilion: #DC2626;
   --accent-emerald: #059669;
+  --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring-snappy: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --motion-fast: 150ms;
+  --motion-base: 220ms;
+  --motion-slow: 320ms;
 }
 
 @layer base {
@@ -32,7 +37,9 @@
   }
 
   html {
+    background-color: var(--bg-cream);
     scroll-behavior: smooth;
+    scrollbar-gutter: stable;
   }
 
   body {
@@ -63,9 +70,173 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
+/* GPU-Composited Tactile Motion & Off-Screen Rendering Utilities */
+.kf-accordion {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition-property: grid-template-rows, opacity, visibility;
+  transition-duration: var(--motion-base);
+  transition-timing-function: var(--ease-out-expo);
+  transition-behavior: allow-discrete;
+}
+
+.kf-accordion[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+}
+
+@starting-style {
+  .kf-accordion[data-open="true"] {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+
+.kf-accordion-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+.kf-cv-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 120px;
+  contain-intrinsic-inline-size: none;
+}
+
+.kf-cv-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 76px;
+  contain-intrinsic-inline-size: none;
+}
+
+.kf-card-interactive {
+  transition: transform var(--motion-fast) var(--ease-out-expo);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .kf-card-interactive:hover {
+    transform: translate3d(0, -2px, 0);
+  }
+
+  .kf-card-interactive:active {
+    transform: translate3d(0, 1px, 0);
+  }
+}
+
+.kf-flip-scene {
+  perspective: 1200px;
+}
+
+.kf-flip-card {
+  transition:
+    transform var(--motion-slow) var(--ease-out-expo),
+    opacity var(--motion-base) ease-out;
+  transform-style: preserve-3d;
+}
+
+.kf-flip-card[data-flipped="true"] {
+  transform: rotateY(180deg);
+}
+
+.kf-flip-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.kf-flip-face-back {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  transform: rotateY(180deg);
+}
+
+@keyframes kf-fade-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes kf-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.kf-fade-rise {
+  animation: kf-fade-rise var(--motion-base) var(--ease-out-expo) both;
+}
+
+.kf-fade-in {
+  animation: kf-fade-in var(--motion-fast) ease-out both;
+}
+
+/* Smooth GPU Enter/Exit for Navbar Dropdown & Mobile Drawer */
+.kf-nav-backdrop {
+  display: none;
+  opacity: 0;
+  pointer-events: none;
+  transition-property: opacity, display;
+  transition-duration: var(--motion-fast);
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+}
+
+.kf-nav-backdrop[data-open="true"] {
+  display: block;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@starting-style {
+  .kf-nav-backdrop[data-open="true"] {
+    opacity: 0;
+  }
+}
+
+.kf-nav-panel {
+  display: none;
+  opacity: 0;
+  pointer-events: none;
+  transition-property: opacity, transform, display;
+  transition-duration: 180ms;
+  transition-timing-function: var(--ease-out-expo);
+  transition-behavior: allow-discrete;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .kf-nav-panel {
+    transform: translate3d(0, -6px, 0) scale(0.985);
+  }
+}
+
+.kf-nav-panel[data-open="true"] {
+  display: block;
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+@starting-style {
+  .kf-nav-panel[data-open="true"] {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @starting-style {
+    .kf-nav-panel[data-open="true"] {
+      transform: translate3d(0, -6px, 0) scale(0.985);
+    }
   }
 }
 
@@ -138,14 +309,59 @@
   user-select: none;
 }
 
-/* Native Modal Dialog Scroll Containment */
+/* Native Modal Dialog Scroll Containment & Top-Layer Transitions */
+dialog:not(.kf-notes-drawer-popover):not(.kf-notes-drawer-modal) {
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: var(--motion-base);
+  transition-timing-function: var(--ease-out-expo);
+  transition-behavior: allow-discrete;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog:not(.kf-notes-drawer-popover):not(.kf-notes-drawer-modal) {
+    transform: translate3d(0, 8px, 0) scale(0.98);
+  }
+}
+
 dialog:modal {
   overscroll-behavior: contain;
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+@starting-style {
+  dialog:modal:not(.kf-notes-drawer-modal) {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @starting-style {
+    dialog:modal:not(.kf-notes-drawer-modal) {
+      transform: translate3d(0, 8px, 0) scale(0.98);
+    }
+  }
 }
 
 dialog::backdrop {
   overflow: hidden;
   overscroll-behavior: contain;
+  opacity: 0;
+  transition-property: opacity, background-color, display, overlay;
+  transition-duration: var(--motion-base);
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+}
+
+dialog:modal::backdrop {
+  opacity: 1;
+}
+
+@starting-style {
+  dialog:modal::backdrop {
+    opacity: 0;
+  }
 }
 
 /* Top-layer Manual Popover for Exam Selection Toolbar */
@@ -158,6 +374,17 @@ dialog::backdrop {
   max-width: none;
   max-height: none;
   color: var(--ink-primary);
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: var(--motion-fast);
+  transition-timing-function: var(--ease-out-expo);
+  transition-behavior: allow-discrete;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .kf-selection-popover[popover] {
+    transform: translate3d(0, 6px, 0);
+  }
 }
 
 .kf-selection-popover[popover]:not(:popover-open) {
@@ -166,6 +393,22 @@ dialog::backdrop {
 
 .kf-selection-popover[popover]:popover-open {
   display: block;
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+@starting-style {
+  .kf-selection-popover[popover]:popover-open {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @starting-style {
+    .kf-selection-popover[popover]:popover-open {
+      transform: translate3d(0, 6px, 0);
+    }
+  }
 }
 
 /* Non-modal Right-Docked Exam Notes Drawer (Desktop/Tablet >= 640px) */
@@ -184,6 +427,17 @@ dialog::backdrop {
   max-height: 100dvh;
   box-shadow: -6px 0 28px rgba(30, 41, 59, 0.14);
   overscroll-behavior: contain;
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: var(--motion-base);
+  transition-timing-function: var(--ease-out-expo);
+  transition-behavior: allow-discrete;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .kf-notes-drawer-popover[popover] {
+    transform: translate3d(28px, 0, 0);
+  }
 }
 
 .kf-notes-drawer-popover[popover]:not(:popover-open) {
@@ -193,9 +447,39 @@ dialog::backdrop {
 .kf-notes-drawer-popover[popover]:popover-open {
   display: flex;
   flex-direction: column;
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+@starting-style {
+  .kf-notes-drawer-popover[popover]:popover-open {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @starting-style {
+    .kf-notes-drawer-popover[popover]:popover-open {
+      transform: translate3d(28px, 0, 0);
+    }
+  }
 }
 
 /* Modal Exam Notes Drawer (Mobile < 640px via showModal()) */
+.kf-notes-drawer-modal {
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: var(--motion-base);
+  transition-timing-function: var(--ease-out-expo);
+  transition-behavior: allow-discrete;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .kf-notes-drawer-modal {
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
 .kf-notes-drawer-modal:modal {
   margin: 0 0 0 auto;
   padding: 0;
@@ -210,6 +494,22 @@ dialog::backdrop {
   display: flex;
   flex-direction: column;
   overscroll-behavior: contain;
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+@starting-style {
+  .kf-notes-drawer-modal:modal {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @starting-style {
+    .kf-notes-drawer-modal:modal {
+      transform: translate3d(100%, 0, 0);
+    }
+  }
 }
 
 .kf-notes-drawer-modal::backdrop {
@@ -276,5 +576,43 @@ dialog::backdrop {
 @supports not (scrollbar-width: none) {
   .kf-hscroll-tabs::-webkit-scrollbar {
     display: none;
+  }
+}
+
+/* Graceful Reduced Motion Override */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .kf-accordion,
+  .kf-card-interactive,
+  .kf-flip-card,
+  .kf-btn-outline,
+  .kf-btn-ink,
+  .kf-nav-backdrop,
+  .kf-nav-panel,
+  .kf-hscroll-wrap::before,
+  .kf-hscroll-wrap::after,
+  dialog,
+  dialog::backdrop,
+  .kf-selection-popover[popover],
+  .kf-notes-drawer-popover[popover],
+  .kf-notes-drawer-modal {
+    transition-duration: 0ms !important;
+    animation-duration: 0ms !important;
+  }
+
+  .kf-fade-rise,
+  .kf-fade-in {
+    animation: none !important;
+  }
+
+  .kf-card-interactive:hover,
+  .kf-card-interactive:active,
+  .kf-btn-outline:hover,
+  .kf-btn-outline:active,
+  .kf-btn-ink:hover {
+    transform: none !important;
   }
 }

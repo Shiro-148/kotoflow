@@ -87,73 +87,103 @@ export class ExamsService {
     query: ListExamsQueryDto,
     userId?: string,
   ): Promise<ExamSummaryDto[]> {
-    const exams = await this.prisma.exam.findMany({
-      where: {
-        isPublished: true,
-        slug: { not: null },
-        ...(query.level ? { jlptLevel: query.level } : {}),
-      },
-      include: {
-        sections: {
-          orderBy: { sortOrder: 'asc' },
-          include: {
-            _count: {
-              select: { questions: true },
-            },
-          },
-        },
-      },
-      orderBy: [{ title: 'asc' }],
-    });
+    const examWhere: Prisma.ExamWhereInput = {
+      isPublished: true,
+      slug: { not: null },
+      ...(query.level ? { jlptLevel: query.level } : {}),
+    };
 
-    const latestAttemptMap = new Map<string, ExamAttemptSummaryDto>();
-    const inProgressAttemptMap = new Map<string, ExamAttemptSummaryDto>();
-
-    if (userId && exams.length > 0) {
-      const attempts = await this.prisma.examAttempt.findMany({
-        where: {
-          userId,
-          examId: { in: exams.map((e) => e.id) },
-        },
-        include: {
-          _count: {
+    // Fetch exam metadata and user attempts in parallel; explicitly exclude diagnosticJson
+    const [exams, attempts] = await Promise.all([
+      this.prisma.exam.findMany({
+        where: examWhere,
+        select: {
+          id: true,
+          slug: true,
+          title: true,
+          jlptLevel: true,
+          totalDurationMinutes: true,
+          passTotalScore: true,
+          passSectionMinScore: true,
+          createdAt: true,
+          sections: {
+            orderBy: { sortOrder: 'asc' },
             select: {
-              answers: {
-                where: {
-                  selectedOptionIndex: { not: null },
-                },
+              id: true,
+              sectionType: true,
+              title: true,
+              durationMinutes: true,
+              maxScore: true,
+              sortOrder: true,
+              sectionAudioUrl: true,
+              _count: {
+                select: { questions: true },
               },
             },
           },
         },
-        orderBy: { startedAt: 'desc' },
-      });
+        orderBy: [{ title: 'asc' }],
+      }),
+      userId
+        ? this.prisma.examAttempt.findMany({
+            where: {
+              userId,
+              exam: examWhere,
+            },
+            select: {
+              id: true,
+              examId: true,
+              mode: true,
+              status: true,
+              startedAt: true,
+              submittedAt: true,
+              scoreSection1: true,
+              scoreSection2: true,
+              scoreSection3: true,
+              totalScore: true,
+              isPassed: true,
+              _count: {
+                select: {
+                  answers: {
+                    where: {
+                      selectedOptionIndex: { not: null },
+                    },
+                  },
+                },
+              },
+            },
+            orderBy: { startedAt: 'desc' },
+          })
+        : Promise.resolve([]),
+    ]);
 
-      for (const att of attempts) {
-        const summary: ExamAttemptSummaryDto = {
-          id: att.id,
-          examId: att.examId,
-          mode: this.normalizeMode(att.mode),
-          status: this.normalizeStatus(att.status),
-          startedAt: att.startedAt.toISOString(),
-          submittedAt: att.submittedAt ? att.submittedAt.toISOString() : null,
-          scoreSection1: att.scoreSection1,
-          scoreSection2: att.scoreSection2,
-          scoreSection3: att.scoreSection3,
-          totalScore: att.totalScore,
-          isPassed: att.isPassed,
-          answeredCount: att._count.answers,
-        };
+    const latestAttemptMap = new Map<string, ExamAttemptSummaryDto>();
+    const inProgressAttemptMap = new Map<string, ExamAttemptSummaryDto>();
 
-        if (!latestAttemptMap.has(att.examId)) {
-          latestAttemptMap.set(att.examId, summary);
-        }
-        if (
-          att.status === 'in_progress' &&
-          !inProgressAttemptMap.has(att.examId)
-        ) {
-          inProgressAttemptMap.set(att.examId, summary);
-        }
+    for (const att of attempts) {
+      const summary: ExamAttemptSummaryDto = {
+        id: att.id,
+        examId: att.examId,
+        mode: this.normalizeMode(att.mode),
+        status: this.normalizeStatus(att.status),
+        startedAt: att.startedAt.toISOString(),
+        submittedAt: att.submittedAt ? att.submittedAt.toISOString() : null,
+        scoreSection1: att.scoreSection1,
+        scoreSection2: att.scoreSection2,
+        scoreSection3: att.scoreSection3,
+        totalScore: att.totalScore,
+        isPassed: att.isPassed,
+        answeredCount: att._count.answers,
+      };
+
+      if (!latestAttemptMap.has(att.examId)) {
+        latestAttemptMap.set(att.examId, summary);
+      }
+      if (
+        att.status === 'in_progress' &&
+        !inProgressAttemptMap.has(att.examId)
+      ) {
+        inProgressAttemptMap.set(att.examId, summary);
       }
     }
 
@@ -212,11 +242,28 @@ export class ExamsService {
       where: { userId },
       orderBy: { startedAt: 'desc' },
       take: limit,
-      include: {
+      select: {
+        id: true,
+        examId: true,
+        mode: true,
+        status: true,
+        startedAt: true,
+        submittedAt: true,
+        scoreSection1: true,
+        scoreSection2: true,
+        scoreSection3: true,
+        totalScore: true,
+        isPassed: true,
+        diagnosticJson: true,
         exam: {
-          include: {
+          select: {
+            slug: true,
+            title: true,
+            jlptLevel: true,
+            passTotalScore: true,
+            passSectionMinScore: true,
             sections: {
-              include: {
+              select: {
                 _count: { select: { questions: true } },
               },
             },

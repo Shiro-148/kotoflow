@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, memo, useMemo, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronUp, FileText } from 'lucide-react';
 
 export interface ListeningScriptTurn {
@@ -8,16 +8,21 @@ export interface ListeningScriptTurn {
   text: string;
 }
 
+const BR_SPLIT_RE = /<br\s*\/?>/i;
+const HIGHLIGHT_PART_RE = /(【[^】]+】|<u>[^<]+<\/u>)/i;
+const UNDERLINE_TAG_RE = /^<u>[\s\S]+<\/u>$/i;
+const TABLE_SEP_CELL_RE = /^:?-{2,}:?$/;
+
 /**
  * Renders inline JLPT text with 【...】 or <u>...</u> highlighted as underlined target words
  * and converts literal <br> tags to line breaks safely without innerHTML.
  */
 export function renderHighlightedJpText(text: string): ReactNode {
   if (!text) return null;
-  const brLines = text.split(/<br\s*\/?>/gi);
+  const brLines = text.split(BR_SPLIT_RE);
 
   return brLines.map((line, lineIdx) => {
-    const parts = line.split(/(【[^】]+】|<u>[^<]+<\/u>)/gi);
+    const parts = line.split(HIGHLIGHT_PART_RE);
     return (
       <Fragment key={lineIdx}>
         {lineIdx > 0 && <br />}
@@ -25,7 +30,7 @@ export function renderHighlightedJpText(text: string): ReactNode {
           let inner: string | null = null;
           if (part.startsWith('【') && part.endsWith('】') && part.length > 2) {
             inner = part.slice(1, -1);
-          } else if (/^<u>[\s\S]+<\/u>$/i.test(part)) {
+          } else if (UNDERLINE_TAG_RE.test(part)) {
             inner = part.slice(3, -4);
           }
           if (inner !== null) {
@@ -45,21 +50,23 @@ export function renderHighlightedJpText(text: string): ReactNode {
   });
 }
 
-export function ExamPromptText({
+export const ExamPromptText = memo(function ExamPromptText({
   text,
   className = '',
 }: {
   text: string;
   className?: string;
 }) {
+  const rendered = useMemo(() => renderHighlightedJpText(text), [text]);
+
   return (
     <div
       className={`min-w-0 max-w-full break-words whitespace-pre-line text-base font-semibold leading-[1.85] text-[#1E293B] [overflow-wrap:anywhere] [&_img]:h-auto [&_img]:max-w-full sm:text-[17px] ${className}`}
     >
-      {renderHighlightedJpText(text)}
+      {rendered}
     </div>
   );
-}
+});
 
 interface ParsedParagraphBlock {
   type: 'paragraph';
@@ -79,7 +86,7 @@ function isMarkdownTableSeparator(line: string): boolean {
   if (!trimmed.includes('|') || !trimmed.includes('-')) return false;
   const cells = splitTableRow(trimmed);
   if (cells.length === 0) return false;
-  return cells.every((c) => /^:?-{2,}:?$/.test(c.trim()));
+  return cells.every((c) => TABLE_SEP_CELL_RE.test(c.trim()));
 }
 
 function splitTableRow(line: string): string[] {
@@ -135,15 +142,19 @@ function parsePassageBlocks(passageText: string): PassageBlock[] {
   return blocks;
 }
 
-export function ExamPassageBox({
+export const ExamPassageBox = memo(function ExamPassageBox({
   passageText,
   compact = false,
 }: {
   passageText?: string | null;
   compact?: boolean;
 }) {
-  if (!passageText || !passageText.trim()) return null;
-  const blocks = parsePassageBlocks(passageText);
+  const blocks = useMemo(
+    () => (passageText && passageText.trim() ? parsePassageBlocks(passageText) : []),
+    [passageText],
+  );
+
+  if (blocks.length === 0) return null;
 
   return (
     <div
@@ -211,7 +222,7 @@ export function ExamPassageBox({
       </div>
     </div>
   );
-}
+});
 
 function normalizeScriptTurns(raw: unknown): ListeningScriptTurn[] {
   if (!raw) return [];
@@ -254,7 +265,7 @@ function speakerBadgeMeta(speaker?: string): { label: string; style: string } {
   return { label: 'Lời thoại', style: 'border-[#D6CEB8] bg-[#FCF9F0] text-[#57534E]' };
 }
 
-export function ExamListeningScriptCollapsible({
+export const ExamListeningScriptCollapsible = memo(function ExamListeningScriptCollapsible({
   script,
   defaultOpen = false,
 }: {
@@ -262,7 +273,8 @@ export function ExamListeningScriptCollapsible({
   defaultOpen?: boolean;
 }) {
   const [open, setOpen] = useState(defaultOpen);
-  const turns = normalizeScriptTurns(script);
+  const [hasOpened, setHasOpened] = useState(defaultOpen);
+  const turns = useMemo(() => normalizeScriptTurns(script), [script]);
 
   if (turns.length === 0) return null;
 
@@ -270,8 +282,12 @@ export function ExamListeningScriptCollapsible({
     <div className="mt-3 min-w-0 max-w-full overflow-hidden rounded-xl border border-[#D6CEB8] bg-[#FCF9F0]">
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
-        className="flex min-h-[44px] w-full select-none items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs font-extrabold text-[#1E293B] hover:bg-[#FBF2D5]/70"
+        aria-expanded={open}
+        onClick={() => {
+          setHasOpened(true);
+          setOpen((v) => !v);
+        }}
+        className="flex min-h-[44px] w-full select-none items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs font-extrabold text-[#1E293B] transition-[background-color] duration-150 hover:bg-[#FBF2D5]/70"
       >
         <span className="min-w-0 break-words">Script Nghe (M:/F:) · {turns.length} lượt thoại</span>
         {open ? (
@@ -281,28 +297,32 @@ export function ExamListeningScriptCollapsible({
         )}
       </button>
 
-      {open && (
-        <div
-          data-exam-selectable="true"
-          className="min-w-0 space-y-2 border-t border-[#E7E0CC] px-3.5 py-3 text-sm leading-relaxed text-[#1E293B]"
-        >
-          {turns.map((turn, idx) => {
-            const meta = speakerBadgeMeta(turn.speaker);
-            return (
-              <div key={idx} className="flex min-w-0 items-start gap-2.5">
-                <span
-                  className={`mt-0.5 shrink-0 select-none rounded-md border px-1.5 py-0.5 text-[11px] font-extrabold ${meta.style}`}
-                >
-                  {meta.label}
-                </span>
-                <p className="min-w-0 flex-1 break-words whitespace-pre-line leading-relaxed [overflow-wrap:anywhere]">
-                  {turn.text}
-                </p>
-              </div>
-            );
-          })}
+      {hasOpened && (
+        <div className="kf-accordion" data-open={open ? 'true' : 'false'}>
+          <div className="kf-accordion-inner">
+            <div
+              data-exam-selectable="true"
+              className="min-w-0 space-y-2 border-t border-[#E7E0CC] px-3.5 py-3 text-sm leading-relaxed text-[#1E293B]"
+            >
+              {turns.map((turn, idx) => {
+                const meta = speakerBadgeMeta(turn.speaker);
+                return (
+                  <div key={idx} className="flex min-w-0 items-start gap-2.5">
+                    <span
+                      className={`mt-0.5 shrink-0 select-none rounded-md border px-1.5 py-0.5 text-[11px] font-extrabold ${meta.style}`}
+                    >
+                      {meta.label}
+                    </span>
+                    <p className="min-w-0 flex-1 break-words whitespace-pre-line leading-relaxed [overflow-wrap:anywhere]">
+                      {turn.text}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
         </div>
       )}
     </div>
   );
-}
+});

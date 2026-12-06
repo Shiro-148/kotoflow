@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  memo,
   useCallback,
   useEffect,
   useId,
@@ -79,7 +80,7 @@ function durationForStrokeLength(length: number): number {
   return clamp(Math.round(length * 6.8), 320, 720);
 }
 
-export function KanjiStrokeAnimator({
+export const KanjiStrokeAnimator = memo(function KanjiStrokeAnimator({
   character,
   strokePaths,
   size = 188,
@@ -132,8 +133,9 @@ export function KanjiStrokeAnimator({
 
   // Measure real SVG stroke path lengths for smooth dasharray/dashoffset animation
   useLayoutEffect(() => {
+    ghostPathRefs.current.length = totalStrokes;
     if (totalStrokes === 0) {
-      setStrokeLengths([]);
+      setStrokeLengths((prev) => (prev.length === 0 ? prev : []));
       return;
     }
     const measured = cleanPaths.map((_, idx) => {
@@ -148,7 +150,12 @@ export function KanjiStrokeAnimator({
         return FALLBACK_STROKE_LENGTH;
       }
     });
-    setStrokeLengths(measured);
+    setStrokeLengths((prev) => {
+      if (prev.length === measured.length && prev.every((v, i) => v === measured[i])) {
+        return prev;
+      }
+      return measured;
+    });
   }, [cleanPaths, totalStrokes]);
 
   // Sequential playback loop
@@ -187,6 +194,22 @@ export function KanjiStrokeAnimator({
   const numberPositions = useMemo(
     () => computeStrokeNumberPositions(cleanPaths),
     [cleanPaths],
+  );
+
+  const scopedKeyframesCss = useMemo(
+    () => `
+      @keyframes ${keyframeName} {
+        from { stroke-dashoffset: var(--kf-stroke-len, ${FALLBACK_STROKE_LENGTH}); }
+        to { stroke-dashoffset: 0; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .${keyframeName}-active {
+          animation: none !important;
+          stroke-dashoffset: 0 !important;
+        }
+      }
+    `,
+    [keyframeName],
   );
 
   const handleTogglePlay = useCallback(() => {
@@ -312,18 +335,7 @@ export function KanjiStrokeAnimator({
           aria-label={`Thứ tự nét chữ ${character} — Nét ${visibleCount} trên ${totalStrokes}`}
           className="block h-full w-full"
         >
-          <style>{`
-            @keyframes ${keyframeName} {
-              from { stroke-dashoffset: var(--kf-stroke-len, ${FALLBACK_STROKE_LENGTH}); }
-              to { stroke-dashoffset: 0; }
-            }
-            @media (prefers-reduced-motion: reduce) {
-              .${keyframeName}-active {
-                animation: none !important;
-                stroke-dashoffset: 0 !important;
-              }
-            }
-          `}</style>
+          <style>{scopedKeyframesCss}</style>
 
           {/* Subtle calligraphy frame & centerlines */}
           <rect
@@ -396,6 +408,7 @@ export function KanjiStrokeAnimator({
                             '--kf-stroke-len': String(len),
                             strokeDasharray: `${len}`,
                             strokeDashoffset: `${len}`,
+                            willChange: 'stroke-dashoffset',
                             animation: `${keyframeName} ${durMs}ms cubic-bezier(0.32, 0.08, 0.24, 1) forwards`,
                           } as React.CSSProperties)
                     }
@@ -465,7 +478,7 @@ export function KanjiStrokeAnimator({
           type="button"
           onClick={handleTogglePlay}
           aria-pressed={isPlaying}
-          className={`inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg border-[1.25px] border-[#1E293B] px-3 py-1.5 text-[11px] font-extrabold transition sm:min-h-[30px] sm:px-2.5 sm:py-1 ${
+          className={`inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg border-[1.25px] border-[#1E293B] px-3 py-1.5 text-[11px] font-extrabold transition-[background-color,color,box-shadow] duration-150 sm:min-h-[30px] sm:px-2.5 sm:py-1 ${
             isPlaying
               ? 'bg-[#1E293B] text-[#FACC15]'
               : 'bg-[#FACC15] text-[#1E293B] shadow-[1.5px_1.5px_0_#1E293B] hover:bg-[#FDE047]'
@@ -482,7 +495,7 @@ export function KanjiStrokeAnimator({
             disabled={visibleCount <= 0}
             title="Lùi 1 nét"
             aria-label="Lùi 1 nét"
-            className="inline-flex h-9 w-9 items-center justify-center text-[#1E293B] transition hover:bg-[#FEF9E7] disabled:cursor-not-allowed disabled:opacity-35 sm:h-7 sm:w-7"
+            className="inline-flex h-9 w-9 items-center justify-center text-[#1E293B] transition-[background-color,opacity] duration-150 hover:bg-[#FEF9E7] disabled:cursor-not-allowed disabled:opacity-35 sm:h-7 sm:w-7"
           >
             <ChevronLeft className="h-3.5 w-3.5" />
           </button>
@@ -493,7 +506,7 @@ export function KanjiStrokeAnimator({
             disabled={visibleCount >= totalStrokes}
             title="Tiến 1 nét"
             aria-label="Tiến 1 nét"
-            className="inline-flex h-9 w-9 items-center justify-center text-[#1E293B] transition hover:bg-[#FEF9E7] disabled:cursor-not-allowed disabled:opacity-35 sm:h-7 sm:w-7"
+            className="inline-flex h-9 w-9 items-center justify-center text-[#1E293B] transition-[background-color,opacity] duration-150 hover:bg-[#FEF9E7] disabled:cursor-not-allowed disabled:opacity-35 sm:h-7 sm:w-7"
           >
             <ChevronRight className="h-3.5 w-3.5" />
           </button>
@@ -504,7 +517,7 @@ export function KanjiStrokeAnimator({
           onClick={() => setShowNumbers((s) => !s)}
           aria-pressed={showNumbers}
           title="Hiện/ẩn số thứ tự nét"
-          className={`inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg border-[1.25px] border-[#1E293B] px-2.5 py-1.5 text-[11px] font-extrabold transition sm:min-h-[30px] sm:px-2 sm:py-1 ${
+          className={`inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg border-[1.25px] border-[#1E293B] px-2.5 py-1.5 text-[11px] font-extrabold transition-[background-color,color] duration-150 sm:min-h-[30px] sm:px-2 sm:py-1 ${
             showNumbers
               ? 'bg-[#1E293B] text-white'
               : 'bg-white text-[#1E293B] hover:bg-[#FEF9E7]'
@@ -519,7 +532,7 @@ export function KanjiStrokeAnimator({
           onClick={handleReset}
           title="Đặt lại nét vẽ"
           aria-label="Đặt lại nét vẽ"
-          className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg border-[1.25px] border-[#1E293B] bg-white px-2.5 py-1.5 text-[11px] font-extrabold text-[#1E293B] transition hover:bg-[#FEF9E7] sm:min-h-[30px] sm:px-2 sm:py-1"
+          className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg border-[1.25px] border-[#1E293B] bg-white px-2.5 py-1.5 text-[11px] font-extrabold text-[#1E293B] transition-[background-color] duration-150 hover:bg-[#FEF9E7] sm:min-h-[30px] sm:px-2 sm:py-1"
         >
           <RotateCcw className="h-3 w-3 shrink-0" />
           <span>Đặt lại</span>
@@ -527,4 +540,4 @@ export function KanjiStrokeAnimator({
       </div>
     </div>
   );
-}
+});
