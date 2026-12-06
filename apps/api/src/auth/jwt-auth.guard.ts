@@ -44,7 +44,10 @@ export class JwtAuthGuard implements CanActivate {
       );
     }
 
-    if (!payload?.sub || (await this.authRevocation.isUserRevoked(payload.sub))) {
+    if (
+      !payload?.sub ||
+      (await this.authRevocation.isTokenPayloadRevoked(payload))
+    ) {
       throw new ApiException(
         'AUTH_001',
         'Access Token không hợp lệ hoặc đã hết hạn',

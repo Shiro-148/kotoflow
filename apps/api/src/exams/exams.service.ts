@@ -2,6 +2,7 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { computeNextStreak, getLocalDateForDb } from '../common/date.util';
 import { ApiException } from '../common/http-exception.filter';
+import { signMediaUrl } from '../common/media-signer';
 import {
   DictionaryService,
   normalizeJapaneseTerm,
@@ -54,9 +55,61 @@ const LEVEL_RANK: Record<string, number> = {
 const DEFAULT_TIMEZONE = 'Asia/Ho_Chi_Minh';
 const EXAM_XP_PASSED = 50;
 const EXAM_XP_COMPLETED = 25;
+const EXAM_DAILY_XP_CAP = 100;
 const STRICT_DEADLINE_GRACE_MS = 30_000;
 const MAX_ENRICH_NOTES_PER_CALL = 30;
+const MAX_EXAM_NOTES_PER_EXAM = 500;
+const MAX_EXAM_ATTEMPTS_PER_USER = 200;
+const MAX_IN_PROGRESS_PER_EXAM = 5;
+const LIST_EXAMS_ATTEMPTS_TAKE = 100;
 const FALLBACK_SRS_MEANING_VI = '(Chưa nhập nghĩa — bấm sửa trong SRS)';
+const INLINE_EXAM_MEDIA_PATH_RE =
+  /\/media\/exams\/[A-Za-z0-9_./%-]+\.(?:mp3|wav|ogg|m4a|png|jpe?g|webp|gif)(?:\?[A-Za-z0-9_=&%-]*)?/gi;
+
+function signEmbeddedExamMediaPaths(text: string | null): string | null {
+  if (!text || !text.includes('/media/exams/')) return text;
+  return text.replace(
+    INLINE_EXAM_MEDIA_PATH_RE,
+    (match) => signMediaUrl(match) ?? match,
+  );
+}
+
+function getTimezoneOffsetMs(timezone: string, refDate: Date): number {
+  const tz = timezone || DEFAULT_TIMEZONE;
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(refDate);
+
+    const getPart = (type: string) =>
+      Number(parts.find((p) => p.type === type)?.value ?? 0);
+    const hour = getPart('hour');
+    const localAsUtc = Date.UTC(
+      getPart('year'),
+      getPart('month') - 1,
+      getPart('day'),
+      hour === 24 ? 0 : hour,
+      getPart('minute'),
+      getPart('second'),
+    );
+    return localAsUtc - refDate.getTime();
+  } catch {
+    return 7 * 60 * 60 * 1000;
+  }
+}
+
+function getStartOfLocalDayUtc(timezone: string, now: Date): Date {
+  const localMidnightUtc = getLocalDateForDb(timezone, now);
+  const offsetMs = getTimezoneOffsetMs(timezone, localMidnightUtc);
+  return new Date(localMidnightUtc.getTime() - offsetMs);
+}
 
 const EXAM_NOTE_INCLUDE = {
   question: {
@@ -155,6 +208,7 @@ export class ExamsService {
               },
             },
             orderBy: { startedAt: 'desc' },
+            take: LIST_EXAMS_ATTEMPTS_TAKE,
           })
         : Promise.resolve([]),
     ]);
@@ -197,7 +251,7 @@ export class ExamsService {
         durationMinutes: s.durationMinutes,
         maxScore: s.maxScore,
         sortOrder: s.sortOrder,
-        sectionAudioUrl: s.sectionAudioUrl,
+        sectionAudioUrl: userId ? signMediaUrl(s.sectionAudioUrl) : null,
         questionCount: s._count.questions,
       }));
       const questionCount = sectionSummaries.reduce(
@@ -376,6 +430,7 @@ export class ExamsService {
     let resumed = true;
     if (!attempt) {
       resumed = false;
+      await this.enforceExamAttemptCaps(userId, exam.id);
       attempt = await this.prisma.examAttempt.create({
         data: {
           userId,
@@ -393,6 +448,7 @@ export class ExamsService {
       : [];
 
     // Strip correctOptionIndex, explanationVi, and listeningScriptJson strictly!
+    // Sign every /media/exams/* URL with a short-lived HMAC signature.
     const sections = exam.sections.map((section) => ({
       id: section.id,
       sectionType: section.sectionType,
@@ -400,21 +456,23 @@ export class ExamsService {
       durationMinutes: section.durationMinutes,
       maxScore: section.maxScore,
       sortOrder: section.sortOrder,
-      sectionAudioUrl: section.sectionAudioUrl,
+      sectionAudioUrl: signMediaUrl(section.sectionAudioUrl),
       questions: section.questions.map((q) => ({
         id: q.id,
         sectionId: q.sectionId,
         sortOrder: q.sortOrder,
         skillTag: q.skillTag,
         mondai: q.mondai,
-        mondaiInstruction: q.mondaiInstruction,
-        promptText: q.promptText,
-        passageText: q.passageText,
-        imageUrl: q.imageUrl,
-        audioUrl: q.audioUrl,
+        mondaiInstruction: signEmbeddedExamMediaPaths(q.mondaiInstruction),
+        promptText: signEmbeddedExamMediaPaths(q.promptText) ?? q.promptText,
+        passageText: signEmbeddedExamMediaPaths(q.passageText),
+        imageUrl: signMediaUrl(q.imageUrl),
+        audioUrl: signMediaUrl(q.audioUrl),
         audioStartMs: q.audioStartMs,
         audioEndMs: q.audioEndMs,
-        optionsJson: this.parseOptionsJson(q.optionsJson),
+        optionsJson: this.parseOptionsJson(q.optionsJson).map(
+          (opt) => signEmbeddedExamMediaPaths(opt) ?? opt,
+        ),
         weight: q.weight,
       })),
     }));
@@ -723,7 +781,7 @@ export class ExamsService {
       const minAnswersForXp = Math.min(3, totalQuestions);
       const eligibleForCompletionXp =
         totalQuestions > 0 && answeredCount >= minAnswersForXp;
-      const xpEarned = scoring.isPassed
+      const rawXpEarned = scoring.isPassed
         ? EXAM_XP_PASSED
         : eligibleForCompletionXp
           ? EXAM_XP_COMPLETED
@@ -797,23 +855,46 @@ export class ExamsService {
         });
       }
 
-      const profile =
-        (await tx.userProfile.findUnique({ where: { userId } })) ??
-        (await tx.userProfile.create({
-          data: {
-            userId,
-            displayName: 'Người học KotoFlow',
-            timezone: DEFAULT_TIMEZONE,
-          },
-        }));
+      // Ensure profile exists and lock user_profiles row so daily exam XP cap is race-free
+      await tx.$executeRaw(Prisma.sql`
+        INSERT INTO user_profiles (user_id, display_name, timezone)
+        VALUES (${userId}::uuid, 'Người học KotoFlow', ${DEFAULT_TIMEZONE})
+        ON CONFLICT (user_id) DO NOTHING
+      `);
 
+      await tx.$queryRaw(Prisma.sql`
+        SELECT user_id
+        FROM user_profiles
+        WHERE user_id = ${userId}::uuid
+        FOR UPDATE
+      `);
+
+      const profile = await tx.userProfile.findUniqueOrThrow({
+        where: { userId },
+      });
+
+      let xpEarned = 0;
       let totalXp = profile.totalXp;
       let streakUpdated = false;
       let currentStreak = profile.currentStreak;
       let longestStreak = profile.longestStreak;
 
-      if (xpEarned > 0) {
+      if (rawXpEarned > 0) {
         const todayDate = getLocalDateForDb(profile.timezone, now);
+        const startOfTodayUtc = getStartOfLocalDayUtc(profile.timezone, now);
+
+        const todayExamXpAgg = await tx.xpTransaction.aggregate({
+          where: {
+            userId,
+            sourceType: 'exam',
+            createdAt: { gte: startOfTodayUtc },
+          },
+          _sum: { xpAmount: true },
+        });
+        const examXpToday = todayExamXpAgg._sum.xpAmount ?? 0;
+        const remainingDailyXp = Math.max(0, EXAM_DAILY_XP_CAP - examXpToday);
+        xpEarned = Math.min(rawXpEarned, remainingDailyXp);
+
         const streak = computeNextStreak({
           lastStudyDate: profile.lastStudyDate,
           currentStreak: profile.currentStreak,
@@ -825,7 +906,7 @@ export class ExamsService {
         const updatedProfile = await tx.userProfile.update({
           where: { userId },
           data: {
-            totalXp: { increment: xpEarned },
+            ...(xpEarned > 0 ? { totalXp: { increment: xpEarned } } : {}),
             currentStreak: streak.currentStreak,
             longestStreak: streak.longestStreak,
             streakFreezeCount: streak.streakFreezeCount,
@@ -838,7 +919,7 @@ export class ExamsService {
             userId_activityDate: { userId, activityDate: todayDate },
           },
           update: {
-            xpEarned: { increment: xpEarned },
+            ...(xpEarned > 0 ? { xpEarned: { increment: xpEarned } } : {}),
             studySeconds: { increment: studySeconds },
           },
           create: {
@@ -849,14 +930,16 @@ export class ExamsService {
           },
         });
 
-        await tx.xpTransaction.create({
-          data: {
-            userId,
-            sourceType: 'exam',
-            sourceId: attempt.id,
-            xpAmount: xpEarned,
-          },
-        });
+        if (xpEarned > 0) {
+          await tx.xpTransaction.create({
+            data: {
+              userId,
+              sourceType: 'exam',
+              sourceId: attempt.id,
+              xpAmount: xpEarned,
+            },
+          });
+        }
 
         totalXp = updatedProfile.totalXp;
         streakUpdated = streak.streakUpdated;
@@ -1028,19 +1111,22 @@ export class ExamsService {
             sortOrder: q.sortOrder,
             skillTag: q.skillTag,
             mondai: q.mondai,
-            mondaiInstruction: q.mondaiInstruction,
-            promptText: q.promptText,
-            passageText: q.passageText,
-            imageUrl: q.imageUrl,
-            audioUrl: q.audioUrl,
+            mondaiInstruction: signEmbeddedExamMediaPaths(q.mondaiInstruction),
+            promptText: signEmbeddedExamMediaPaths(q.promptText) ?? q.promptText,
+            passageText: signEmbeddedExamMediaPaths(q.passageText),
+            imageUrl: signMediaUrl(q.imageUrl),
+            audioUrl: signMediaUrl(q.audioUrl),
             audioStartMs: q.audioStartMs,
             audioEndMs: q.audioEndMs,
-            optionsJson: this.parseOptionsJson(q.optionsJson),
+            optionsJson: this.parseOptionsJson(q.optionsJson).map(
+              (opt) => signEmbeddedExamMediaPaths(opt) ?? opt,
+            ),
             weight: q.weight,
             selectedOptionIndex,
             correctOptionIndex: q.correctOptionIndex,
             isCorrect,
-            explanationVi: q.explanationVi,
+            explanationVi:
+              signEmbeddedExamMediaPaths(q.explanationVi) ?? q.explanationVi,
             listeningScriptJson: this.parseListeningScriptJson(
               q.listeningScriptJson,
             ),
@@ -1055,7 +1141,7 @@ export class ExamsService {
           durationMinutes: section.durationMinutes,
           maxScore: section.maxScore,
           sortOrder: section.sortOrder,
-          sectionAudioUrl: section.sectionAudioUrl,
+          sectionAudioUrl: signMediaUrl(section.sectionAudioUrl),
           score: diagSec?.score ?? 0,
           correctCount: diagSec?.correctCount ?? 0,
           totalCount: diagSec?.totalCount ?? section.questions.length,
@@ -1073,13 +1159,6 @@ export class ExamsService {
       attempt.scoreSection3 ?? diagnosticJson.sections[2]?.score ?? 0;
     const totalScore = attempt.totalScore ?? diagnosticJson.totalScore;
     const isPassed = attempt.isPassed ?? diagnosticJson.passed;
-    const answeredCount = attempt.answers.filter(
-      (a) =>
-        a.selectedOptionIndex !== null && a.selectedOptionIndex !== undefined,
-    ).length;
-    const minAnswersForXp = Math.min(3, allQuestionIds.length);
-    const eligibleForCompletionXp =
-      allQuestionIds.length > 0 && answeredCount >= minAnswersForXp;
 
     return {
       attempt: {
@@ -1094,13 +1173,7 @@ export class ExamsService {
         scoreSection3,
         totalScore,
         isPassed,
-        xpEarned:
-          xpTx?.xpAmount ??
-          (isPassed
-            ? EXAM_XP_PASSED
-            : eligibleForCompletionXp
-              ? EXAM_XP_COMPLETED
-              : 0),
+        xpEarned: xpTx?.xpAmount ?? 0,
       },
       exam: {
         id: attempt.exam.id,
@@ -1248,6 +1321,13 @@ export class ExamsService {
     let addedCount = 0;
     let skippedCount = 0;
 
+    const newQuestionsCount = targetQuestions.filter(
+      (q) => !existingRefSet.has(q.id),
+    ).length;
+    if (newQuestionsCount > 0) {
+      await this.srsService.assertCardCapacity(userId, newQuestionsCount);
+    }
+
     for (const q of targetQuestions) {
       if (existingRefSet.has(q.id)) {
         skippedCount += 1;
@@ -1325,6 +1405,7 @@ export class ExamsService {
         },
         include: EXAM_NOTE_INCLUDE,
         orderBy: [{ createdAt: 'desc' }],
+        take: MAX_EXAM_NOTES_PER_EXAM,
       }),
       this.srsService.findExamNotesDeckSummary(userId, exam.id),
       this.canExposeExplanationHints(userId, exam.id, query.attemptId),
@@ -1489,6 +1570,18 @@ export class ExamsService {
       };
     }
 
+    const existingNotesCount = await this.prisma.examNote.count({
+      where: { userId, examId: exam.id },
+    });
+    if (existingNotesCount >= MAX_EXAM_NOTES_PER_EXAM) {
+      throw new ApiException(
+        'EXAM_NOTES_LIMIT',
+        `Bạn đã đạt giới hạn tối đa ${MAX_EXAM_NOTES_PER_EXAM} ghi chú cho đề thi này. Vui lòng xóa bớt ghi chú cũ.`,
+        HttpStatus.BAD_REQUEST,
+        { limit: MAX_EXAM_NOTES_PER_EXAM },
+      );
+    }
+
     let lemma: string | null =
       !isActiveStrictAttempt && dto.lemma?.trim()
         ? dto.lemma.trim().slice(0, 200)
@@ -1594,6 +1687,7 @@ export class ExamsService {
         where: { userId, examId: exam.id },
         include: EXAM_NOTE_INCLUDE,
         orderBy: [{ createdAt: 'desc' }],
+        take: MAX_EXAM_NOTES_PER_EXAM,
       }),
       this.canExposeExplanationHints(userId, exam.id),
     ]);
@@ -1846,6 +1940,7 @@ export class ExamsService {
                 id: { in: dto.noteIds },
               },
               orderBy: [{ createdAt: 'asc' }],
+              take: MAX_EXAM_NOTES_PER_EXAM,
             })
           : []
         : await this.prisma.examNote.findMany({
@@ -1854,6 +1949,7 @@ export class ExamsService {
               examId: exam.id,
             },
             orderBy: [{ createdAt: 'asc' }],
+            take: MAX_EXAM_NOTES_PER_EXAM,
           });
 
     if (notes.length === 0) {
@@ -1946,6 +2042,24 @@ export class ExamsService {
     let skippedCount = 0;
     const missingMeaningIds: string[] = [];
     const cardIds: string[] = [];
+
+    const newNoteCardsEstimate = hydratedNotes.filter((note) => {
+      if (
+        cardBySourceRef.has(note.id) ||
+        (note.srsCardId && cardById.has(note.srsCardId))
+      ) {
+        return false;
+      }
+      const override = overrideMap.get(note.id);
+      const rawMeaning =
+        override?.meaningVi !== undefined
+          ? override.meaningVi?.trim() || ''
+          : note.meaningVi?.trim() || '';
+      return Boolean(rawMeaning) || allowEmptyMeaning;
+    }).length;
+    if (newNoteCardsEstimate > 0) {
+      await this.srsService.assertCardCapacity(userId, newNoteCardsEstimate);
+    }
 
     for (const note of hydratedNotes) {
       const override = overrideMap.get(note.id);
@@ -2088,6 +2202,62 @@ export class ExamsService {
       missingMeaningIds,
       cardIds,
     };
+  }
+
+  private async enforceExamAttemptCaps(
+    userId: string,
+    examId: string,
+  ): Promise<void> {
+    // Cap stale in-progress duplicates on the same exam (keeps normal restarts frictionless)
+    const inProgressForExam = await this.prisma.examAttempt.findMany({
+      where: { userId, examId, status: 'in_progress' },
+      orderBy: { startedAt: 'desc' },
+      select: { id: true },
+    });
+    if (inProgressForExam.length >= MAX_IN_PROGRESS_PER_EXAM) {
+      const staleIds = inProgressForExam
+        .slice(MAX_IN_PROGRESS_PER_EXAM - 1)
+        .map((a) => a.id);
+      if (staleIds.length > 0) {
+        await this.prisma.examAttempt.deleteMany({
+          where: { id: { in: staleIds }, userId, status: 'in_progress' },
+        });
+      }
+    }
+
+    // Enforce total stored attempts cap per user; prune oldest abandoned in_progress rows first
+    let totalAttempts = await this.prisma.examAttempt.count({
+      where: { userId },
+    });
+    if (totalAttempts >= MAX_EXAM_ATTEMPTS_PER_USER) {
+      const excess = totalAttempts - MAX_EXAM_ATTEMPTS_PER_USER + 1;
+      const oldestInProgress = await this.prisma.examAttempt.findMany({
+        where: { userId, status: 'in_progress' },
+        orderBy: { startedAt: 'asc' },
+        take: excess,
+        select: { id: true },
+      });
+      if (oldestInProgress.length > 0) {
+        await this.prisma.examAttempt.deleteMany({
+          where: {
+            id: { in: oldestInProgress.map((a) => a.id) },
+            userId,
+            status: 'in_progress',
+          },
+        });
+        totalAttempts = await this.prisma.examAttempt.count({
+          where: { userId },
+        });
+      }
+      if (totalAttempts >= MAX_EXAM_ATTEMPTS_PER_USER) {
+        throw new ApiException(
+          'EXAM_ATTEMPTS_LIMIT',
+          `Bạn đã đạt giới hạn tối đa ${MAX_EXAM_ATTEMPTS_PER_USER} lượt thi thử được lưu trữ.`,
+          HttpStatus.BAD_REQUEST,
+          { limit: MAX_EXAM_ATTEMPTS_PER_USER },
+        );
+      }
+    }
   }
 
   private async resolveExamOrThrow(examIdOrSlug: string) {

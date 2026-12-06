@@ -55,6 +55,8 @@ interface RawSearchRow {
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const PURE_ASCII_REGEX = /^[\x00-\x7F]+$/;
+const MAX_COURSE_SEARCH_PAGE = 100;
 
 const DEFAULT_TIMEZONE = 'Asia/Ho_Chi_Minh';
 
@@ -439,11 +441,11 @@ export class CurriculumService {
     const course = await this.resolvePublishedCourse(rawCode);
     const q = (query.q ?? '').trim();
     const type = query.type ?? 'all';
-    const page = Math.max(1, query.page ?? 1);
+    const page = Math.min(MAX_COURSE_SEARCH_PAGE, Math.max(1, query.page ?? 1));
     const limit = Math.min(50, Math.max(1, query.limit ?? 20));
     const offset = (page - 1) * limit;
 
-    if (!q) {
+    if (!q || (PURE_ASCII_REGEX.test(q) && q.length < 2)) {
       return { total: 0, page, limit, items: [] };
     }
 
@@ -1011,6 +1013,8 @@ export class CurriculumService {
       return { addedCount: 0, skippedCount: candidates.length };
     }
 
+    await this.srsService.assertCardCapacity(userId, toInsert.length, tx);
+
     const inserted = await tx.srsCard.createMany({
       data: toInsert.map((c) => ({
         userId,
@@ -1139,6 +1143,7 @@ export class CurriculumService {
       } else {
         // Ensure learner has a primary default deck before creating a secondary lesson deck
         await this.srsService.ensureDefaultDeck(userId);
+        await this.srsService.assertDeckCapacity(userId);
         const defaultName = `Bài học: ${lesson.title.slice(0, 100)}`.slice(
           0,
           120,

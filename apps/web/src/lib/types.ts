@@ -638,6 +638,7 @@ export interface ReadingArticleDetailDto extends ReadingArticleSummaryDto {
   rawContent: string;
   tokensJson?: ReadingTokenDto[] | unknown;
   sentencesJson: ReadingSentenceDto[];
+  isPreview?: boolean;
 }
 
 export interface ReadingAnalyzeResultDto {

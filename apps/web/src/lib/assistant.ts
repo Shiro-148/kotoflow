@@ -101,6 +101,10 @@ const CUSTOM_AVATAR_DATA_URL_RE =
   /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
 
 const MAX_RAW_IMAGE_BYTES = 4 * 1024 * 1024;
+const MAX_IMAGE_DIMENSION = 4096;
+const MAX_IMAGE_PIXELS = 16_777_216;
+const IMAGE_DECODE_TIMEOUT_MS = 10_000;
+const HEADER_INSPECT_BYTES = 65_536;
 const MAX_DATA_URL_LENGTH = 120_000;
 const TARGET_UPLOAD_DATA_URL_LENGTH = 100_000;
 const MASCOT_CANVAS_SIZE = 160;
@@ -339,12 +343,229 @@ export function formatAssistantContextLabel(
   return parts.join(' · ');
 }
 
-function loadImageElement(src: string): Promise<HTMLImageElement> {
+interface ParsedImageHeader {
+  format: 'png' | 'jpeg' | 'webp' | 'gif';
+  width: number | null;
+  height: number | null;
+}
+
+function parseJpegDimensions(
+  bytes: Uint8Array,
+  view: DataView,
+): { width: number; height: number } | null {
+  let offset = 2;
+  while (offset < bytes.length) {
+    if (bytes[offset] !== 0xff) break;
+    while (offset < bytes.length && bytes[offset] === 0xff) {
+      offset += 1;
+    }
+    if (offset >= bytes.length) break;
+    const marker = bytes[offset];
+    offset += 1;
+
+    // EOI or Start of Scan: dimensions should appear before scan data
+    if (marker === 0xd9 || marker === 0xda) break;
+    // Standalone markers without a length payload
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) continue;
+
+    if (offset + 2 > bytes.length) break;
+    const segmentLength = view.getUint16(offset, false);
+    if (segmentLength < 2) break;
+
+    const isSofMarker =
+      marker >= 0xc0 &&
+      marker <= 0xcf &&
+      marker !== 0xc4 &&
+      marker !== 0xc8 &&
+      marker !== 0xcc;
+    if (isSofMarker) {
+      if (offset + 7 <= bytes.length) {
+        const height = view.getUint16(offset + 3, false);
+        const width = view.getUint16(offset + 5, false);
+        return { width, height };
+      }
+      break;
+    }
+
+    offset += segmentLength;
+  }
+  return null;
+}
+
+function inspectImageHeader(bytes: Uint8Array): ParsedImageHeader | null {
+  if (bytes.length < 12) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  ) {
+    const hasIhdr =
+      bytes.length >= 24 &&
+      bytes[12] === 0x49 &&
+      bytes[13] === 0x48 &&
+      bytes[14] === 0x44 &&
+      bytes[15] === 0x52;
+    return {
+      format: 'png',
+      width: hasIhdr ? view.getUint32(16, false) : null,
+      height: hasIhdr ? view.getUint32(20, false) : null,
+    };
+  }
+
+  // JPEG: FF D8 FF
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    const dims = parseJpegDimensions(bytes, view);
+    return {
+      format: 'jpeg',
+      width: dims?.width ?? null,
+      height: dims?.height ?? null,
+    };
+  }
+
+  // GIF: GIF87a / GIF89a (47 49 46 38)
+  if (
+    bytes[0] === 0x47 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x38 &&
+    (bytes[4] === 0x37 || bytes[4] === 0x39) &&
+    bytes[5] === 0x61
+  ) {
+    return {
+      format: 'gif',
+      width: view.getUint16(6, true),
+      height: view.getUint16(8, true),
+    };
+  }
+
+  // WebP: RIFF....WEBP
+  if (
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    let width: number | null = null;
+    let height: number | null = null;
+
+    if (bytes.length >= 16) {
+      const c0 = bytes[12];
+      const c1 = bytes[13];
+      const c2 = bytes[14];
+      const c3 = bytes[15];
+
+      // 'VP8 ' (lossy)
+      if (
+        c0 === 0x56 &&
+        c1 === 0x50 &&
+        c2 === 0x38 &&
+        c3 === 0x20 &&
+        bytes.length >= 30 &&
+        bytes[23] === 0x9d &&
+        bytes[24] === 0x01 &&
+        bytes[25] === 0x2a
+      ) {
+        width = view.getUint16(26, true) & 0x3fff;
+        height = view.getUint16(28, true) & 0x3fff;
+      } else if (
+        // 'VP8L' (lossless)
+        c0 === 0x56 &&
+        c1 === 0x50 &&
+        c2 === 0x38 &&
+        c3 === 0x4c &&
+        bytes.length >= 25 &&
+        bytes[20] === 0x2f
+      ) {
+        const bits = view.getUint32(21, true);
+        width = (bits & 0x3fff) + 1;
+        height = ((bits >>> 14) & 0x3fff) + 1;
+      } else if (
+        // 'VP8X' (extended)
+        c0 === 0x56 &&
+        c1 === 0x50 &&
+        c2 === 0x38 &&
+        c3 === 0x58 &&
+        bytes.length >= 30
+      ) {
+        width = (bytes[24] | (bytes[25] << 8) | (bytes[26] << 16)) + 1;
+        height = (bytes[27] | (bytes[28] << 8) | (bytes[29] << 16)) + 1;
+      }
+    }
+
+    return {
+      format: 'webp',
+      width,
+      height,
+    };
+  }
+
+  return null;
+}
+
+function assertSafeImageDimensions(width: number, height: number): void {
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+    throw new Error('Kích thước ảnh không hợp lệ. Vui lòng thử ảnh khác.');
+  }
+  if (
+    width > MAX_IMAGE_DIMENSION ||
+    height > MAX_IMAGE_DIMENSION ||
+    width * height > MAX_IMAGE_PIXELS
+  ) {
+    throw new Error(
+      'Kích thước ảnh quá lớn (tối đa 4096×4096 px). Vui lòng chọn ảnh nhỏ hơn.',
+    );
+  }
+}
+
+function loadImageElement(
+  src: string,
+  timeoutMs = IMAGE_DECODE_TIMEOUT_MS,
+): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () =>
+    let settled = false;
+
+    const cleanup = () => {
+      img.onload = null;
+      img.onerror = null;
+    };
+
+    const timer = window.setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      img.src = '';
+      reject(
+        new Error('Quá thời gian giải mã ảnh. Vui lòng chọn ảnh nhẹ hơn hoặc định dạng khác.'),
+      );
+    }, timeoutMs);
+
+    img.onload = () => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      cleanup();
+      resolve(img);
+    };
+    img.onerror = () => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      cleanup();
       reject(new Error('Không thể đọc tệp ảnh này. Vui lòng chọn ảnh khác.'));
+    };
     img.src = src;
   });
 }
@@ -354,7 +575,7 @@ export async function resizeImageToMascotDataUrl(file: File): Promise<string> {
     throw new Error('Chỉ hỗ trợ ảnh định dạng PNG, JPG, WebP hoặc GIF.');
   }
 
-  if (file.size > MAX_RAW_IMAGE_BYTES) {
+  if (file.size <= 0 || file.size > MAX_RAW_IMAGE_BYTES) {
     throw new Error('Ảnh quá lớn (tối đa 4MB). Vui lòng chọn ảnh nhẹ hơn.');
   }
 
@@ -362,14 +583,23 @@ export async function resizeImageToMascotDataUrl(file: File): Promise<string> {
     throw new Error('Trình duyệt không hỗ trợ xử lý ảnh trên thiết bị này.');
   }
 
+  const headerBuffer = await file.slice(0, HEADER_INSPECT_BYTES).arrayBuffer();
+  const headerInfo = inspectImageHeader(new Uint8Array(headerBuffer));
+  if (!headerInfo) {
+    throw new Error(
+      'Tệp không khớp chữ ký ảnh hợp lệ (PNG, JPG, WebP hoặc GIF). Vui lòng chọn ảnh khác.',
+    );
+  }
+  if (headerInfo.width !== null && headerInfo.height !== null) {
+    assertSafeImageDimensions(headerInfo.width, headerInfo.height);
+  }
+
   const objectUrl = URL.createObjectURL(file);
   try {
-    const img = await loadImageElement(objectUrl);
+    const img = await loadImageElement(objectUrl, IMAGE_DECODE_TIMEOUT_MS);
     const width = img.naturalWidth || img.width;
     const height = img.naturalHeight || img.height;
-    if (!width || !height) {
-      throw new Error('Kích thước ảnh không hợp lệ. Vui lòng thử ảnh khác.');
-    }
+    assertSafeImageDimensions(width, height);
 
     const canvas = document.createElement('canvas');
     canvas.width = MASCOT_CANVAS_SIZE;

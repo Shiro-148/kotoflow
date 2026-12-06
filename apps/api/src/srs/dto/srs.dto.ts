@@ -11,6 +11,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -36,6 +37,13 @@ const emptyStringToUndefined = ({ value }: { value: unknown }) => {
   if (typeof value === 'string' && value.trim() === '') return undefined;
   return value;
 };
+
+const emptyStringToNull = ({ value }: { value: unknown }) => {
+  if (typeof value === 'string' && value.trim() === '') return null;
+  return typeof value === 'string' ? value.trim() : value;
+};
+
+const SAFE_AUDIO_URL_REGEX = /^(\/media\/|https:\/\/)/;
 
 export const DELETE_DECK_MODES = ['move', 'delete_cards'] as const;
 export type DeleteDeckMode = (typeof DELETE_DECK_MODES)[number];
@@ -195,10 +203,13 @@ export class CreateCardDto {
   @MaxLength(1000)
   contextSentence?: string;
 
-  @ApiPropertyOptional({ example: 'https://cdn.kotoflow.local/audio/toshokan.mp3' })
+  @ApiPropertyOptional({ example: '/media/readings/toshokan.mp3' })
   @IsOptional()
+  @Transform(emptyStringToUndefined)
+  @Transform(trimString)
   @IsString()
   @MaxLength(1000)
+  @Matches(SAFE_AUDIO_URL_REGEX, { message: 'audioUrl không hợp lệ.' })
   audioUrl?: string;
 
   @ApiPropertyOptional({ type: [String], example: ['exam:jlpt-n2-2025-12', 'N2', 'exam_note'] })
@@ -239,8 +250,10 @@ export class UpdateCardDto {
 
   @ApiPropertyOptional({ nullable: true })
   @IsOptional()
+  @Transform(emptyStringToNull)
   @IsString()
   @MaxLength(1000)
+  @Matches(SAFE_AUDIO_URL_REGEX, { message: 'audioUrl không hợp lệ.' })
   audioUrl?: string | null;
 
   @ApiPropertyOptional({ example: false })
@@ -336,11 +349,12 @@ export class ListCardsQueryDto {
   @MaxLength(20)
   sourceType?: string;
 
-  @ApiPropertyOptional({ default: 1, minimum: 1 })
+  @ApiPropertyOptional({ default: 1, minimum: 1, maximum: 1000 })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(1000)
   page?: number;
 
   @ApiPropertyOptional({ default: 20, minimum: 1, maximum: 100 })

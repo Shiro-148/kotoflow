@@ -92,10 +92,17 @@ function tryParseOrigin(value: string): string | null {
   }
 }
 
+const EXTRA_MEDIA_ORIGINS = (process.env.NEXT_PUBLIC_EXTRA_MEDIA_ORIGINS ?? '')
+  .split(',')
+  .map((raw) => tryParseOrigin(raw.trim()))
+  .filter((origin): origin is string => Boolean(origin));
+
 const ALLOWED_MEDIA_ORIGINS = new Set(
-  [tryParseOrigin(MEDIA_ORIGIN), tryParseOrigin(API_ORIGIN)].filter(
-    (origin): origin is string => Boolean(origin),
-  ),
+  [
+    tryParseOrigin(MEDIA_ORIGIN),
+    tryParseOrigin(API_ORIGIN),
+    ...EXTRA_MEDIA_ORIGINS,
+  ].filter((origin): origin is string => Boolean(origin)),
 );
 
 const SAFE_MEDIA_DATA_URL_RE =
@@ -113,10 +120,13 @@ export function resolveMediaUrl(url?: string | null): string | null {
   if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) {
     try {
       const parsed = new URL(trimmed);
-      if (parsed.protocol === 'https:') {
-        return parsed.toString();
-      }
-      if (parsed.protocol === 'http:' && ALLOWED_MEDIA_ORIGINS.has(parsed.origin)) {
+      const isAllowedOrigin =
+        ALLOWED_MEDIA_ORIGINS.has(parsed.origin) ||
+        (typeof window !== 'undefined' && parsed.origin === window.location.origin);
+      if (
+        (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
+        isAllowedOrigin
+      ) {
         return parsed.toString();
       }
       return null;

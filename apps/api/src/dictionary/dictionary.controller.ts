@@ -22,7 +22,8 @@ export class DictionaryController {
   constructor(private readonly dictionaryService: DictionaryService) {}
 
   @Get('dictionary/stats')
-  @UseGuards(OptionalJwtAuthGuard)
+  @UseGuards(OptionalJwtAuthGuard, RateLimitGuard)
+  @RateLimit({ windowSec: 60, max: 30, keyPrefix: 'dict:stats' })
   @ApiOperation({
     summary:
       'Thống kê độ phủ dữ liệu từ điển mở & Kanji (tổng mục từ, nghĩa Việt, Kanji, thứ tự nét KanjiVG)',
@@ -33,6 +34,8 @@ export class DictionaryController {
   }
 
   @Get('dictionary/search')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowSec: 60, max: 45, keyPrefix: 'dict:search' })
   @ApiOperation({
     summary:
       'Tra cứu đa năng từ điển (Kanji, Kana, Romaji, nghĩa tiếng Việt/Anh) kèm gợi ý Hán tự',
@@ -58,6 +61,8 @@ export class DictionaryController {
   }
 
   @Get('dictionary/lookup')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowSec: 60, max: 45, keyPrefix: 'dict:lookup' })
   @ApiOperation({
     summary:
       'Tra cứu nhanh theo dạng nguyên thể (lemma) kèm danh sách Kanji thành phần',
@@ -82,6 +87,8 @@ export class DictionaryController {
   }
 
   @Get(['dictionary/kanji/:character', 'kanji/:character'])
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowSec: 60, max: 45, keyPrefix: 'dict:kanji' })
   @ApiOperation({
     summary:
       'Chi tiết Hán tự (Hán Việt, âm On/Kun, bộ thủ, số nét, cấp học, SVG KanjiVG strokePaths & từ ghép liên quan)',

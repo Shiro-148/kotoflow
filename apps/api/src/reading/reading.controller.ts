@@ -28,7 +28,8 @@ export class ReadingController {
   constructor(private readonly readingService: ReadingService) {}
 
   @Get('articles')
-  @UseGuards(OptionalJwtAuthGuard)
+  @UseGuards(OptionalJwtAuthGuard, RateLimitGuard)
+  @RateLimit({ windowSec: 60, max: 40, keyPrefix: 'reading:list' })
   @ApiOperation({
     summary:
       'Danh sách bài đọc & hội thoại Shadowing phân cấp N5–N2 kèm tiến độ người học',
@@ -37,8 +38,8 @@ export class ReadingController {
     @Query() query: ListArticlesQueryDto,
     @CurrentUser('id') userId?: string,
   ) {
-    const items = await this.readingService.listArticles(query, userId);
-    return ok(items, { total: items.length });
+    const result = await this.readingService.listArticles(query, userId);
+    return ok(result.items, result.meta);
   }
 
   @Get('articles/:id')
@@ -78,7 +79,8 @@ export class ReadingController {
   @Post('articles/:id/complete')
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RateLimitGuard)
+  @RateLimit({ windowSec: 60, max: 30, keyPrefix: 'reading:complete', byUser: true })
   @ApiOperation({
     summary:
       'Đánh dấu hoàn thành bài đọc, cộng +25 XP, cập nhật Streak & Daily Quest',

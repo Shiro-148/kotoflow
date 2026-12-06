@@ -53,6 +53,10 @@ const HEALTH_TIMEOUT_MS = 1500;
 const AI_REQUEST_TIMEOUT_MS = 45_000;
 const WRITING_CACHE_TTL_SECONDS = 24 * 60 * 60; // 24 hours
 const EXPLAIN_CACHE_TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days
+const MAX_AI_SESSIONS_PER_USER = 50;
+const STARTER_TOKENS_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
+const STARTER_TOKENS_EMPTY_TTL_MS = 10_000; // 10s negative cache if NLP is offline
+const STARTER_TOKENS_CACHE_MAX_ENTRIES = 200;
 
 export function getAiDailyLimit(): number {
   const parsed = Number(process.env.AI_DAILY_LIMIT || 20);
@@ -239,6 +243,10 @@ function unpackStoredSuggestions(raw: unknown): {
 export class AiService {
   private readonly logger = new Logger(AiService.name);
   private healthCache: { mode: AiServiceMode; expiresAt: number } | null = null;
+  private readonly starterTokensCache = new Map<
+    string,
+    { tokens: unknown[]; expiresAt: number }
+  >();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -637,6 +645,44 @@ export class AiService {
     }
   }
 
+  private async getCachedStarterTokens(
+    scenarioKey: string,
+    starterJp: string,
+    targetLevel: AiJlptLevel,
+  ): Promise<unknown[]> {
+    const cacheKey = `${scenarioKey}:${targetLevel}:${sha256Hex(starterJp)}`;
+    const now = Date.now();
+    const cached = this.starterTokensCache.get(cacheKey);
+    if (cached && cached.expiresAt > now) {
+      return cached.tokens;
+    }
+
+    const tokens = await this.tryAnalyzeTokens(starterJp, targetLevel);
+
+    if (this.starterTokensCache.size >= STARTER_TOKENS_CACHE_MAX_ENTRIES) {
+      for (const [key, entry] of this.starterTokensCache.entries()) {
+        if (entry.expiresAt <= now) {
+          this.starterTokensCache.delete(key);
+        }
+      }
+      while (this.starterTokensCache.size >= STARTER_TOKENS_CACHE_MAX_ENTRIES) {
+        const oldestKey = this.starterTokensCache.keys().next().value;
+        if (oldestKey === undefined) break;
+        this.starterTokensCache.delete(oldestKey);
+      }
+    }
+
+    const ttlMs =
+      tokens.length > 0
+        ? STARTER_TOKENS_CACHE_TTL_MS
+        : STARTER_TOKENS_EMPTY_TTL_MS;
+    this.starterTokensCache.set(cacheKey, {
+      tokens,
+      expiresAt: now + ttlMs,
+    });
+    return tokens;
+  }
+
   async createSession(
     userId: string,
     dto: CreateAiSessionDto,
@@ -674,7 +720,11 @@ export class AiService {
       starterSuggestions = unpacked.suggestedReplies;
     }
 
-    const starterTokens = await this.tryAnalyzeTokens(starterJp, jlptLevel);
+    const starterTokens = await this.getCachedStarterTokens(
+      scenarioRow.slug,
+      starterJp,
+      jlptLevel,
+    );
 
     const { session, starterMessage } = await this.prisma.$transaction(
       async (tx) => {
@@ -702,6 +752,22 @@ export class AiService {
             tokenUsage: 0,
           },
         });
+
+        // Auto-prune oldest sessions beyond MAX_AI_SESSIONS_PER_USER (50) to bound per-user storage
+        const excessSessions = await tx.aiSession.findMany({
+          where: { userId },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          skip: MAX_AI_SESSIONS_PER_USER,
+          select: { id: true },
+        });
+        if (excessSessions.length > 0) {
+          await tx.aiSession.deleteMany({
+            where: {
+              userId,
+              id: { in: excessSessions.map((s) => s.id) },
+            },
+          });
+        }
 
         return { session: createdSession, starterMessage: createdStarter };
       },

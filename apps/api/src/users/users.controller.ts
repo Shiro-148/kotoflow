@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { ok } from '../common/api-response';
+import { RateLimit } from '../common/rate-limit.guard';
 import { UpdateUserSettingsDto } from './dto/update-settings.dto';
 import { UsersService } from './users.service';
 
@@ -21,6 +22,7 @@ export class UsersController {
   }
 
   @Patch('me/settings')
+  @RateLimit({ windowSec: 60, max: 20, keyPrefix: 'users:settings', byUser: true })
   @ApiOperation({ summary: 'Cập nhật mục tiêu JLPT, số thẻ mới/ngày, mục tiêu XP, Furigana & múi giờ' })
   async updateSettings(
     @CurrentUser('id') userId: string,

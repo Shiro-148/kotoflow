@@ -32,6 +32,7 @@ import {
 import {
   useAssistant,
   useRegisterAssistantContext,
+  useSuppressAssistant,
 } from '@/components/assistant/assistant-provider';
 import { MascotAvatar } from '@/components/assistant/mascot-art';
 import { RequireAuth } from '@/components/auth-provider';
@@ -227,7 +228,9 @@ function ExamRunnerInner() {
   );
 
   const attemptMode: ExamMode =
-    session?.attempt?.mode === 'practice' ? 'practice' : requestedMode;
+    session?.attempt?.mode === 'practice' || session?.attempt?.mode === 'strict'
+      ? session.attempt.mode
+      : requestedMode;
   const isStrictMode = attemptMode === 'strict';
 
   const examNotes = useExamNotes({
@@ -253,7 +256,7 @@ function ExamRunnerInner() {
     : null;
 
   const assistantContext = useMemo<AssistantContextPayload | null>(() => {
-    if (!session?.exam) return null;
+    if (isStrictMode || !session?.exam) return null;
     if (!currentQuestion) {
       return {
         pageType: 'exam_taking',
@@ -291,6 +294,7 @@ function ExamRunnerInner() {
       spoilerSafe: true,
     };
   }, [
+    isStrictMode,
     session?.exam,
     activeSection?.title,
     activeQuestionIdx,
@@ -298,6 +302,7 @@ function ExamRunnerInner() {
     currentSelectedOptionIndex,
   ]);
 
+  useSuppressAssistant(isStrictMode);
   useRegisterAssistantContext(assistantContext);
 
   // Smart pagination math for Scrollable Exam Mode ('scroll')
@@ -1198,7 +1203,23 @@ function ExamRunnerInner() {
   }
 
   return (
-    <div className="min-h-screen bg-[#FCF9F0] text-[#1E293B] dark:bg-[#141210] dark:text-[#F3EFE6]">
+    <>
+      <div className="kf-exam-print-notice" aria-hidden="true">
+        <div className="max-w-md rounded-2xl border border-[#1E293B] bg-white px-6 py-5 text-center">
+          <p className="text-xs font-extrabold uppercase tracking-wider text-[#57534E]">
+            KotoFlow · JLPT Mock Exam
+          </p>
+          <p className="mt-2 text-sm font-bold text-[#1E293B]">
+            Không hỗ trợ in hoặc xuất PDF trong khi đang làm bài thi thử JLPT.
+          </p>
+        </div>
+      </div>
+
+      <div
+        className="kf-exam-protected min-h-screen bg-[#FCF9F0] text-[#1E293B] dark:bg-[#141210] dark:text-[#F3EFE6]"
+        onCopy={isStrictMode ? (e) => e.preventDefault() : undefined}
+        onCut={isStrictMode ? (e) => e.preventDefault() : undefined}
+      >
       {/* Sticky Calm Exam Header */}
       <header
         ref={headerRef}
@@ -1382,9 +1403,9 @@ function ExamRunnerInner() {
               })}
             </div>
 
-            {/* AI Buddy Summon + Washi & Ink View Mode Segmented Toggle */}
+            {/* AI Buddy Summon (Practice only) + Washi & Ink View Mode Segmented Toggle */}
             <div className="flex shrink-0 flex-wrap items-center gap-2 self-start md:self-auto">
-              <ExamAssistantTriggerButton />
+              {!isStrictMode && <ExamAssistantTriggerButton />}
 
               <div
                 role="group"
@@ -1781,7 +1802,8 @@ function ExamRunnerInner() {
           </div>
         </div>
       </dialog>
-    </div>
+      </div>
+    </>
   );
 }
 

@@ -12,35 +12,45 @@ function extractOrigin(rawUrl: string | undefined): string | null {
 const isProduction = process.env.NODE_ENV === 'production';
 
 const apiOrigin =
-  extractOrigin(process.env.NEXT_PUBLIC_API_URL) ?? 'http://localhost:4000';
+  extractOrigin(process.env.NEXT_PUBLIC_API_URL) ??
+  (isProduction ? null : 'http://localhost:4000');
 const mediaOrigin =
   extractOrigin(process.env.NEXT_PUBLIC_MEDIA_BASE_URL) ?? apiOrigin;
+const extraMediaOrigins = (process.env.NEXT_PUBLIC_EXTRA_MEDIA_ORIGINS ?? '')
+  .split(',')
+  .map((item) => extractOrigin(item.trim()))
+  .filter((origin): origin is string => Boolean(origin));
 
 const connectSources = Array.from(
-  new Set([
-    "'self'",
-    apiOrigin,
-    mediaOrigin,
-    ...(isProduction
-      ? []
-      : [
-          'http://localhost:4000',
-          'http://127.0.0.1:4000',
-          'ws://localhost:3000',
-          'ws://127.0.0.1:3000',
-        ]),
-  ]),
+  new Set(
+    [
+      "'self'",
+      apiOrigin,
+      mediaOrigin,
+      ...(isProduction
+        ? []
+        : [
+            'http://localhost:4000',
+            'http://127.0.0.1:4000',
+            'ws://localhost:3000',
+            'ws://127.0.0.1:3000',
+          ]),
+    ].filter((source): source is string => Boolean(source)),
+  ),
 ).join(' ');
 
 const mediaSources = Array.from(
-  new Set([
-    "'self'",
-    'blob:',
-    'data:',
-    apiOrigin,
-    mediaOrigin,
-    ...(isProduction ? [] : ['http://localhost:4000', 'http://127.0.0.1:4000']),
-  ]),
+  new Set(
+    [
+      "'self'",
+      'blob:',
+      'data:',
+      apiOrigin,
+      mediaOrigin,
+      ...extraMediaOrigins,
+      ...(isProduction ? [] : ['http://localhost:4000', 'http://127.0.0.1:4000']),
+    ].filter((source): source is string => Boolean(source)),
+  ),
 ).join(' ');
 
 const scriptSources = isProduction
@@ -66,6 +76,8 @@ const securityHeaders = [
   { key: 'X-Content-Type-Options', value: 'nosniff' },
   { key: 'X-Frame-Options', value: 'DENY' },
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+  { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
+  { key: 'Cross-Origin-Resource-Policy', value: 'same-site' },
   {
     key: 'Permissions-Policy',
     value: 'camera=(), geolocation=(), microphone=(self)',
@@ -90,6 +102,7 @@ const enableStandaloneOutput =
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  productionBrowserSourceMaps: false,
   ...(enableStandaloneOutput ? { output: 'standalone' as const } : {}),
   transpilePackages: ['@kotoflow/shared-types'],
   onDemandEntries: {

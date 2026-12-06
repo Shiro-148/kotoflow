@@ -1171,6 +1171,7 @@ export function FloatingMascotChat() {
     config,
     updateConfig,
     isOpen,
+    strictExamActive,
     toggleChat,
     closeChat,
     effectiveContext,
@@ -1193,8 +1194,13 @@ export function FloatingMascotChat() {
   const allowedByVisibility =
     config.visibility === 'all' || isStudyRoute(pathname);
   const showFloatingMascot =
-    isAuthenticated && !hiddenRoute && config.enabled && allowedByVisibility;
-  const showChatPanel = isAuthenticated && !hiddenRoute && isOpen;
+    isAuthenticated &&
+    !hiddenRoute &&
+    !strictExamActive &&
+    config.enabled &&
+    allowedByVisibility;
+  const showChatPanel =
+    isAuthenticated && !hiddenRoute && !strictExamActive && isOpen;
 
   // Reset drag offset cleanly when corner position or size changes, or viewport resizes
   useEffect(() => {
@@ -1433,7 +1439,7 @@ export function FloatingMascotChat() {
   // Determine bubble side cleanly based on anchored side
   const isLeftAnchored = config.position === 'left';
 
-  if (!isAuthenticated || hiddenRoute) {
+  if (!isAuthenticated || hiddenRoute || strictExamActive) {
     return null;
   }
 

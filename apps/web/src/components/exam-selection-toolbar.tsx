@@ -211,7 +211,13 @@ export const ExamSelectionToolbar = memo(function ExamSelectionToolbar({
   }, [isStrict, lookupOpen]);
 
   const activeSelection = selection ?? (lookupOpen ? cachedSelection : null);
-  const isOpen = Boolean(activeSelection);
+  const showCopyBtn = !isStrict;
+  const showQuickLookupBtn = !isStrict && Boolean(activeSelection?.canQuickLookup);
+  const showPinActions = Boolean(activeSelection?.canPin);
+  const showDirectSrsBtn = !isStrict && showPinActions && Boolean(onSaveSingleSrs);
+  const isOpen = Boolean(
+    activeSelection && (showCopyBtn || showQuickLookupBtn || showPinActions),
+  );
 
   const closeAll = useCallback(() => {
     setLookupOpen(false);
@@ -437,7 +443,7 @@ export const ExamSelectionToolbar = memo(function ExamSelectionToolbar({
   };
 
   const handleCopy = async () => {
-    if (!activeSelection) return;
+    if (isStrict || !activeSelection) return;
     const ok = await copyTextResilient(activeSelection.rawText || activeSelection.text);
     if (ok) {
       setCopied(true);
@@ -594,10 +600,6 @@ export const ExamSelectionToolbar = memo(function ExamSelectionToolbar({
         maxWidth: 'calc(100vw - 16px)',
         zIndex: 60,
       };
-
-  const showQuickLookupBtn = !isStrict && Boolean(activeSelection?.canQuickLookup);
-  const showPinActions = Boolean(activeSelection?.canPin);
-  const showDirectSrsBtn = !isStrict && showPinActions && Boolean(onSaveSingleSrs);
 
   const posLabel = lookupResult?.pos
     ? POS_LABELS_VI[lookupResult.pos.toLowerCase()] ||
@@ -892,20 +894,22 @@ export const ExamSelectionToolbar = memo(function ExamSelectionToolbar({
                 isFinePointer ? '' : 'w-full justify-between px-2 py-2'
               }`}
             >
-              {/* 1. Resilient Copy (works for any length & mode) */}
-              <button
-                type="button"
-                data-copied={copied ? 'true' : 'false'}
-                onClick={() => void handleCopy()}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-extrabold transition-[background-color,color] duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] ${
-                  copied
-                    ? 'bg-[#059669] text-white'
-                    : 'bg-white/10 text-white hover:bg-white/20'
-                }`}
-              >
-                {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                <span>{copied ? 'Đã chép' : 'Sao chép'}</span>
-              </button>
+              {/* 1. Resilient Copy (Practice & Review only; hidden in Strict exam mode) */}
+              {showCopyBtn && (
+                <button
+                  type="button"
+                  data-copied={copied ? 'true' : 'false'}
+                  onClick={() => void handleCopy()}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-extrabold transition-[background-color,color] duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] ${
+                    copied
+                      ? 'bg-[#059669] text-white'
+                      : 'bg-white/10 text-white hover:bg-white/20'
+                  }`}
+                >
+                  {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                  <span>{copied ? 'Đã chép' : 'Sao chép'}</span>
+                </button>
+              )}
 
               {/* 2. Practice & Review ONLY: Quick Lookup */}
               {showQuickLookupBtn && (

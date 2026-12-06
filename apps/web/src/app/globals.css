@@ -1026,3 +1026,24 @@ dialog:modal::backdrop {
     outline-offset: 2px;
   }
 }
+
+/* Print / Save-as-PDF Protection for Active JLPT Mock Exam Sessions */
+.kf-exam-print-notice {
+  display: none;
+}
+
+@media print {
+  .kf-exam-protected {
+    display: none !important;
+  }
+
+  .kf-exam-print-notice {
+    display: flex !important;
+    align-items: center;
+    justify-content: center;
+    min-height: 60vh;
+    padding: 2rem;
+    background: #FFFFFF;
+    color: #1E293B;
+  }
+}

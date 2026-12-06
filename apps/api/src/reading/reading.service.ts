@@ -44,6 +44,12 @@ const SHADOWING_DAILY_XP_CAP = 150;
 const SHADOWING_MAX_DURATION_SECONDS = 1800;
 const SHADOWING_MAX_SENTENCES_PER_SESSION = 200;
 const NLP_TIMEOUT_MS = 15_000;
+const GUEST_PREVIEW_ARTICLE_LIMIT = 24;
+const GUEST_PREVIEW_SENTENCE_COUNT = 3;
+const GUEST_PREVIEW_RAW_CHARS = 180;
+const GUEST_PREVIEW_FALLBACK_TOKEN_LIMIT = 40;
+const MAX_READING_LIST_PAGE = 100;
+const MAX_READING_LIST_LIMIT = 100;
 
 interface LazyHydrationResult {
   article: ReadingArticle;
@@ -134,7 +140,15 @@ export class ReadingService {
   async listArticles(
     query: ListArticlesQueryDto,
     userId?: string,
-  ): Promise<ReadingArticleSummaryDto[]> {
+  ): Promise<{
+    items: ReadingArticleSummaryDto[];
+    meta: {
+      total: number;
+      page?: number;
+      limit?: number;
+      isPreview?: boolean;
+    };
+  }> {
     const where: Prisma.ReadingArticleWhereInput = {
       isPublished: true,
       ...(query.level ? { jlptLevel: query.level } : {}),
@@ -143,7 +157,7 @@ export class ReadingService {
     };
 
     // Explicit select excludes heavy tokensJson, sentencesJson, and rawContent blobs
-    const articles = await this.prisma.readingArticle.findMany({
+    const allArticles = await this.prisma.readingArticle.findMany({
       where,
       orderBy: [{ createdAt: 'asc' }],
       select: {
@@ -158,6 +172,34 @@ export class ReadingService {
         createdAt: true,
       },
     });
+
+    allArticles.sort((a, b) => {
+      const levelDiff =
+        (LEVEL_RANK[this.normalizeJlptLevel(a.jlptLevel)] ?? 99) -
+        (LEVEL_RANK[this.normalizeJlptLevel(b.jlptLevel)] ?? 99);
+      if (levelDiff !== 0) return levelDiff;
+      return a.createdAt.getTime() - b.createdAt.getTime();
+    });
+
+    // Guests only receive a bounded preview pool (max 24 articles, no audioUrl)
+    const accessibleArticles = userId
+      ? allArticles
+      : allArticles.slice(0, GUEST_PREVIEW_ARTICLE_LIMIT);
+
+    const hasPagination =
+      query.page !== undefined || query.limit !== undefined;
+    const page = Math.min(MAX_READING_LIST_PAGE, Math.max(1, query.page ?? 1));
+    const requestedLimit = Math.min(
+      MAX_READING_LIST_LIMIT,
+      Math.max(1, query.limit ?? GUEST_PREVIEW_ARTICLE_LIMIT),
+    );
+    const effectiveLimit = userId
+      ? requestedLimit
+      : Math.min(GUEST_PREVIEW_ARTICLE_LIMIT, requestedLimit);
+
+    const articles = hasPagination
+      ? accessibleArticles.slice((page - 1) * effectiveLimit, page * effectiveLimit)
+      : accessibleArticles;
 
     const articleIds = articles.map((a) => a.id);
     const sentenceMetaMap = new Map<
@@ -247,23 +289,23 @@ export class ReadingService {
         jlptLevel: this.normalizeJlptLevel(article.jlptLevel),
         topic: article.topic,
         contentFormat: this.normalizeContentFormat(article.contentFormat),
-        audioUrl: article.audioUrl,
+        audioUrl: userId ? article.audioUrl : null,
         wordCount: article.wordCount,
         sentenceCount: meta?.sentenceCount ?? 0,
-        durationMs: meta?.durationMs ?? null,
+        durationMs: userId ? (meta?.durationMs ?? null) : null,
         createdAt: article.createdAt.toISOString(),
         userProgress: progress,
       };
     });
 
-    mapped.sort((a, b) => {
-      const levelDiff =
-        (LEVEL_RANK[a.jlptLevel] ?? 99) - (LEVEL_RANK[b.jlptLevel] ?? 99);
-      if (levelDiff !== 0) return levelDiff;
-      return a.createdAt.localeCompare(b.createdAt);
-    });
-
-    return mapped;
+    return {
+      items: mapped,
+      meta: {
+        total: accessibleArticles.length,
+        ...(hasPagination ? { page, limit: effectiveLimit } : {}),
+        ...(!userId ? { isPreview: true } : {}),
+      },
+    };
   }
 
   async getArticle(
@@ -314,7 +356,8 @@ export class ReadingService {
       sentences.length === 0 ||
       sentences.some((s) => !Array.isArray(s.tokens) || s.tokens.length === 0);
 
-    if (needsLazyAnalysis) {
+    // Never trigger SudachiPy NLP + DB hydration writes for unauthenticated requests
+    if (userId && needsLazyAnalysis) {
       const hydrated = await this.tryLazyHydrateArticleDeduped(
         article,
         sentences,
@@ -326,17 +369,53 @@ export class ReadingService {
       }
     }
 
-    const userProgress: ReadingUserProgressDto | null = userId
-      ? existingProgress
-        ? this.serializeProgress(existingProgress)
-        : {
-            status: 'not_started',
-            savedWordsCount: 0,
-            lastPositionMs: 0,
-            shadowingCount: 0,
-            completedAt: null,
-          }
-      : null;
+    if (!userId) {
+      const previewSentences = sentences.slice(0, GUEST_PREVIEW_SENTENCE_COUNT);
+      const sentenceTokens = previewSentences.flatMap((s) =>
+        Array.isArray(s.tokens) ? s.tokens : [],
+      );
+      const previewTokens =
+        sentenceTokens.length > 0
+          ? sentenceTokens
+          : tokens.slice(0, GUEST_PREVIEW_FALLBACK_TOKEN_LIMIT);
+
+      const previewSourceText =
+        previewSentences.length > 0
+          ? previewSentences.map((s) => s.text).join('\n')
+          : article.rawContent;
+      const previewRawContent =
+        previewSourceText.length > GUEST_PREVIEW_RAW_CHARS
+          ? `${previewSourceText.slice(0, GUEST_PREVIEW_RAW_CHARS).trimEnd()}…`
+          : previewSourceText;
+
+      return {
+        id: article.id,
+        title: article.title,
+        titleVi: article.titleVi,
+        jlptLevel: this.normalizeJlptLevel(article.jlptLevel),
+        topic: article.topic,
+        contentFormat: this.normalizeContentFormat(article.contentFormat),
+        rawContent: previewRawContent,
+        tokensJson: previewTokens,
+        sentencesJson: previewSentences,
+        audioUrl: null,
+        wordCount: article.wordCount,
+        durationMs: null,
+        createdAt: article.createdAt.toISOString(),
+        userProgress: null,
+        isPreview: true,
+      };
+    }
+
+    const userProgress: ReadingUserProgressDto = existingProgress
+      ? this.serializeProgress(existingProgress)
+      : {
+          status: 'not_started',
+          savedWordsCount: 0,
+          lastPositionMs: 0,
+          shadowingCount: 0,
+          completedAt: null,
+        };
 
     return {
       id: article.id,
@@ -353,6 +432,7 @@ export class ReadingService {
       durationMs: this.computeDurationMs(sentences),
       createdAt: article.createdAt.toISOString(),
       userProgress,
+      isPreview: false,
     };
   }
 

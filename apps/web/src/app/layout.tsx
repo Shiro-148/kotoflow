@@ -31,6 +31,16 @@ export const metadata: Metadata = {
   title: 'KotoFlow — Học Tiếng Nhật Chuẩn JLPT N5–N2',
   description:
     'Nền tảng web học tiếng Nhật tích hợp FSRS-5, Japanese NLP (SudachiPy), Shadowing Studio và AI Tutor.',
+  robots: {
+    index: true,
+    follow: true,
+    nocache: false,
+    googleBot: {
+      index: true,
+      follow: true,
+      noimageindex: true,
+    },
+  },
 };
 
 const THEME_INIT_SCRIPT = `(function(){try{var k='kotoflow-color-scheme',s=localStorage.getItem(k),v=(s==='light'||s==='dark')?s:null,m=document.querySelector('meta[name="color-scheme"]'),r=document.documentElement;if(m)m.setAttribute('content',v||'light dark');if(v){r.dataset.theme=v;}else{delete r.dataset.theme;}var d=v?v==='dark':window.matchMedia('(prefers-color-scheme: dark)').matches;r.classList.toggle('dark',d);}catch(e){}})();`;

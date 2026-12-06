@@ -67,6 +67,7 @@ export interface AssistantConfigContextValue {
 
 export interface AssistantRuntimeContextValue {
   isOpen: boolean;
+  strictExamActive: boolean;
   openChat: () => void;
   closeChat: () => void;
   toggleChat: () => void;
@@ -102,6 +103,11 @@ type RegisterPageContextFn = (
   ctx: AssistantContextPayload | null,
 ) => void;
 
+type SetStrictExamSuppressionFn = (
+  sourceId: string,
+  suppressed: boolean,
+) => void;
+
 const AssistantConfigContext = createContext<AssistantConfigContextValue | null>(
   null,
 );
@@ -109,6 +115,8 @@ const AssistantRuntimeContext =
   createContext<AssistantRuntimeContextValue | null>(null);
 const AssistantPageContextSetterContext =
   createContext<RegisterPageContextFn | null>(null);
+const AssistantSuppressionSetterContext =
+  createContext<SetStrictExamSuppressionFn | null>(null);
 
 const MAX_STORED_MESSAGES = 40;
 const MAX_HISTORY_MESSAGES = 10;
@@ -301,6 +309,10 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
 
   // Page context state (registered by active route + optional pinned override from openWithPrompt)
   const activeSourceIdRef = useRef<string | null>(null);
+  const suppressionSourcesRef = useRef<Set<string>>(new Set());
+  const [strictExamActive, setStrictExamActive] = useState(false);
+  const strictExamActiveRef = useRef(false);
+  strictExamActiveRef.current = strictExamActive;
   const [registeredContext, setRegisteredContext] =
     useState<AssistantContextPayload | null>(null);
   const [overrideContext, setOverrideContext] =
@@ -399,7 +411,7 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
 
     if (prevUserId !== currentUserId) {
       cancelInFlightSend();
-      if (prevUserId && !currentUserId) {
+      if (prevUserId && prevUserId !== currentUserId) {
         removeSessionMessages(prevUserId);
         clearStoredAssistantConfig(prevUserId);
         clearLegacyAssistantConfig();
@@ -495,6 +507,28 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
+  // Stable strict-exam suppression dispatcher (auto-closes and hides AI buddy during Strict JLPT exams)
+  const setStrictExamSuppression = useCallback<SetStrictExamSuppressionFn>(
+    (sourceId, suppressed) => {
+      if (suppressed) {
+        suppressionSourcesRef.current.add(sourceId);
+      } else {
+        suppressionSourcesRef.current.delete(sourceId);
+      }
+      const nextActive = suppressionSourcesRef.current.size > 0;
+      if (nextActive !== strictExamActiveRef.current) {
+        strictExamActiveRef.current = nextActive;
+        setStrictExamActive(nextActive);
+        if (nextActive) {
+          cancelInFlightSend();
+          setIsOpen(false);
+          setOverrideContext(null);
+        }
+      }
+    },
+    [cancelInFlightSend],
+  );
+
   // Update assistant config locally & optionally debounce-sync to backend
   const updateConfig = useCallback(
     (
@@ -535,9 +569,18 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
-  const openChat = useCallback(() => setIsOpen(true), []);
+  const openChat = useCallback(() => {
+    if (strictExamActiveRef.current) return;
+    setIsOpen(true);
+  }, []);
   const closeChat = useCallback(() => setIsOpen(false), []);
-  const toggleChat = useCallback(() => setIsOpen((prev) => !prev), []);
+  const toggleChat = useCallback(() => {
+    if (strictExamActiveRef.current) {
+      setIsOpen(false);
+      return;
+    }
+    setIsOpen((prev) => !prev);
+  }, []);
 
   const detachContext = useCallback(() => setDetachedContext(true), []);
   const reattachContext = useCallback(() => setDetachedContext(false), []);
@@ -557,6 +600,7 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
 
   const sendMessage = useCallback(
     async (text: string, options?: SendAssistantMessageOptions) => {
+      if (strictExamActiveRef.current) return;
       const trimmed = text.trim();
       if (!trimmed || sendingRef.current) return;
 
@@ -710,6 +754,7 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
 
   const openWithPrompt = useCallback(
     (prompt?: string, contextOverride?: AssistantContextPayload) => {
+      if (strictExamActiveRef.current) return;
       if (contextOverride) {
         setOverrideContext(contextOverride);
         setDetachedContext(false);
@@ -738,6 +783,7 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
   const runtimeValue = useMemo<AssistantRuntimeContextValue>(
     () => ({
       isOpen,
+      strictExamActive,
       openChat,
       closeChat,
       toggleChat,
@@ -760,6 +806,7 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
     }),
     [
       isOpen,
+      strictExamActive,
       openChat,
       closeChat,
       toggleChat,
@@ -782,13 +829,15 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <AssistantPageContextSetterContext.Provider value={registerPageContext}>
-      <AssistantConfigContext.Provider value={configValue}>
-        <AssistantRuntimeContext.Provider value={runtimeValue}>
-          {children}
-        </AssistantRuntimeContext.Provider>
-      </AssistantConfigContext.Provider>
-    </AssistantPageContextSetterContext.Provider>
+    <AssistantSuppressionSetterContext.Provider value={setStrictExamSuppression}>
+      <AssistantPageContextSetterContext.Provider value={registerPageContext}>
+        <AssistantConfigContext.Provider value={configValue}>
+          <AssistantRuntimeContext.Provider value={runtimeValue}>
+            {children}
+          </AssistantRuntimeContext.Provider>
+        </AssistantConfigContext.Provider>
+      </AssistantPageContextSetterContext.Provider>
+    </AssistantSuppressionSetterContext.Provider>
   );
 }
 
@@ -835,4 +884,21 @@ export function useRegisterAssistantContext(
       register(sourceId, null);
     };
   }, [register, sourceId]);
+}
+
+export function useSuppressAssistant(suppressed: boolean): void {
+  const setSuppression = useContext(AssistantSuppressionSetterContext);
+  const sourceId = useId();
+
+  useEffect(() => {
+    if (!setSuppression) return;
+    setSuppression(sourceId, suppressed);
+  }, [setSuppression, sourceId, suppressed]);
+
+  useEffect(() => {
+    if (!setSuppression) return;
+    return () => {
+      setSuppression(sourceId, false);
+    };
+  }, [setSuppression, sourceId]);
 }

@@ -56,12 +56,13 @@ services:
     restart: unless-stopped
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
+    # Use volatile-lru so non-TTL keys are never evicted while short-TTL caches remain bounded
     command:
       - sh
       - -c
       - >-
         umask 077 &&
-        printf 'appendonly yes\nrequirepass "%s"\nmaxmemory %s\nmaxmemory-policy allkeys-lru\n' "$$REDIS_PASSWORD" "${REDIS_MAXMEMORY:-256mb}" > /tmp/redis.conf &&
+        printf 'appendonly yes\nrequirepass "%s"\nmaxmemory %s\nmaxmemory-policy volatile-lru\n' "$$REDIS_PASSWORD" "${REDIS_MAXMEMORY:-256mb}" > /tmp/redis.conf &&
         chown redis:redis /tmp/redis.conf &&
         chown -R redis:redis /data &&
         exec su-exec redis redis-server /tmp/redis.conf
@@ -138,18 +139,20 @@ services:
       NODE_ENV: production
       API_PORT: 4000
       TRUST_PROXY: "true"
+      TRUST_PROXY_HOPS: "${TRUST_PROXY_HOPS:-1}"
       ENABLE_SWAGGER: ${ENABLE_SWAGGER:-false}
       DATABASE_URL: postgresql://${POSTGRES_USER:-kotoflow}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-kotoflow}?schema=public
       REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379
       AI_NLP_URL: http://ai-nlp:8000
       INTERNAL_API_KEY: ${INTERNAL_API_KEY:?INTERNAL_API_KEY is required}
+      MEDIA_SIGNING_SECRET: ${MEDIA_SIGNING_SECRET:-}
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET is required}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET is required}
       CORS_ORIGIN: ${CORS_ORIGIN:?CORS_ORIGIN is required}
       MEDIA_DIR: /app/data/media
       AI_DAILY_LIMIT: ${AI_DAILY_LIMIT:-20}
     volumes:
-      - media_data:/app/data/media
+      - media_data:/app/data/media:ro
     networks:
       - kotoflow_internal
     cap_drop:

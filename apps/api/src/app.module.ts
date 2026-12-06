@@ -1,9 +1,11 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { APP_GUARD } from '@nestjs/core';
 import { AdminModule } from './admin/admin.module';
 import { AiModule } from './ai/ai.module';
 import { AuthModule } from './auth/auth.module';
 import { PrismaModule } from './common/prisma.module';
+import { RateLimitGuard } from './common/rate-limit.guard';
 import { CurriculumModule } from './curriculum/curriculum.module';
 import { DictionaryModule } from './dictionary/dictionary.module';
 import { ExamsModule } from './exams/exams.module';
@@ -30,5 +32,11 @@ import { UsersModule } from './users/users.module';
     AdminModule,
   ],
   controllers: [HealthController, OverviewController],
+  providers: [
+    {
+      provide: APP_GUARD,
+      useExisting: RateLimitGuard,
+    },
+  ],
 })
 export class AppModule {}

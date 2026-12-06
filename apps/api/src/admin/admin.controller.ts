@@ -12,6 +12,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { ok } from '../common/api-response';
+import { RateLimit } from '../common/rate-limit.guard';
 import { Roles, RolesGuard } from '../common/roles.guard';
 import { AdminService } from './admin.service';
 import {
@@ -24,6 +25,7 @@ import {
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles('admin')
+@RateLimit({ windowSec: 60, max: 40, keyPrefix: 'admin:api', byUser: true })
 @Controller('admin')
 export class AdminController {
   constructor(private readonly adminService: AdminService) {}

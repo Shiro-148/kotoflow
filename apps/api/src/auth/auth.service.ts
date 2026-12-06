@@ -1,11 +1,13 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import type { AssistantConfig } from '@kotoflow/shared-types';
+import { Prisma } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { createHash, randomBytes, randomUUID } from 'crypto';
 import { ApiException } from '../common/http-exception.filter';
 import { PrismaService } from '../prisma/prisma.service';
 import { normalizeStoredAssistantConfig } from '../users/users.service';
+import { AuthRevocationService } from './auth-revocation.service';
 import { getJwtAccessSecret } from './auth-secrets';
 import type { JwtPayload } from './auth.types';
 import type { LoginDto, RegisterDto } from './dto/auth.dto';
@@ -42,6 +44,7 @@ export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
+    private readonly authRevocation: AuthRevocationService,
   ) {}
 
   async register(dto: RegisterDto) {
@@ -60,35 +63,53 @@ export class AuthService {
     const currentLevel = dto.currentLevel || 'N5';
     const targetLevel = dto.targetLevel || (currentLevel === 'N5' ? 'N4' : currentLevel);
 
-    const user = await this.prisma.$transaction(async (tx) => {
-      const created = await tx.user.create({
-        data: {
-          email,
-          passwordHash,
-          role: 'learner',
-          profile: {
-            create: {
-              displayName,
-              currentLevel,
-              targetLevel,
-              dailyNewCards: 15,
-              dailyXpGoal: 50,
-              furiganaMode: 'above_level',
-              timezone: 'Asia/Ho_Chi_Minh',
+    let user;
+    try {
+      user = await this.prisma.$transaction(async (tx) => {
+        const created = await tx.user.create({
+          data: {
+            email,
+            passwordHash,
+            role: 'learner',
+            profile: {
+              create: {
+                displayName,
+                currentLevel,
+                targetLevel,
+                dailyNewCards: 15,
+                dailyXpGoal: 50,
+                furiganaMode: 'above_level',
+                timezone: 'Asia/Ho_Chi_Minh',
+              },
+            },
+            srsDecks: {
+              create: {
+                name: 'Bộ thẻ chính JLPT N5–N2',
+                isDefault: true,
+                requestRetention: 0.9,
+              },
             },
           },
-          srsDecks: {
-            create: {
-              name: 'Bộ thẻ chính JLPT N5–N2',
-              isDefault: true,
-              requestRetention: 0.9,
-            },
-          },
-        },
-        include: { profile: true },
+          include: { profile: true },
+        });
+        return created;
       });
-      return created;
-    });
+    } catch (err) {
+      const isUniqueViolation =
+        (err instanceof Prisma.PrismaClientKnownRequestError &&
+          err.code === 'P2002') ||
+        (typeof err === 'object' &&
+          err !== null &&
+          (err as { code?: unknown }).code === 'P2002');
+      if (isUniqueViolation) {
+        throw new ApiException(
+          'AUTH_002',
+          'Email đã tồn tại trong hệ thống',
+          HttpStatus.CONFLICT,
+        );
+      }
+      throw err;
+    }
 
     const tokens = await this.issueTokenPair(user.id, user.email, user.role);
     return {
@@ -125,11 +146,11 @@ export class AuthService {
 
     const now = new Date();
     if (user.lockedUntil && user.lockedUntil > now) {
+      await bcrypt.compare(dto.password, DUMMY_BCRYPT_HASH);
       throw new ApiException(
         'AUTH_004',
         'Tài khoản tạm khóa do đăng nhập sai nhiều lần. Vui lòng thử lại sau 15 phút.',
         HttpStatus.LOCKED,
-        { lockedUntil: user.lockedUntil.toISOString() },
       );
     }
 
@@ -162,7 +183,6 @@ export class AuthService {
           'AUTH_004',
           'Tài khoản tạm khóa do đăng nhập sai nhiều lần. Vui lòng thử lại sau 15 phút.',
           HttpStatus.LOCKED,
-          { lockedUntil: updatedLockedUntil.toISOString() },
         );
       }
 
@@ -191,7 +211,6 @@ export class AuthService {
           'AUTH_004',
           'Tài khoản tạm khóa do đăng nhập sai nhiều lần. Vui lòng thử lại sau 15 phút.',
           HttpStatus.LOCKED,
-          { lockedUntil: rechecked.lockedUntil.toISOString() },
         );
       }
       throw new ApiException(
@@ -255,12 +274,16 @@ export class AuthService {
 
     const now = new Date();
 
-    // Reuse detection: token was already revoked -> revoke entire family
+    // Reuse detection: token was already revoked -> revoke entire family & invalidate existing access tokens
     if (stored.revokedAt !== null) {
       await this.prisma.refreshToken.updateMany({
         where: { familyId: stored.familyId, revokedAt: null },
         data: { revokedAt: now },
       });
+      await this.authRevocation.revokeUserTokensBefore(
+        stored.userId,
+        Date.now(),
+      );
       throw new ApiException(
         'AUTH_001',
         'Phát hiện tái sử dụng Refresh Token. Toàn bộ phiên đã bị thu hồi.',
@@ -309,6 +332,10 @@ export class AuthService {
     });
 
     if (!claimed) {
+      await this.authRevocation.revokeUserTokensBefore(
+        stored.userId,
+        Date.now(),
+      );
       throw new ApiException(
         'AUTH_001',
         'Phát hiện tái sử dụng Refresh Token. Toàn bộ phiên đã bị thu hồi.',
@@ -329,7 +356,32 @@ export class AuthService {
     };
   }
 
-  async logout(rawRefreshToken: string | undefined) {
+  async logout(
+    rawRefreshToken: string | undefined,
+    rawAccessToken?: string | undefined,
+  ) {
+    if (rawAccessToken) {
+      try {
+        const payload = await this.jwtService.verifyAsync<JwtPayload>(
+          rawAccessToken,
+          {
+            secret: getJwtAccessSecret(),
+            algorithms: ['HS256'],
+          },
+        );
+        if (payload?.jti) {
+          const nowSec = Math.floor(Date.now() / 1000);
+          const ttlSec =
+            typeof payload.exp === 'number' && payload.exp > nowSec
+              ? Math.max(60, payload.exp - nowSec + 60)
+              : 960;
+          await this.authRevocation.revokeJti(payload.jti, ttlSec);
+        }
+      } catch {
+        // Ignore invalid/expired access token during logout
+      }
+    }
+
     if (!rawRefreshToken) {
       return { loggedOut: true };
     }
@@ -369,7 +421,20 @@ export class AuthService {
   }
 
   private async signAccessToken(payload: JwtPayload): Promise<string> {
-    return this.jwtService.signAsync(payload, {
+    const currentBeforeMs = await this.authRevocation.getUserTokensBeforeMs(
+      payload.sub,
+    );
+    const nowMs = Date.now();
+    const iatMs =
+      currentBeforeMs !== null ? Math.max(nowMs, currentBeforeMs + 1) : nowMs;
+    const tokenPayload: JwtPayload = {
+      sub: payload.sub,
+      email: payload.email,
+      role: payload.role,
+      jti: payload.jti ?? randomUUID(),
+      iatMs: payload.iatMs ?? iatMs,
+    };
+    return this.jwtService.signAsync(tokenPayload, {
       secret: getJwtAccessSecret(),
       expiresIn: '15m',
       algorithm: 'HS256',

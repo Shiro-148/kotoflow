@@ -1679,19 +1679,7 @@ export function RoleplayShadowingPanel() {
           <div className="mt-3.5 flex items-start gap-2.5 rounded-xl border-[1.5px] border-[#D97706]/50 bg-[#FBF2D5] px-3.5 py-2.5 text-xs font-semibold leading-relaxed text-[#78350F] sm:px-4 dark:border-amber-700/60 dark:bg-[#26221E] dark:text-amber-200">
             <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#B45309] dark:text-amber-400" />
             <span className="min-w-0 break-words">
-              Đang chạy chế độ Demo (SudachiPy nội bộ) — khi bạn thêm{' '}
-              <code className="break-all rounded border border-[#D97706]/30 bg-white px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#1E293B] dark:border-amber-700/50 dark:bg-[#1D1A17] dark:text-[#F3EFE6]">
-                DEEPSEEK_API_KEY
-              </code>{' '}
-              hoặc{' '}
-              <code className="break-all rounded border border-[#D97706]/30 bg-white px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#1E293B] dark:border-amber-700/50 dark:bg-[#1D1A17] dark:text-[#F3EFE6]">
-                GEMINI_API_KEY
-              </code>{' '}
-              vào{' '}
-              <code className="break-all rounded border border-[#D97706]/30 bg-white px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#1E293B] dark:border-amber-700/50 dark:bg-[#1D1A17] dark:text-[#F3EFE6]">
-                apps/ai-nlp/.env
-              </code>{' '}
-              — AI thật sẽ tự kích hoạt.
+              Chế độ Demo thông minh đang bật — phản hồi hội thoại được tạo cục bộ bằng công cụ phân tích tiếng Nhật.
             </span>
           </div>
         )}

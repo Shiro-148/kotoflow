@@ -14,6 +14,8 @@ import {
   Flame,
   Headphones,
   Loader2,
+  Lock,
+  LogIn,
   MessageCircle,
   Mic,
   Pause,
@@ -470,7 +472,7 @@ const ReadingSentenceRow = memo(function ReadingSentenceRow({
 export default function ReadingStudioPage() {
   const params = useParams<{ id: string }>();
   const articleId = typeof params?.id === 'string' ? params.id : '';
-  const { user, isAuthenticated, refreshUser } = useAuth();
+  const { user, isAuthenticated, isLoading: authLoading, refreshUser } = useAuth();
   const queryClient = useQueryClient();
 
   // Reader appearance controls
@@ -539,12 +541,14 @@ export default function ReadingStudioPage() {
   }, [user?.furiganaMode]);
 
   const articleQuery = useQuery({
-    queryKey: ['reading', 'article', articleId],
+    queryKey: ['reading', 'article', articleId, user?.id ?? 'guest'],
     queryFn: () => readingApi.getArticle(articleId),
-    enabled: Boolean(articleId),
+    enabled: Boolean(articleId) && !authLoading,
   });
 
   const article = articleQuery.data;
+  const isGuestPreview = Boolean(article?.isPreview);
+  const loginReturnHref = `/login?next=/reading/${encodeURIComponent(articleId)}`;
 
   const assistantContext = useMemo<AssistantContextPayload | null>(() => {
     if (!article) return null;
@@ -1271,7 +1275,7 @@ export default function ReadingStudioPage() {
   return (
     <div className="min-h-[calc(100dvh-4.1rem)] bg-[#FCF9F0] text-[#1E293B] dark:bg-[#141210] dark:text-[#F3EFE6]">
       <main className="mx-auto max-w-6xl px-4 py-5 sm:px-6 sm:py-6">
-        {articleQuery.isLoading ? (
+        {authLoading || articleQuery.isLoading ? (
           <div className="space-y-4">
             <div className="h-24 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white dark:border-[#36302A] dark:bg-[#2F2A24]" />
             <div className="h-36 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-[#FBF2D5] dark:border-[#36302A] dark:bg-[#26221E]" />
@@ -1457,7 +1461,7 @@ export default function ReadingStudioPage() {
                   }}
                   onError={() =>
                     setAudioLoadError(
-                      'Không tải được tệp âm thanh MP3 cho bài này. Kiểm tra NestJS static /media.',
+                      'Không tải được tệp âm thanh cho bài đọc này lúc này. Vui lòng thử tải lại trang.',
                     )
                   }
                   onTimeUpdate={handleAudioTimeUpdate}
@@ -1729,7 +1733,23 @@ export default function ReadingStudioPage() {
               ) : null}
 
               {/* Graceful Mic / Audio Warnings */}
-              {(micError || audioLoadError || !resolvedAudioUrl) && (
+              {isGuestPreview && !resolvedAudioUrl && !micError && !audioLoadError ? (
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[#1E293B]/25 bg-white px-3 py-2 text-xs font-semibold text-[#1E293B] dark:border-[#5C5349] dark:bg-[#1D1A17] dark:text-[#F3EFE6]">
+                  <span className="flex min-w-0 flex-1 items-start gap-2 break-words">
+                    <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[#92400E] dark:text-amber-400" />
+                    <span>
+                      Bạn đang xem bản đọc thử — đăng nhập để mở khóa âm thanh bản xứ và trọn bộ Shadowing Studio.
+                    </span>
+                  </span>
+                  <Link
+                    href={loginReturnHref}
+                    className="inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-lg border border-[#1E293B] bg-[#FACC15] px-2.5 py-1 text-[11px] font-extrabold text-[#1E293B] transition-colors duration-150 hover:bg-[#FDE047] dark:border-[#5C5349]"
+                  >
+                    <LogIn className="h-3 w-3 shrink-0" />
+                    <span>Đăng nhập</span>
+                  </Link>
+                </div>
+              ) : (micError || audioLoadError || !resolvedAudioUrl) && (
                 <div className="mt-2.5 flex items-start gap-2 rounded-xl border border-[#1E293B]/25 bg-white px-3 py-2 text-xs font-semibold text-[#92400E] dark:border-[#5C5349] dark:bg-[#1D1A17] dark:text-amber-300">
                   <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#DC2626] dark:text-red-400" />
                   <span className="min-w-0 break-words">
@@ -1810,6 +1830,47 @@ export default function ReadingStudioPage() {
                     );
                   })}
                 </div>
+
+                {/* Guest Preview Unlock Banner */}
+                {isGuestPreview && (
+                  <div className="mt-5 rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FBF2D5] p-4 shadow-[3px_3px_0_#1E293B] sm:p-5 dark:border-[#5C5349] dark:bg-[#2D2516] dark:shadow-[3px_3px_0_#070605]">
+                    <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="min-w-0 space-y-1.5">
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-[#1E293B]/30 bg-white px-2.5 py-0.5 text-[11px] font-extrabold text-[#92400E] dark:border-[#5C5349] dark:bg-[#1D1A17] dark:text-[#FACC15]">
+                          <Lock className="h-3 w-3 shrink-0" />
+                          <span>
+                            Bản đọc thử
+                            {typeof article.sentenceCount === 'number' &&
+                            article.sentenceCount > sentences.length
+                              ? ` · ${sentences.length}/${article.sentenceCount} câu đầu`
+                              : ` · ${sentences.length} câu đầu`}
+                          </span>
+                        </span>
+                        <h3 className="text-sm font-extrabold text-[#1E293B] sm:text-base dark:text-[#F3EFE6]">
+                          Đăng nhập để mở khóa toàn bộ bài đọc &amp; Shadowing Studio
+                        </h3>
+                        <p className="text-xs leading-relaxed text-[#57534E] dark:text-[#B5AEA4]">
+                          Mở khóa trọn vẹn đoạn văn, nghe âm thanh chuẩn bản xứ, luyện lặp câu Echo, ghi âm nhại giọng và lưu từ vựng vào bộ thẻ FSRS-5.
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 flex-wrap items-center gap-2 sm:flex-col sm:items-stretch">
+                        <Link
+                          href={loginReturnHref}
+                          className="kf-btn-ink inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap px-4 py-2 text-xs font-extrabold sm:flex-none"
+                        >
+                          <LogIn className="h-3.5 w-3.5 shrink-0" />
+                          <span>Đăng nhập ngay</span>
+                        </Link>
+                        <Link
+                          href="/register"
+                          className="kf-btn-outline inline-flex min-h-[40px] flex-1 items-center justify-center whitespace-nowrap px-4 py-2 text-xs font-extrabold sm:flex-none"
+                        >
+                          Đăng ký miễn phí
+                        </Link>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </section>
 
               {/* RIGHT: Dictionary Lookup & Sentence Mining Panel (Desktop sticky) */}

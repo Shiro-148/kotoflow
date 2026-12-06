@@ -12,45 +12,8 @@ import {
   Play,
   Sparkles,
   X,
-  XCircle,
 } from 'lucide-react';
 import { ThemeToggleButton } from '@/components/theme-provider';
-
-interface HealthResponse {
-  success: boolean;
-  data?: {
-    service: string;
-    jlptScope: string[];
-    dependencies: {
-      postgres: { status: string };
-      redis: { status: string };
-      aiNlp: { status: string; nlp_engine?: string };
-    };
-    databaseCounts?: {
-      courses: number;
-      dictEntries: number;
-      kanjiEntries: number;
-      readingArticles: number;
-      exams: number;
-      aiScenarios: number;
-      srsCards: number;
-    };
-  };
-}
-
-async function fetchSystemHealth(): Promise<HealthResponse | null> {
-  const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
-  try {
-    const res = await fetch(`${apiBase}/health`, {
-      cache: 'no-store',
-      signal: AbortSignal.timeout(2500),
-    });
-    if (!res.ok) return null;
-    return (await res.json()) as HealthResponse;
-  } catch {
-    return null;
-  }
-}
 
 const FEATURED_LEVELS = [
   {
@@ -95,30 +58,30 @@ const FEATURED_LEVELS = [
   },
 ];
 
-function StatusPill({ label, ok }: { label: string; ok: boolean }) {
-  return (
-    <div className="flex min-w-0 items-center justify-between gap-2 rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3.5 py-3 sm:px-4 dark:border-[#5C5349] dark:bg-[#26221E]">
-      <span className="min-w-0 break-words text-xs font-semibold text-[#1E293B] sm:text-sm dark:text-[#F3EFE6]">
-        {label}
-      </span>
-      <span
-        className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-bold ${
-          ok
-            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
-            : 'bg-rose-100 text-rose-800 dark:bg-red-950/70 dark:text-red-300'
-        }`}
-      >
-        {ok ? <CheckCircle2 className="h-3.5 w-3.5" /> : <XCircle className="h-3.5 w-3.5" />}
-        {ok ? 'UP' : 'OFFLINE'}
-      </span>
-    </div>
-  );
-}
+const PLATFORM_HIGHLIGHTS = [
+  {
+    badge: 'Từ điển & KanjiVG',
+    title: 'Tra cứu Nhật–Việt & thứ tự nét chuẩn',
+    desc: 'Tích hợp âm Hán Việt, phân tách hình thái học thông minh và hoạt họa nét viết Kanji ngay trong bài học.',
+  },
+  {
+    badge: 'Đọc & Shadowing',
+    title: 'Furigana thích ứng & luyện nhại giọng',
+    desc: 'Ẩn hiện Furigana theo trình độ JLPT, lặp câu Echo, ghi âm so khớp giọng nói và lưu từ 1 chạm vào SRS.',
+  },
+  {
+    badge: 'FSRS-5',
+    title: 'Lịch ôn tập cá nhân hóa theo trí nhớ',
+    desc: 'Tự tối ưu chu kỳ lặp lại ngắt quãng, cảnh báo thẻ khó Leech và đồng bộ câu sai từ đề thi vào bộ thẻ ôn.',
+  },
+  {
+    badge: 'Thi thử JLPT',
+    title: 'Phòng thi Nghiêm túc & Luyện tập',
+    desc: 'Chấm điểm thang 180 chuẩn JLPT kèm xét điểm liệt từng phần, Sổ từ đề thi và phân tích chi tiết sau bài làm.',
+  },
+];
 
-export default async function HomePage() {
-  const health = await fetchSystemHealth();
-  const deps = health?.data?.dependencies;
-  const counts = health?.data?.databaseCounts;
+export default function HomePage() {
 
   return (
     <div className="min-h-screen bg-[#FCF9F0] text-[#1E293B] dark:bg-[#141210] dark:text-[#F3EFE6]">
@@ -225,10 +188,10 @@ export default async function HomePage() {
                       Lộ trình JLPT
                     </a>
                     <a
-                      href="#system-status"
+                      href="#platform-highlights"
                       className="inline-flex min-h-[36px] items-center rounded-full border border-[#1E293B]/25 bg-[#FBF2D5] px-3 py-1 text-xs font-bold text-[#92400E] dark:border-[#5C5349] dark:bg-[#2D2516] dark:text-[#FACC15]"
                     >
-                      Trạng thái hệ thống
+                      Hệ sinh thái học tập
                     </a>
                   </div>
 
@@ -474,55 +437,64 @@ export default async function HomePage() {
         </div>
       </section>
 
-      {/* Sprint 1 Live Infrastructure Health */}
-      <section id="system-status" className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-12">
-        <div className="kf-card p-5 sm:p-8">
+      {/* Closed-Loop Learning Ecosystem Highlights */}
+      <section id="platform-highlights" className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-12">
+        <div className="kf-card kf-shadow p-5 sm:p-8">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0">
               <h2 className="text-lg font-extrabold text-[#1E293B] sm:text-xl dark:text-[#F3EFE6]">
-                Trạng thái Hệ thống Trực tiếp (Sprint 1)
+                Hệ sinh thái học tiếng Nhật khép kín
               </h2>
               <p className="mt-1 text-xs text-[#57534E] sm:text-sm dark:text-[#B5AEA4]">
-                Kết nối Next.js ↔ NestJS API (:4000) ↔ PostgreSQL 16 (pg_trgm) ↔ Redis 7 ↔ FastAPI SudachiPy (:8000).
+                Liên kết liền mạch từ học bài mới, luyện đọc Shadowing, tra từ Kanji đến ôn FSRS-5 và thi thử JLPT chuẩn hóa.
               </p>
             </div>
             <span className="shrink-0 rounded-full border-[1.5px] border-[#1E293B] bg-[#FACC15] px-3 py-1 text-xs font-extrabold text-[#1E293B] dark:border-[#5C5349]">
-              Washi &amp; Ink UI v1
+              JLPT N5–N2 · Toàn diện
             </span>
           </div>
 
-          <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <StatusPill label="NestJS Core API (:4000)" ok={Boolean(health?.success)} />
-            <StatusPill label="PostgreSQL 16 (kotoflow)" ok={deps?.postgres?.status === 'up'} />
-            <StatusPill label="Redis 7 Cache/Queue" ok={deps?.redis?.status === 'up'} />
-            <StatusPill label="FastAPI SudachiPy (:8000)" ok={deps?.aiNlp?.status === 'up'} />
+          <div className="mt-5 grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+            {PLATFORM_HIGHLIGHTS.map((item) => (
+              <div
+                key={item.badge}
+                className="flex min-w-0 flex-col justify-between rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] p-4 dark:border-[#5C5349] dark:bg-[#26221E]"
+              >
+                <div>
+                  <div className="inline-flex items-center gap-1.5 rounded-full border border-[#1E293B]/20 bg-[#FBF2D5] px-2.5 py-0.5 text-[11px] font-extrabold text-[#92400E] dark:border-[#5C5349] dark:bg-[#2D2516] dark:text-[#FACC15]">
+                    <CheckCircle2 className="h-3 w-3 shrink-0" />
+                    <span>{item.badge}</span>
+                  </div>
+                  <h3 className="mt-2.5 text-sm font-extrabold leading-snug text-[#1E293B] dark:text-[#F3EFE6]">
+                    {item.title}
+                  </h3>
+                  <p className="mt-1.5 text-xs leading-relaxed text-[#57534E] dark:text-[#B5AEA4]">
+                    {item.desc}
+                  </p>
+                </div>
+              </div>
+            ))}
           </div>
 
-          {counts ? (
-            <div className="mt-6 grid grid-cols-2 gap-3 border-t border-[#EFE8D5] pt-5 sm:grid-cols-4 lg:grid-cols-7 dark:border-[#36302A]">
-              {[
-                ['Khóa JLPT', counts.courses],
-                ['Từ điển', counts.dictEntries],
-                ['Kanji', counts.kanjiEntries],
-                ['Shadowing', counts.readingArticles],
-                ['Đề thi thử', counts.exams],
-                ['Kịch bản nhập vai', counts.aiScenarios],
-                ['Thẻ FSRS', counts.srsCards],
-              ].map(([label, val]) => (
-                <div
-                  key={label}
-                  className="min-w-0 rounded-xl border border-[#E7E0CC] bg-[#FCF9F0] px-2.5 py-2.5 text-center sm:px-3 dark:border-[#36302A] dark:bg-[#26221E]"
-                >
-                  <div className="text-lg font-extrabold text-[#1E293B] sm:text-xl dark:text-[#F3EFE6]">{val}</div>
-                  <div className="truncate text-xs font-semibold text-[#57534E] dark:text-[#B5AEA4]">{label}</div>
-                </div>
-              ))}
+          <div className="mt-6 flex flex-col justify-between gap-3 border-t border-[#EFE8D5] pt-5 sm:flex-row sm:items-center dark:border-[#36302A]">
+            <p className="text-xs font-semibold text-[#57534E] sm:text-sm dark:text-[#B5AEA4]">
+              Tạo tài khoản miễn phí để lưu tiến độ học, mở khóa toàn bộ Shadowing Studio và luyện đề thi thử JLPT.
+            </p>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Link
+                href="/register"
+                className="kf-btn-ink inline-flex min-h-[40px] items-center px-4 py-2 text-xs font-extrabold"
+              >
+                Bắt đầu học ngay
+              </Link>
+              <Link
+                href="/exams"
+                className="kf-btn-outline inline-flex min-h-[40px] items-center px-4 py-2 text-xs font-extrabold"
+              >
+                Khám phá đề thi JLPT
+              </Link>
             </div>
-          ) : (
-            <div className="mt-5 break-words rounded-xl border-[1.5px] border-[#1E293B] bg-[#FEF6D8] px-4 py-3 text-sm font-medium text-[#1E293B] dark:border-[#5C5349] dark:bg-[#2D2516] dark:text-[#F3EFE6]">
-              Hiện chưa thể tải số liệu trực tiếp từ máy chủ. Vui lòng tải lại trang sau giây lát để cập nhật trạng thái mới nhất.
-            </div>
-          )}
+          </div>
         </div>
       </section>
 

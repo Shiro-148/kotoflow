@@ -1,6 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
+  ArrayMaxSize,
   IsArray,
   IsIn,
   IsOptional,
@@ -43,10 +44,12 @@ export class ExportLessonSrsDto {
       'Các loại mục muốn xuất vào FSRS-5 (mặc định xuất tất cả vocab, kanji, grammar của bài)',
     enum: ['vocab', 'kanji', 'grammar'],
     isArray: true,
+    maxItems: 3,
     example: ['vocab', 'kanji', 'grammar'],
   })
   @IsOptional()
   @IsArray()
+  @ArrayMaxSize(3)
   @IsIn(['vocab', 'kanji', 'grammar'], { each: true })
   includeTypes?: ExportLessonItemType[];
 }

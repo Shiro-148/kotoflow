@@ -43,7 +43,8 @@ export class ExamsController {
   constructor(private readonly examsService: ExamsService) {}
 
   @Get()
-  @UseGuards(OptionalJwtAuthGuard)
+  @UseGuards(OptionalJwtAuthGuard, RateLimitGuard)
+  @RateLimit({ windowSec: 60, max: 30, keyPrefix: 'exams:list' })
   @ApiOperation({
     summary:
       'Danh sách đề thi thử JLPT (N5–N2) đã xuất bản kèm thông tin phần thi và lượt thi gần nhất của người dùng',
@@ -72,7 +73,8 @@ export class ExamsController {
 
   @Post(':id/start')
   @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RateLimitGuard)
+  @RateLimit({ windowSec: 3600, max: 15, keyPrefix: 'exams:start', byUser: true })
   @ApiOperation({
     summary:
       'Bắt đầu hoặc tiếp tục lượt thi thử JLPT (strict/practice); ẩn tuyệt đối đáp án đúng, giải thích và script nghe',
@@ -88,7 +90,8 @@ export class ExamsController {
 
   @Put('attempts/:id/answers')
   @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RateLimitGuard)
+  @RateLimit({ windowSec: 60, max: 120, keyPrefix: 'exams:answers', byUser: true })
   @ApiOperation({
     summary: 'Tự động lưu nháp hàng loạt đáp án và số lần nghe audio của lượt thi',
   })
@@ -104,7 +107,8 @@ export class ExamsController {
   @Post('attempts/:id/submit')
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RateLimitGuard)
+  @RateLimit({ windowSec: 3600, max: 20, keyPrefix: 'exams:submit', byUser: true })
   @ApiHeader({
     name: 'Idempotency-Key',
     required: false,
@@ -129,7 +133,8 @@ export class ExamsController {
 
   @Get('attempts/:id/result')
   @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RateLimitGuard)
+  @RateLimit({ windowSec: 3600, max: 40, keyPrefix: 'exams:result', byUser: true })
   @ApiOperation({
     summary:
       'Xem báo cáo chẩn đoán chi tiết, điểm liệt từng phần, đáp án đúng, giải thích tiếng Việt và script nghe',
@@ -145,7 +150,8 @@ export class ExamsController {
   @Post('attempts/:id/export-srs')
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RateLimitGuard)
+  @RateLimit({ windowSec: 60, max: 20, keyPrefix: 'exams:export-srs', byUser: true })
   @ApiOperation({
     summary:
       'Đẩy các câu làm sai trong bài thi vào bộ thẻ FSRS mặc định (tự động bỏ qua thẻ đã tồn tại)',
@@ -184,7 +190,8 @@ export class ExamsController {
 
   @Post(':examId/notes')
   @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RateLimitGuard)
+  @RateLimit({ windowSec: 60, max: 25, keyPrefix: 'exams:notes-create', byUser: true })
   @ApiOperation({
     summary:
       'Ghim một từ/cụm từ vào Sổ từ của đề thi (tự động chống trùng; tắt autoEnrich trong chế độ Strict)',
@@ -218,7 +225,8 @@ export class ExamsController {
   @Post(':examId/notes/export-srs')
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RateLimitGuard)
+  @RateLimit({ windowSec: 60, max: 20, keyPrefix: 'exams:notes-export-srs', byUser: true })
   @ApiOperation({
     summary:
       'Xuất hàng loạt Sổ từ của đề thi sang bộ thẻ Flashcard FSRS-5 riêng (idempotent, hỗ trợ sửa nhanh trước khi xuất)',
@@ -238,7 +246,8 @@ export class ExamsController {
 
   @Patch(':examId/notes/:noteId')
   @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RateLimitGuard)
+  @RateLimit({ windowSec: 60, max: 30, keyPrefix: 'exams:notes-update', byUser: true })
   @ApiOperation({
     summary: 'Cập nhật nội dung một từ trong Sổ từ của đề thi',
   })
@@ -259,7 +268,8 @@ export class ExamsController {
 
   @Delete(':examId/notes/:noteId')
   @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RateLimitGuard)
+  @RateLimit({ windowSec: 60, max: 30, keyPrefix: 'exams:notes-delete', byUser: true })
   @ApiOperation({
     summary: 'Xóa một từ khỏi Sổ từ của đề thi',
   })

@@ -16,6 +16,7 @@ import { ApiBearerAuth, ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger
 import { CurrentUser } from '../auth/current-user.decorator';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { ok } from '../common/api-response';
+import { RateLimit, RateLimitGuard } from '../common/rate-limit.guard';
 import {
   CreateCardDto,
   CreateDeckDto,
@@ -44,6 +45,8 @@ export class SrsController {
   }
 
   @Post('decks')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowSec: 60, max: 30, keyPrefix: 'srs:deck-create', byUser: true })
   @ApiOperation({ summary: 'Create a new custom SRS deck' })
   async createDeck(@CurrentUser('id') userId: string, @Body() dto: CreateDeckDto) {
     const deck = await this.srsService.createDeck(userId, dto);
@@ -51,6 +54,8 @@ export class SrsController {
   }
 
   @Patch('decks/:id')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowSec: 60, max: 30, keyPrefix: 'srs:deck-update', byUser: true })
   @ApiOperation({ summary: 'Rename an owned SRS deck or update its target retention' })
   async updateDeck(
     @CurrentUser('id') userId: string,
@@ -62,6 +67,8 @@ export class SrsController {
   }
 
   @Delete('decks/:id')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowSec: 60, max: 30, keyPrefix: 'srs:deck-delete', byUser: true })
   @ApiOperation({
     summary: 'Delete a non-default SRS deck (mode=move transfers cards; mode=delete_cards removes cards)',
   })
@@ -87,6 +94,8 @@ export class SrsController {
   }
 
   @Post('cards')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowSec: 60, max: 30, keyPrefix: 'srs:card-create', byUser: true })
   @ApiOperation({ summary: 'Add a new SRS card to explicit or smart auto-routed deck' })
   async createCard(@CurrentUser('id') userId: string, @Body() dto: CreateCardDto) {
     const card = await this.srsService.createCard(userId, dto);
@@ -95,6 +104,8 @@ export class SrsController {
 
   @Post('cards/move')
   @HttpCode(HttpStatus.OK)
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowSec: 60, max: 30, keyPrefix: 'srs:card-move', byUser: true })
   @ApiOperation({ summary: 'Bulk move owned SRS cards into another owned deck' })
   async moveCards(@CurrentUser('id') userId: string, @Body() dto: MoveCardsDto) {
     const result = await this.srsService.moveCards(userId, dto);
@@ -103,6 +114,8 @@ export class SrsController {
 
   @Post('cards/:id/review')
   @HttpCode(HttpStatus.OK)
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowSec: 60, max: 90, keyPrefix: 'srs:review', byUser: true })
   @ApiOperation({ summary: 'Submit FSRS-5 card review rating (1=Again, 2=Hard, 3=Good, 4=Easy)' })
   @ApiHeader({
     name: 'Idempotency-Key',
@@ -130,6 +143,8 @@ export class SrsController {
   }
 
   @Patch('cards/:id')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowSec: 60, max: 30, keyPrefix: 'srs:card-update', byUser: true })
   @ApiOperation({ summary: 'Edit SRS card content or toggle suspension' })
   async updateCard(
     @CurrentUser('id') userId: string,
@@ -141,6 +156,8 @@ export class SrsController {
   }
 
   @Delete('cards/:id')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowSec: 60, max: 30, keyPrefix: 'srs:card-delete', byUser: true })
   @ApiOperation({ summary: 'Delete an SRS card' })
   async deleteCard(@CurrentUser('id') userId: string, @Param('id') cardId: string) {
     const result = await this.srsService.deleteCard(userId, cardId);
@@ -149,6 +166,8 @@ export class SrsController {
 
   @Post('cards/:id/reset-leech')
   @HttpCode(HttpStatus.OK)
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowSec: 60, max: 30, keyPrefix: 'srs:reset-leech', byUser: true })
   @ApiOperation({
     summary: 'Reset a leech SRS card back to fresh New state (isLeech=false, lapses=0)',
   })

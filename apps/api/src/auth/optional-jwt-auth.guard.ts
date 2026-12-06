@@ -25,7 +25,10 @@ export class OptionalJwtAuthGuard implements CanActivate {
         secret: getJwtAccessSecret(),
         algorithms: ['HS256'],
       });
-      if (payload?.sub && !(await this.authRevocation.isUserRevoked(payload.sub))) {
+      if (
+        payload?.sub &&
+        !(await this.authRevocation.isTokenPayloadRevoked(payload))
+      ) {
         request.user = {
           id: payload.sub,
           email: payload.email,

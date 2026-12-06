@@ -1,8 +1,9 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { BadRequestException, HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma, SrsCard, SrsDeck } from '@prisma/client';
 import type { SrsCardState } from '@kotoflow/shared-types';
 import { computeNextStreak, getDateStringInTimezone, getLocalDateForDb } from '../common/date.util';
 import { ApiException } from '../common/http-exception.filter';
+import { signMediaUrl } from '../common/media-signer';
 import { GamificationService } from '../gamification/gamification.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -33,6 +34,10 @@ const DEFAULT_TIMEZONE = 'Asia/Ho_Chi_Minh';
 const MAX_SINGLE_CARD_STUDY_SECONDS = 300;
 const PREMATURE_REVIEW_GRACE_MS = 60_000;
 const IDEMPOTENCY_LOCK_TTL_SECONDS = 30;
+export const SRS_MAX_DECKS_PER_USER = 100;
+export const SRS_MAX_CARDS_PER_USER = 10_000;
+const SRS_DAILY_XP_CAP = 300;
+const IDEMPOTENCY_KEY_REGEX = /^[A-Za-z0-9_.:-]{1,64}$/;
 
 export interface SerializedSrsDeck {
   id: string;
@@ -224,6 +229,15 @@ function formatForecastLabelVi(dateStr: string, dayOffset: number): string {
   return `${day}/${month}`;
 }
 
+function normalizeCardAudioUrl(raw?: string | null): string | null {
+  const trimmed = raw?.trim();
+  if (!trimmed) return null;
+  if (trimmed.toLowerCase().startsWith('/media/exams/')) {
+    return trimmed.split(/[?#]/, 1)[0];
+  }
+  return trimmed;
+}
+
 function serializeCard(
   card: SrsCard,
   intervalPreviews?: IntervalPreviewMap,
@@ -237,7 +251,7 @@ function serializeCard(
     reading: card.reading,
     meaningVi: card.meaningVi,
     contextSentence: card.contextSentence,
-    audioUrl: card.audioUrl,
+    audioUrl: signMediaUrl(card.audioUrl),
     tags: card.tags ?? [],
     state: card.state as SrsCardState,
     due: card.due.toISOString(),
@@ -349,6 +363,7 @@ export class SrsService {
 
     // Ensure the user has a primary default deck before creating a typed auto-deck
     await this.ensureDefaultDeck(userId);
+    await this.assertDeckCapacity(userId);
 
     const desiredName = (trimmedCustom || input.defaultName.trim()).slice(0, 120);
     const uniqueName = await this.resolveUniqueDeckName(userId, desiredName);
@@ -565,9 +580,44 @@ export class SrsService {
         d.is_default DESC,
         (CASE WHEN d.source_type IS NULL THEN 0 ELSE 1 END) ASC,
         d.created_at DESC
+      LIMIT ${SRS_MAX_DECKS_PER_USER}
     `);
 
     return rows.map((row) => serializeDeckRow(row));
+  }
+
+  async assertDeckCapacity(
+    userId: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<void> {
+    const client = tx ?? this.prisma;
+    const deckCount = await client.srsDeck.count({ where: { userId } });
+    if (deckCount >= SRS_MAX_DECKS_PER_USER) {
+      throw new ApiException(
+        'SRS_DECK_LIMIT',
+        `Bạn đã đạt giới hạn tối đa ${SRS_MAX_DECKS_PER_USER} bộ thẻ SRS. Vui lòng xóa bớt bộ thẻ cũ trước khi tạo mới.`,
+        HttpStatus.BAD_REQUEST,
+        { limit: SRS_MAX_DECKS_PER_USER },
+      );
+    }
+  }
+
+  async assertCardCapacity(
+    userId: string,
+    additionalCount = 1,
+    tx?: Prisma.TransactionClient,
+  ): Promise<void> {
+    const client = tx ?? this.prisma;
+    const needed = Math.max(1, additionalCount);
+    const cardCount = await client.srsCard.count({ where: { userId } });
+    if (cardCount >= SRS_MAX_CARDS_PER_USER || cardCount + needed > SRS_MAX_CARDS_PER_USER) {
+      throw new ApiException(
+        'SRS_CARD_LIMIT',
+        `Bạn đã đạt giới hạn tối đa ${SRS_MAX_CARDS_PER_USER.toLocaleString('vi-VN')} thẻ SRS. Vui lòng xóa bớt thẻ cũ trước khi thêm mới.`,
+        HttpStatus.BAD_REQUEST,
+        { limit: SRS_MAX_CARDS_PER_USER, currentCount: cardCount },
+      );
+    }
   }
 
   async createDeck(userId: string, dto: CreateDeckDto): Promise<SerializedSrsDeck> {
@@ -581,6 +631,7 @@ export class SrsService {
     }
 
     await this.ensureDefaultDeck(userId);
+    await this.assertDeckCapacity(userId);
 
     const duplicate = await this.prisma.srsDeck.findFirst({
       where: {
@@ -1067,6 +1118,8 @@ export class SrsService {
       targetDeckId = routedDeck.id;
     }
 
+    await this.assertCardCapacity(userId, 1);
+
     try {
       const created = await this.prisma.srsCard.create({
         data: {
@@ -1078,7 +1131,7 @@ export class SrsService {
           reading: dto.reading?.trim() || null,
           meaningVi: dto.meaningVi.trim(),
           contextSentence: dto.contextSentence?.trim() || null,
-          audioUrl: dto.audioUrl?.trim() || null,
+          audioUrl: normalizeCardAudioUrl(dto.audioUrl),
           tags: normalizeCardTags(dto.tags),
           state: 0,
           due: new Date(),
@@ -1115,7 +1168,15 @@ export class SrsService {
       );
     }
 
-    const normalizedIdemKey = idempotencyKey?.trim();
+    const rawIdemKey = idempotencyKey?.trim();
+    if (rawIdemKey && !IDEMPOTENCY_KEY_REGEX.test(rawIdemKey)) {
+      throw new ApiException(
+        'INVALID_IDEMPOTENCY_KEY',
+        'Idempotency-Key không hợp lệ (tối đa 64 ký tự chữ, số, _, ., :, -).',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    const normalizedIdemKey = rawIdemKey || undefined;
     let lockKey: string | null = null;
 
     if (normalizedIdemKey) {
@@ -1214,7 +1275,7 @@ export class SrsService {
           cardWithDeck.reps > 0 &&
           cardWithDeck.due.getTime() > now.getTime() + PREMATURE_REVIEW_GRACE_MS;
         const eligibleForXp = !isSuspendedReview && !isPrematureFutureReview;
-        const xpEarned = eligibleForXp ? (dto.rating >= 2 ? 5 : 2) : 0;
+        const rawXpEarned = eligibleForXp ? (dto.rating >= 2 ? 5 : 2) : 0;
 
         const scheduled = this.fsrsEngine.scheduleReview(
           cardWithDeck,
@@ -1260,49 +1321,64 @@ export class SrsService {
         });
 
         // 3. Load user profile; only award XP, streak, and quest progress for eligible reviews
-        const existingProfile = await tx.userProfile.findUnique({
-          where: { userId },
-        });
-
-        let totalXp = existingProfile?.totalXp ?? 0;
+        let xpEarned = 0;
+        let totalXp = 0;
         let streakUpdated = false;
-        let currentStreak = existingProfile?.currentStreak ?? 0;
+        let currentStreak = 0;
 
         if (eligibleForXp) {
-          const timezone = existingProfile?.timezone || DEFAULT_TIMEZONE;
+          // Ensure profile exists and lock row so daily SRS XP cap is race-free
+          await tx.$executeRaw(Prisma.sql`
+            INSERT INTO user_profiles (user_id, display_name, timezone)
+            VALUES (${userId}::uuid, 'Người học KotoFlow', ${DEFAULT_TIMEZONE})
+            ON CONFLICT (user_id) DO NOTHING
+          `);
+
+          await tx.$queryRaw(Prisma.sql`
+            SELECT user_id
+            FROM user_profiles
+            WHERE user_id = ${userId}::uuid
+            FOR UPDATE
+          `);
+
+          const existingProfile = await tx.userProfile.findUniqueOrThrow({
+            where: { userId },
+          });
+
+          const timezone = existingProfile.timezone || DEFAULT_TIMEZONE;
           const todayDate = getLocalDateForDb(timezone, now);
+          const startOfTodayUtc = getStartOfLocalDayUtc(timezone, now, 0);
+
+          const todaySrsXpAgg = await tx.xpTransaction.aggregate({
+            where: {
+              userId,
+              sourceType: 'srs',
+              createdAt: { gte: startOfTodayUtc },
+            },
+            _sum: { xpAmount: true },
+          });
+          const srsXpToday = todaySrsXpAgg._sum.xpAmount ?? 0;
+          const remainingDailyXp = Math.max(0, SRS_DAILY_XP_CAP - srsXpToday);
+          xpEarned = Math.min(rawXpEarned, remainingDailyXp);
 
           const streak = computeNextStreak({
-            lastStudyDate: existingProfile?.lastStudyDate ?? null,
-            currentStreak: existingProfile?.currentStreak ?? 0,
-            longestStreak: existingProfile?.longestStreak ?? 0,
-            streakFreezeCount: existingProfile?.streakFreezeCount ?? 1,
+            lastStudyDate: existingProfile.lastStudyDate,
+            currentStreak: existingProfile.currentStreak,
+            longestStreak: existingProfile.longestStreak,
+            streakFreezeCount: existingProfile.streakFreezeCount,
             todayDate,
           });
 
-          const updatedProfile = existingProfile
-            ? await tx.userProfile.update({
-                where: { userId },
-                data: {
-                  totalXp: { increment: xpEarned },
-                  currentStreak: streak.currentStreak,
-                  longestStreak: streak.longestStreak,
-                  streakFreezeCount: streak.streakFreezeCount,
-                  lastStudyDate: streak.lastStudyDate,
-                },
-              })
-            : await tx.userProfile.create({
-                data: {
-                  userId,
-                  displayName: 'Người học KotoFlow',
-                  timezone,
-                  totalXp: xpEarned,
-                  currentStreak: streak.currentStreak,
-                  longestStreak: streak.longestStreak,
-                  streakFreezeCount: streak.streakFreezeCount,
-                  lastStudyDate: streak.lastStudyDate,
-                },
-              });
+          const updatedProfile = await tx.userProfile.update({
+            where: { userId },
+            data: {
+              ...(xpEarned > 0 ? { totalXp: { increment: xpEarned } } : {}),
+              currentStreak: streak.currentStreak,
+              longestStreak: streak.longestStreak,
+              streakFreezeCount: streak.streakFreezeCount,
+              lastStudyDate: streak.lastStudyDate,
+            },
+          });
 
           totalXp = updatedProfile.totalXp;
           streakUpdated = streak.streakUpdated;
@@ -1325,20 +1401,22 @@ export class SrsService {
             },
             update: {
               reviewsCount: { increment: 1 },
-              xpEarned: { increment: xpEarned },
+              ...(xpEarned > 0 ? { xpEarned: { increment: xpEarned } } : {}),
               studySeconds: { increment: studySeconds },
             },
           });
 
-          // 5. Append immutable XP transaction
-          await tx.xpTransaction.create({
-            data: {
-              userId,
-              sourceType: 'srs',
-              sourceId: reviewLog.id.toString(),
-              xpAmount: xpEarned,
-            },
-          });
+          // 5. Append immutable XP transaction when XP was actually earned
+          if (xpEarned > 0) {
+            await tx.xpTransaction.create({
+              data: {
+                userId,
+                sourceType: 'srs',
+                sourceId: reviewLog.id.toString(),
+                xpAmount: xpEarned,
+              },
+            });
+          }
 
           // 6. Increment active srs_reviews daily quests
           const activeSrsQuests = await tx.questDefinition.findMany({
@@ -1380,6 +1458,13 @@ export class SrsService {
               });
             }
           }
+        } else {
+          const existingProfile = await tx.userProfile.findUnique({
+            where: { userId },
+            select: { totalXp: true, currentStreak: true },
+          });
+          totalXp = existingProfile?.totalXp ?? 0;
+          currentStreak = existingProfile?.currentStreak ?? 0;
         }
 
         return {
@@ -1535,7 +1620,7 @@ export class SrsService {
         dto.contextSentence === null ? null : dto.contextSentence.trim() || null;
     }
     if (dto.audioUrl !== undefined) {
-      data.audioUrl = dto.audioUrl === null ? null : dto.audioUrl.trim() || null;
+      data.audioUrl = normalizeCardAudioUrl(dto.audioUrl);
     }
     if (dto.isSuspended !== undefined) data.isSuspended = dto.isSuspended;
     if (dto.deckId !== undefined) data.deck = { connect: { id: dto.deckId } };
@@ -1589,7 +1674,7 @@ export class SrsService {
 
     const existing = await this.prisma.srsCard.findFirst({
       where: { id: cardId, userId },
-      select: { id: true },
+      select: { id: true, isLeech: true },
     });
 
     if (!existing) {
@@ -1598,6 +1683,10 @@ export class SrsService {
         'Không tìm thấy thẻ hoặc thẻ không thuộc người dùng',
         HttpStatus.NOT_FOUND,
       );
+    }
+
+    if (!existing.isLeech) {
+      throw new BadRequestException('Thẻ này không ở trạng thái Leech.');
     }
 
     const updated = await this.prisma.srsCard.update({
@@ -1623,8 +1712,12 @@ export class SrsService {
   async getStats(userId: string) {
     const now = new Date();
     const { dailyNewCards, timezone } = await this.getUserStudyContext(userId);
-    const startOfTodayUtc = getStartOfLocalDayUtc(timezone, now, 0);
-    const endOfForecastUtc = getStartOfLocalDayUtc(timezone, now, 7);
+    const dayStarts: Date[] = [];
+    for (let offset = 0; offset <= 7; offset += 1) {
+      dayStarts.push(getStartOfLocalDayUtc(timezone, now, offset));
+    }
+    const startOfTodayUtc = dayStarts[0];
+    const endOfForecastUtc = dayStarts[7];
 
     const [
       stateGroups,
@@ -1636,7 +1729,7 @@ export class SrsService {
       reviewedToday,
       totalReviewStateLogs,
       passedReviewStateLogs,
-      forecastCandidates,
+      forecastRows,
       decks,
     ] = await Promise.all([
       this.prisma.srsCard.groupBy({
@@ -1691,15 +1784,31 @@ export class SrsService {
           rating: { gte: 2 },
         },
       }),
-      this.prisma.srsCard.findMany({
-        where: {
-          userId,
-          isSuspended: false,
-          state: { in: [1, 2, 3] },
-          due: { lt: endOfForecastUtc },
-        },
-        select: { due: true },
-      }),
+      this.prisma.$queryRaw<
+        Array<{
+          d0: number;
+          d1: number;
+          d2: number;
+          d3: number;
+          d4: number;
+          d5: number;
+          d6: number;
+        }>
+      >(Prisma.sql`
+        SELECT
+          COUNT(*) FILTER (WHERE due < ${dayStarts[1]})::int AS d0,
+          COUNT(*) FILTER (WHERE due >= ${dayStarts[1]} AND due < ${dayStarts[2]})::int AS d1,
+          COUNT(*) FILTER (WHERE due >= ${dayStarts[2]} AND due < ${dayStarts[3]})::int AS d2,
+          COUNT(*) FILTER (WHERE due >= ${dayStarts[3]} AND due < ${dayStarts[4]})::int AS d3,
+          COUNT(*) FILTER (WHERE due >= ${dayStarts[4]} AND due < ${dayStarts[5]})::int AS d4,
+          COUNT(*) FILTER (WHERE due >= ${dayStarts[5]} AND due < ${dayStarts[6]})::int AS d5,
+          COUNT(*) FILTER (WHERE due >= ${dayStarts[6]} AND due < ${endOfForecastUtc})::int AS d6
+        FROM srs_cards
+        WHERE user_id = ${userId}::uuid
+          AND is_suspended = false
+          AND state IN (1, 2, 3)
+          AND due < ${endOfForecastUtc}
+      `),
       this.listDecks(userId),
     ]);
 
@@ -1728,25 +1837,16 @@ export class SrsService {
         : null;
 
     // 7-day forecast buckets (day 0 includes overdue + due later today)
-    const dayStarts: Date[] = [];
-    for (let offset = 0; offset <= 7; offset += 1) {
-      dayStarts.push(getStartOfLocalDayUtc(timezone, now, offset));
-    }
-
-    const bucketCounts = new Array<number>(7).fill(0);
-    for (const item of forecastCandidates) {
-      const dueMs = item.due.getTime();
-      if (dueMs < dayStarts[1].getTime()) {
-        bucketCounts[0] += 1;
-        continue;
-      }
-      for (let day = 1; day < 7; day += 1) {
-        if (dueMs >= dayStarts[day].getTime() && dueMs < dayStarts[day + 1].getTime()) {
-          bucketCounts[day] += 1;
-          break;
-        }
-      }
-    }
+    const row = forecastRows[0];
+    const bucketCounts = [
+      Number(row?.d0 ?? 0),
+      Number(row?.d1 ?? 0),
+      Number(row?.d2 ?? 0),
+      Number(row?.d3 ?? 0),
+      Number(row?.d4 ?? 0),
+      Number(row?.d5 ?? 0),
+      Number(row?.d6 ?? 0),
+    ];
 
     const forecast7Days = bucketCounts.map((count, offset) => {
       const refForLabel = new Date(dayStarts[offset].getTime() + 12 * 60 * 60 * 1000);

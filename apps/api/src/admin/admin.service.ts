@@ -176,20 +176,39 @@ export class AdminService {
       );
     }
 
-    const existing = await this.prisma.user.findUnique({
-      where: { id: targetUserId },
-      select: { id: true },
-    });
-
-    if (!existing) {
-      throw new ApiException(
-        'USER_NOT_FOUND',
-        'Không tìm thấy tài khoản người dùng',
-        HttpStatus.NOT_FOUND,
-      );
-    }
-
     const updated = await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.user.findUnique({
+        where: { id: targetUserId },
+        select: { id: true, role: true, isActive: true },
+      });
+
+      if (!existing) {
+        throw new ApiException(
+          'USER_NOT_FOUND',
+          'Không tìm thấy tài khoản người dùng',
+          HttpStatus.NOT_FOUND,
+        );
+      }
+
+      if (!isActive && existing.role === 'admin') {
+        const activeAdmins = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT id
+          FROM users
+          WHERE role = 'admin' AND is_active = true
+          FOR UPDATE
+        `;
+        const remainingActiveAdmins = activeAdmins.filter(
+          (admin) => admin.id !== targetUserId,
+        );
+        if (remainingActiveAdmins.length === 0) {
+          throw new ApiException(
+            'ADMIN_LAST_ACTIVE',
+            'Không thể vô hiệu hóa tài khoản quản trị viên hoạt động cuối cùng',
+            HttpStatus.BAD_REQUEST,
+          );
+        }
+      }
+
       const user = await tx.user.update({
         where: { id: targetUserId },
         data: { isActive },

@@ -84,6 +84,7 @@ export interface ReadingArticleDetailDto {
   durationMs: number | null;
   createdAt: string;
   userProgress: ReadingUserProgressDto | null;
+  isPreview: boolean;
 }
 
 export interface AnalyzeReadingResponseDto {
@@ -166,6 +167,22 @@ export class ListArticlesQueryDto {
   @IsOptional()
   @IsIn(CONTENT_FORMATS)
   format?: ReadingContentFormat;
+
+  @ApiPropertyOptional({ default: 1, minimum: 1, maximum: 100 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  page?: number;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: 100 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit?: number;
 }
 
 export class AnalyzeTextDto {

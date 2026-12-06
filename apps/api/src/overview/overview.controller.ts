@@ -72,8 +72,6 @@ export class OverviewController {
           titleVi: true,
           jlptLevel: true,
           aiRoleName: true,
-          starterMessageJp: true,
-          starterSuggestionsJson: true,
         },
       }),
     ]);

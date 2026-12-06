@@ -56,6 +56,8 @@ export type DictEntryView = DictEntryDto;
 const KANJI_REGEX = /[\u4e00-\u9faf\u3400-\u4dbf]/g;
 const HAS_JAPANESE_REGEX = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9faf]/;
 const HAS_NON_ASCII_REGEX = /[^\x00-\x7f]/;
+const PURE_ASCII_REGEX = /^[\x00-\x7F]+$/;
+const STATS_CACHE_TTL_MS = 5 * 60 * 1000;
 const VALID_LEVELS = new Set(['N5', 'N4', 'N3', 'N2', 'N1']);
 const WRAPPER_BRACKETS_RE = /[【】「」『』（）()［］\[\]]/g;
 const EDGE_PUNCT_RE = /^[、。,.!?！？・\s　]+|[、。,.!?！？・\s　]+$/g;
@@ -122,6 +124,9 @@ function parseStringArray(raw: unknown): string[] {
 @Injectable()
 export class DictionaryService {
   private readonly logger = new Logger(DictionaryService.name);
+  private statsCache: { value: DictionaryStatsDto; expiresAtMs: number } | null =
+    null;
+  private statsInFlight: Promise<DictionaryStatsDto> | null = null;
 
   constructor(private readonly prisma: PrismaService) {}
 
@@ -133,39 +138,61 @@ export class DictionaryService {
   }
 
   async getStats(): Promise<DictionaryStatsDto> {
-    const rows = await this.prisma.$queryRaw<RawDictStatsRow[]>`
-      SELECT
-        (SELECT COUNT(*)::int FROM dict_entries) AS dict_count,
-        (SELECT COUNT(*)::int FROM kanji_entries) AS kanji_count,
-        (
-          SELECT COUNT(*)::int
-          FROM dict_entries
-          WHERE jsonb_typeof(meanings_vi) = 'array'
-            AND jsonb_array_length(meanings_vi) > 0
-            AND length(trim(meanings_vi->>0)) > 0
-        ) AS with_vi_count,
-        (
-          SELECT COUNT(*)::int
-          FROM kanji_entries
-          WHERE jsonb_typeof(stroke_paths_json) = 'array'
-            AND jsonb_array_length(stroke_paths_json) > 0
-        ) AS with_stroke_paths_count,
-        (
-          SELECT COUNT(*)::int
-          FROM kanji_entries
-          WHERE han_viet IS NOT NULL
-            AND length(trim(han_viet)) > 0
-        ) AS with_han_viet_count
-    `;
+    const now = Date.now();
+    if (this.statsCache && now < this.statsCache.expiresAtMs) {
+      return this.statsCache.value;
+    }
 
-    const row = rows[0];
-    return {
-      dictCount: Number(row?.dict_count ?? 0),
-      kanjiCount: Number(row?.kanji_count ?? 0),
-      withViCount: Number(row?.with_vi_count ?? 0),
-      withStrokePathsCount: Number(row?.with_stroke_paths_count ?? 0),
-      withHanVietCount: Number(row?.with_han_viet_count ?? 0),
-    };
+    if (this.statsInFlight) {
+      return this.statsInFlight;
+    }
+
+    const fetchPromise = this.prisma
+      .$queryRaw<RawDictStatsRow[]>`
+        SELECT
+          (SELECT COUNT(*)::int FROM dict_entries) AS dict_count,
+          (SELECT COUNT(*)::int FROM kanji_entries) AS kanji_count,
+          (
+            SELECT COUNT(*)::int
+            FROM dict_entries
+            WHERE jsonb_typeof(meanings_vi) = 'array'
+              AND jsonb_array_length(meanings_vi) > 0
+              AND length(trim(meanings_vi->>0)) > 0
+          ) AS with_vi_count,
+          (
+            SELECT COUNT(*)::int
+            FROM kanji_entries
+            WHERE jsonb_typeof(stroke_paths_json) = 'array'
+              AND jsonb_array_length(stroke_paths_json) > 0
+          ) AS with_stroke_paths_count,
+          (
+            SELECT COUNT(*)::int
+            FROM kanji_entries
+            WHERE han_viet IS NOT NULL
+              AND length(trim(han_viet)) > 0
+          ) AS with_han_viet_count
+      `
+      .then((rows) => {
+        const row = rows[0];
+        const result: DictionaryStatsDto = {
+          dictCount: Number(row?.dict_count ?? 0),
+          kanjiCount: Number(row?.kanji_count ?? 0),
+          withViCount: Number(row?.with_vi_count ?? 0),
+          withStrokePathsCount: Number(row?.with_stroke_paths_count ?? 0),
+          withHanVietCount: Number(row?.with_han_viet_count ?? 0),
+        };
+        this.statsCache = {
+          value: result,
+          expiresAtMs: Date.now() + STATS_CACHE_TTL_MS,
+        };
+        return result;
+      })
+      .finally(() => {
+        this.statsInFlight = null;
+      });
+
+    this.statsInFlight = fetchPromise;
+    return fetchPromise;
   }
 
   async search(params: {
@@ -215,6 +242,10 @@ export class DictionaryService {
 
       const items = rows.map((r) => this.mapRawEntry(r));
       return { items, kanji: [], total: items.length, limit };
+    }
+
+    if (PURE_ASCII_REGEX.test(q) && q.length < 2) {
+      return { items: [], kanji: [], total: 0, limit };
     }
 
     const [rows, kanji] = await Promise.all([

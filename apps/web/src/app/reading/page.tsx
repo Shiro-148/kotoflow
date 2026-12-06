@@ -329,7 +329,7 @@ function ReadingStudioFallback() {
 }
 
 function ReadingStudioContent() {
-  const { isAuthenticated } = useAuth();
+  const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const searchParams = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
@@ -433,16 +433,16 @@ function ReadingStudioContent() {
   }
 
   const articlesQuery = useQuery({
-    queryKey: ['reading', 'articles'],
+    queryKey: ['reading', 'articles', user?.id ?? 'guest'],
     queryFn: () => readingApi.getArticles(),
-    enabled: studioTab === 'passages',
+    enabled: studioTab === 'passages' && !authLoading,
     staleTime: 5 * 60_000,
   });
 
   const statsQuery = useQuery({
-    queryKey: ['reading', 'shadowing-stats'],
+    queryKey: ['reading', 'shadowing-stats', user?.id ?? 'guest'],
     queryFn: () => readingApi.getShadowingStats(),
-    enabled: isAuthenticated,
+    enabled: !authLoading && isAuthenticated,
     staleTime: 2 * 60_000,
   });
 
@@ -872,7 +872,7 @@ function ReadingStudioContent() {
               </div>
 
               {/* Article Cards Grid */}
-              {articlesQuery.isLoading ? (
+              {authLoading || articlesQuery.isLoading ? (
                 <div className="grid grid-cols-1 gap-4 sm:gap-6 md:grid-cols-2">
                   {[1, 2, 3, 4].map((i) => (
                     <div
@@ -887,7 +887,7 @@ function ReadingStudioContent() {
                     Không thể tải danh sách bài đọc
                   </p>
                   <p className="mt-1 text-xs text-[#57534E] dark:text-[#B5AEA4]">
-                    Hãy kiểm tra API NestJS đang chạy ở cổng 4000 và thử tải lại trang.
+                    Không thể kết nối tới máy chủ học liệu lúc này. Vui lòng thử tải lại trang sau giây lát.
                   </p>
                 </div>
               ) : filteredArticles.length === 0 ? (
