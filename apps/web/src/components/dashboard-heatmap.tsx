@@ -5,11 +5,11 @@ import { CalendarDays } from 'lucide-react';
 import type { HeatmapEntryDto } from '@/lib/types';
 
 const HEATMAP_LEVEL_CLASSES: Record<number, string> = {
-  0: 'bg-[#F3EDE0] border-[#E5DEC9]',
-  1: 'bg-[#FEF08A] border-[#D97706]/40',
-  2: 'bg-[#FACC15] border-[#B45309]/60',
-  3: 'bg-[#34D399] border-[#047857]/60',
-  4: 'bg-[#059669] border-[#064E3B]',
+  0: 'bg-[#F3EDE0] border-[#E5DEC9] dark:bg-[#26221E] dark:border-[#36302A]',
+  1: 'bg-[#FEF08A] border-[#D97706]/40 dark:bg-[#4A3A16] dark:border-[#6B531E]',
+  2: 'bg-[#FACC15] border-[#B45309]/60 dark:bg-[#8A6112] dark:border-[#B58218]',
+  3: 'bg-[#34D399] border-[#047857]/60 dark:bg-[#D49B0E] dark:border-[#EAB308]',
+  4: 'bg-[#059669] border-[#064E3B] dark:bg-[#FACC15] dark:border-[#FEF08A]',
 };
 
 const WEEKDAY_ROW_LABELS: (string | null)[] = ['T2', null, 'T4', null, 'T6', null, 'CN'];
@@ -159,7 +159,7 @@ const HeatmapGrid = memo(function HeatmapGrid({
         <div className="mb-1.5 flex items-end gap-1.5">
           <div className="w-5 shrink-0" aria-hidden="true" />
           <div
-            className="grid flex-1 gap-[3px] text-[10px] font-bold text-[#57534E]"
+            className="grid flex-1 gap-[3px] text-[10px] font-bold text-[#57534E] dark:text-[#B5AEA4]"
             style={{
               gridTemplateColumns: `repeat(${weeks.length}, minmax(11px, 1fr))`,
             }}
@@ -174,7 +174,7 @@ const HeatmapGrid = memo(function HeatmapGrid({
 
         {/* Weekday Labels + Heatmap Matrix */}
         <div className="flex gap-1.5">
-          <div className="grid w-5 shrink-0 grid-rows-7 gap-[3px] text-[10px] font-bold text-[#57534E]">
+          <div className="grid w-5 shrink-0 grid-rows-7 gap-[3px] text-[10px] font-bold text-[#57534E] dark:text-[#B5AEA4]">
             {WEEKDAY_ROW_LABELS.map((lbl, rowIdx) => (
               <span key={rowIdx} className="flex items-center leading-none">
                 {lbl || ''}
@@ -212,7 +212,7 @@ const HeatmapGrid = memo(function HeatmapGrid({
                       data-date={cell.date}
                       title={tooltipText}
                       aria-label={tooltipText}
-                      className={`aspect-square w-full rounded-[3px] border transition-transform duration-150 ease-out hover:scale-125 focus:outline-none focus:ring-2 focus:ring-[#1E293B] ${colorCls}`}
+                      className={`aspect-square w-full rounded-[3px] border transition-transform duration-150 ease-out hover:scale-125 focus:outline-none focus:ring-2 focus:ring-[#1E293B] dark:focus:ring-[#FACC15] ${colorCls}`}
                     />
                   );
                 })}
@@ -292,27 +292,27 @@ function ActivityHeatmapInner({
       <div className="min-w-0">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
-            <h2 className="flex items-center gap-2 text-base font-extrabold text-[#1E293B]">
-              <CalendarDays className="h-4.5 w-4.5 shrink-0 text-[#059669]" />
+            <h2 className="flex items-center gap-2 text-base font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
+              <CalendarDays className="h-4.5 w-4.5 shrink-0 text-[#059669] dark:text-emerald-400" />
               Lịch hoạt động (6 tháng gần nhất)
             </h2>
-            <p className="mt-0.5 text-xs font-medium text-[#57534E]">
+            <p className="mt-0.5 text-xs font-medium text-[#57534E] dark:text-[#B5AEA4]">
               Rê chuột hoặc bấm từng ô để xem XP và số lượt ôn thẻ trong ngày.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-extrabold">
-            <span className="rounded-full border border-[#1E293B] bg-[#D1FAE5] px-2.5 py-0.5 text-[#065F46]">
+            <span className="rounded-full border border-[#1E293B] bg-[#D1FAE5] px-2.5 py-0.5 text-[#065F46] dark:border-emerald-700/60 dark:bg-emerald-950/50 dark:text-emerald-300">
               {totalActiveDays} ngày học
             </span>
-            <span className="rounded-full border border-[#1E293B] bg-[#FEF3C7] px-2.5 py-0.5 text-[#92400E]">
+            <span className="rounded-full border border-[#1E293B] bg-[#FEF3C7] px-2.5 py-0.5 text-[#92400E] dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-300">
               Chuỗi {currentStreak}d
             </span>
           </div>
         </div>
 
         {isLoading ? (
-          <div className="mt-4 h-[168px] animate-pulse rounded-2xl bg-[#FCF9F0]" />
+          <div className="mt-4 h-[168px] animate-pulse rounded-2xl bg-[#FCF9F0] dark:bg-[#26221E]" />
         ) : (
           <HeatmapGrid
             weeks={heatmapWeeks}
@@ -324,12 +324,12 @@ function ActivityHeatmapInner({
       </div>
 
       {/* Footer: Hover Detail + Intensity Legend */}
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#EFE8D5] pt-3 text-xs">
-        <div className="font-semibold text-[#57534E]">
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#EFE8D5] pt-3 text-xs dark:border-[#36302A]">
+        <div className="font-semibold text-[#57534E] dark:text-[#B5AEA4]">
           {!isLoading && hoveredCell ? (
             <span>
-              <strong className="text-[#1E293B]">{hoveredCell.formattedDate}</strong>:{' '}
-              <strong className="text-[#065F46]">{hoveredCell.xpEarned} XP</strong> ·{' '}
+              <strong className="text-[#1E293B] dark:text-[#F3EFE6]">{hoveredCell.formattedDate}</strong>:{' '}
+              <strong className="text-[#065F46] dark:text-emerald-300">{hoveredCell.xpEarned} XP</strong> ·{' '}
               {hoveredCell.srsReviews} thẻ · {hoveredCell.minutesStudied} phút
             </span>
           ) : (
@@ -337,7 +337,7 @@ function ActivityHeatmapInner({
           )}
         </div>
 
-        <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#57534E]">
+        <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#57534E] dark:text-[#B5AEA4]">
           <span>Ít</span>
           {LEGEND_LEVELS.map((lvl) => (
             <span

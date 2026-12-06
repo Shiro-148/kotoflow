@@ -82,12 +82,49 @@ async function ensureCustomPostgresIndexes() {
 }
 
 async function main() {
+  const isProduction = process.env.NODE_ENV === 'production';
+  if (isProduction && process.env.ALLOW_PRODUCTION_SEED !== 'true') {
+    throw new Error(
+      '[Security] Refusing to run prisma/seed.ts in NODE_ENV=production. Set ALLOW_PRODUCTION_SEED=true with explicit strong SEED_ADMIN_PASSWORD and SEED_LEARNER_PASSWORD (>= 12 chars) if you intentionally want to seed production.',
+    );
+  }
+
+  const adminPassword = isProduction
+    ? (process.env.SEED_ADMIN_PASSWORD ?? '').trim()
+    : (process.env.SEED_ADMIN_PASSWORD?.trim() || 'Admin123!');
+  const learnerPassword = isProduction
+    ? (process.env.SEED_LEARNER_PASSWORD ?? '').trim()
+    : (process.env.SEED_LEARNER_PASSWORD?.trim() || 'Learner123!');
+
+  if (isProduction) {
+    const isWeakSeedPassword = (pwd: string) => {
+      const lower = pwd.toLowerCase();
+      return (
+        pwd.length < 12 ||
+        pwd === 'Admin123!' ||
+        pwd === 'Learner123!' ||
+        lower.startsWith('change-me') ||
+        lower.startsWith('replace_with_') ||
+        lower.startsWith('dev-')
+      );
+    };
+
+    if (
+      isWeakSeedPassword(adminPassword) ||
+      isWeakSeedPassword(learnerPassword)
+    ) {
+      throw new Error(
+        '[Security] Production seed aborted: explicit non-default SEED_ADMIN_PASSWORD and SEED_LEARNER_PASSWORD (>= 12 chars) are required.',
+      );
+    }
+  }
+
   console.log('🌱 Seeding KotoFlow (JLPT N5–N2)...');
   await ensureCustomPostgresIndexes();
 
   // 1. Demo Users (Admin + Learner)
-  const adminHash = await bcrypt.hash('Admin123!', 10);
-  const learnerHash = await bcrypt.hash('Learner123!', 10);
+  const adminHash = await bcrypt.hash(adminPassword, 10);
+  const learnerHash = await bcrypt.hash(learnerPassword, 10);
 
   const admin = await prisma.user.upsert({
     where: { email: 'admin@kotoflow.local' },

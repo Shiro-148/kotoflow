@@ -217,28 +217,30 @@ const NoteCardItem = memo(function NoteCardItem({
   return (
     <div
       ref={cardRef}
-      className={`rounded-2xl border-[1.5px] bg-white p-3.5 transition-[border-color,background-color,box-shadow] duration-150 ${
+      className={`rounded-2xl border-[1.5px] bg-white p-3.5 transition-[border-color,background-color,box-shadow] duration-150 dark:bg-[#1D1A17] ${
         highlighted
-          ? 'border-[#1E293B] bg-[#FFFBEB] ring-2 ring-[#FACC15]'
-          : 'kf-cv-card border-[#D6CEB8] hover:border-[#1E293B]/60'
+          ? 'border-[#1E293B] bg-[#FFFBEB] ring-2 ring-[#FACC15] dark:border-[#FACC15] dark:bg-[#2D2516]'
+          : 'kf-cv-card border-[#D6CEB8] hover:border-[#1E293B]/60 dark:border-[#36302A] dark:hover:border-[#5C5349]'
       }`}
     >
       {/* Top header row: Term + Reading + Badges + Actions */}
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex flex-wrap items-baseline gap-1.5">
-            <span className="break-words text-base font-extrabold text-[#1E293B]">
+            <span className="break-words text-base font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
               {primaryTerm}
             </span>
             {!isStrict && note.reading && note.reading !== primaryTerm && (
-              <span className="text-xs font-bold text-[#92400E]">({note.reading})</span>
+              <span className="text-xs font-bold text-[#92400E] dark:text-amber-300">
+                ({note.reading})
+              </span>
             )}
             {!isStrict && <JlptBadge level={note.jlptLevel} className="px-1.5 py-0 text-[10px]" />}
           </div>
 
           <div className="mt-1 flex flex-wrap items-center gap-1.5">
             {showInflectedSub && (
-              <span className="rounded bg-[#FCF9F0] px-1.5 py-0.5 text-[10px] font-semibold text-[#57534E]">
+              <span className="rounded bg-[#FCF9F0] px-1.5 py-0.5 text-[10px] font-semibold text-[#57534E] dark:bg-[#26221E] dark:text-[#B5AEA4]">
                 Trong đề: {note.surfaceText}
               </span>
             )}
@@ -247,21 +249,21 @@ const NoteCardItem = memo(function NoteCardItem({
               <button
                 type="button"
                 onClick={() => onJumpToQuestion(note.questionId!)}
-                className="inline-flex items-center gap-1 rounded-md border border-[#1E293B]/30 bg-[#FBF2D5] px-1.5 py-0.5 text-[10px] font-extrabold text-[#1E293B] hover:bg-[#FACC15]"
+                className="inline-flex items-center gap-1 rounded-md border border-[#1E293B]/30 bg-[#FBF2D5] px-1.5 py-0.5 text-[10px] font-extrabold text-[#1E293B] hover:bg-[#FACC15] dark:border-[#5C5349] dark:bg-[#2D2516] dark:text-amber-200 dark:hover:bg-[#FACC15] dark:hover:text-[#1E293B]"
                 title="Nhảy tới câu hỏi này"
               >
                 <MapPin className="h-2.5 w-2.5" />
                 <span>{note.questionLabel}</span>
               </button>
             ) : note.questionLabel ? (
-              <span className="inline-flex items-center gap-1 rounded-md border border-[#E7E0CC] bg-[#FCF9F0] px-1.5 py-0.5 text-[10px] font-bold text-[#57534E]">
+              <span className="inline-flex items-center gap-1 rounded-md border border-[#E7E0CC] bg-[#FCF9F0] px-1.5 py-0.5 text-[10px] font-bold text-[#57534E] dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#B5AEA4]">
                 <MapPin className="h-2.5 w-2.5" />
                 <span>{note.questionLabel}</span>
               </span>
             ) : null}
 
             {!isStrict && note.srsCardId && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-[#059669] bg-[#D1FAE5] px-2 py-0.5 text-[10px] font-extrabold text-[#065F46]">
+              <span className="inline-flex items-center gap-1 rounded-full border border-[#059669] bg-[#D1FAE5] px-2 py-0.5 text-[10px] font-extrabold text-[#065F46] dark:border-emerald-700/60 dark:bg-emerald-950/50 dark:text-emerald-300">
                 <CheckCircle2 className="h-2.5 w-2.5" />
                 <span>Đã xuất SRS</span>
               </span>
@@ -276,7 +278,7 @@ const NoteCardItem = memo(function NoteCardItem({
               onClick={() => speakJapanese(primaryTerm)}
               title="Phát âm"
               aria-label={`Phát âm ${primaryTerm}`}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] text-[#57534E] hover:border-[#1E293B] hover:text-[#1E293B] sm:h-7 sm:w-7"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] text-[#57534E] hover:border-[#1E293B] hover:text-[#1E293B] sm:h-7 sm:w-7 dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#B5AEA4] dark:hover:border-[#5C5349] dark:hover:bg-[#2F2A24] dark:hover:text-[#F3EFE6]"
             >
               <Volume2 className="h-3.5 w-3.5" />
             </button>
@@ -286,16 +288,20 @@ const NoteCardItem = memo(function NoteCardItem({
             onClick={() => void handleCopy()}
             title="Sao chép từ"
             aria-label={`Sao chép ${primaryTerm}`}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] text-[#57534E] hover:border-[#1E293B] hover:text-[#1E293B] sm:h-7 sm:w-7"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] text-[#57534E] hover:border-[#1E293B] hover:text-[#1E293B] sm:h-7 sm:w-7 dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#B5AEA4] dark:hover:border-[#5C5349] dark:hover:bg-[#2F2A24] dark:hover:text-[#F3EFE6]"
           >
-            {copied ? <Check className="h-3.5 w-3.5 text-[#059669]" /> : <Copy className="h-3.5 w-3.5" />}
+            {copied ? (
+              <Check className="h-3.5 w-3.5 text-[#059669] dark:text-emerald-400" />
+            ) : (
+              <Copy className="h-3.5 w-3.5" />
+            )}
           </button>
           <button
             type="button"
             onClick={() => void onDeleteNote(note.id)}
             title="Xóa khỏi sổ từ"
             aria-label={`Xóa ${primaryTerm} khỏi sổ từ`}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] text-[#57534E] hover:border-[#DC2626] hover:bg-[#FEE2E2] hover:text-[#DC2626] sm:h-7 sm:w-7"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] text-[#57534E] hover:border-[#DC2626] hover:bg-[#FEE2E2] hover:text-[#DC2626] sm:h-7 sm:w-7 dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#B5AEA4] dark:hover:border-red-700/60 dark:hover:bg-red-950/50 dark:hover:text-red-300"
           >
             <Trash2 className="h-3.5 w-3.5" />
           </button>
@@ -304,9 +310,9 @@ const NoteCardItem = memo(function NoteCardItem({
 
       {/* Context Sentence (2-line clamp + expand) */}
       {note.contextSentence && (
-        <div className="mt-2.5 rounded-xl border border-[#EFE8D5] bg-[#FCF9F0] px-2.5 py-2">
+        <div className="mt-2.5 rounded-xl border border-[#EFE8D5] bg-[#FCF9F0] px-2.5 py-2 dark:border-[#36302A] dark:bg-[#26221E]">
           <p
-            className={`text-xs leading-relaxed text-[#334155] ${
+            className={`text-xs leading-relaxed text-[#334155] dark:text-[#D6CFC5] ${
               expandedContext ? '' : 'line-clamp-2'
             }`}
           >
@@ -316,7 +322,7 @@ const NoteCardItem = memo(function NoteCardItem({
             <button
               type="button"
               onClick={() => setExpandedContext((v) => !v)}
-              className="mt-1 inline-flex items-center gap-0.5 text-[10px] font-extrabold text-[#92400E] hover:underline"
+              className="mt-1 inline-flex items-center gap-0.5 text-[10px] font-extrabold text-[#92400E] hover:underline dark:text-amber-300"
             >
               {expandedContext ? (
                 <>
@@ -337,9 +343,11 @@ const NoteCardItem = memo(function NoteCardItem({
       {/* Meaning field — ONLY visible in Practice & Review modes */}
       {!isStrict && (
         <div className="mt-2.5">
-          <label className="mb-1 flex items-center justify-between text-[10px] font-extrabold tracking-wider text-[#57534E] uppercase">
+          <label className="mb-1 flex items-center justify-between text-[10px] font-extrabold tracking-wider text-[#57534E] uppercase dark:text-[#B5AEA4]">
             <span>Nghĩa tiếng Việt</span>
-            {savingField === 'meaning' && <span className="text-[#92400E]">Đang lưu...</span>}
+            {savingField === 'meaning' && (
+              <span className="text-[#92400E] dark:text-amber-300">Đang lưu...</span>
+            )}
           </label>
           <input
             ref={meaningInputRef}
@@ -355,14 +363,14 @@ const NoteCardItem = memo(function NoteCardItem({
             }}
             placeholder="Nhập nghĩa tiếng Việt (dùng cho mặt sau Flashcard)..."
             {...imeProps}
-            className={`w-full rounded-xl border px-2.5 py-2 text-base font-semibold text-[#1E293B] placeholder:font-normal placeholder:text-[#A8A29E] focus:border-[#1E293B] focus:outline-none sm:py-1.5 sm:text-xs ${
+            className={`w-full rounded-xl border px-2.5 py-2 text-base font-semibold text-[#1E293B] placeholder:font-normal placeholder:text-[#A8A29E] focus:border-[#1E293B] focus:outline-none sm:py-1.5 sm:text-xs dark:text-[#F3EFE6] dark:placeholder:text-[#8E867B] dark:focus:border-[#FACC15] ${
               !meaningDraft.trim()
-                ? 'border-[#F59E0B]/70 bg-[#FFFBEB]'
-                : 'border-[#D6CEB8] bg-[#FCF9F0]/60'
+                ? 'border-[#F59E0B]/70 bg-[#FFFBEB] dark:border-amber-700/60 dark:bg-[#2D2516]'
+                : 'border-[#D6CEB8] bg-[#FCF9F0]/60 dark:border-[#36302A] dark:bg-[#26221E]'
             }`}
           />
           {!meaningDraft.trim() && note.explanationHint && (
-            <p className="mt-1 line-clamp-2 text-[11px] text-[#92400E]">
+            <p className="mt-1 line-clamp-2 text-[11px] text-[#92400E] dark:text-amber-300">
               Gợi ý giải thích: {note.explanationHint}
             </p>
           )}
@@ -371,9 +379,11 @@ const NoteCardItem = memo(function NoteCardItem({
 
       {/* Personal memo (always editable, IME-guarded) */}
       <div className="mt-2">
-        <label className="mb-1 flex items-center justify-between text-[10px] font-extrabold tracking-wider text-[#57534E] uppercase">
+        <label className="mb-1 flex items-center justify-between text-[10px] font-extrabold tracking-wider text-[#57534E] uppercase dark:text-[#B5AEA4]">
           <span>Ghi chú cá nhân</span>
-          {savingField === 'memo' && <span className="text-[#92400E]">Đang lưu...</span>}
+          {savingField === 'memo' && (
+            <span className="text-[#92400E] dark:text-amber-300">Đang lưu...</span>
+          )}
         </label>
         <textarea
           ref={userNoteInputRef}
@@ -389,7 +399,7 @@ const NoteCardItem = memo(function NoteCardItem({
           }}
           placeholder="Ghi chú mẹo nhớ, cấu trúc câu hoặc điểm cần xem lại..."
           {...imeProps}
-          className="w-full resize-none rounded-xl border border-[#D6CEB8] bg-[#FCF9F0]/60 px-2.5 py-2 text-base text-[#1E293B] placeholder:text-[#A8A29E] focus:border-[#1E293B] focus:bg-white focus:outline-none sm:py-1.5 sm:text-xs"
+          className="w-full resize-none rounded-xl border border-[#D6CEB8] bg-[#FCF9F0]/60 px-2.5 py-2 text-base text-[#1E293B] placeholder:text-[#A8A29E] focus:border-[#1E293B] focus:bg-white focus:outline-none sm:py-1.5 sm:text-xs dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:placeholder:text-[#8E867B] dark:focus:border-[#FACC15] dark:focus:bg-[#1D1A17]"
         />
       </div>
     </div>
@@ -412,10 +422,10 @@ const ExportDraftRowCard = memo(function ExportDraftRowCard({
     <div
       className={`kf-cv-row rounded-xl border p-3 transition-[border-color,background-color,opacity] duration-150 ${
         !row.selected
-          ? 'border-[#E7E0CC] bg-white/50 opacity-65'
+          ? 'border-[#E7E0CC] bg-white/50 opacity-65 dark:border-[#36302A] dark:bg-[#1D1A17]/50'
           : missingMeaning
-            ? 'border-[#F59E0B] bg-[#FFFBEB]'
-            : 'border-[#D6CEB8] bg-white'
+            ? 'border-[#F59E0B] bg-[#FFFBEB] dark:border-amber-700/60 dark:bg-[#2D2516]'
+            : 'border-[#D6CEB8] bg-white dark:border-[#36302A] dark:bg-[#1D1A17]'
       }`}
     >
       <div className="flex items-start gap-2.5">
@@ -424,13 +434,13 @@ const ExportDraftRowCard = memo(function ExportDraftRowCard({
           checked={row.selected}
           onChange={(e) => onUpdate(row.noteId, { selected: e.target.checked })}
           aria-label={`Chọn xuất từ ${row.frontText}`}
-          className="mt-1.5 h-4 w-4 shrink-0 accent-[#1E293B]"
+          className="mt-1.5 h-4 w-4 shrink-0 accent-[#1E293B] dark:accent-[#FACC15]"
         />
 
         <div className="min-w-0 flex-1 space-y-2">
           <div className="grid gap-2 sm:grid-cols-2">
             <div>
-              <label className="mb-0.5 block text-[10px] font-extrabold text-[#57534E] uppercase">
+              <label className="mb-0.5 block text-[10px] font-extrabold text-[#57534E] uppercase dark:text-[#B5AEA4]">
                 Từ / Cụm từ (Mặt trước)
               </label>
               <input
@@ -438,12 +448,12 @@ const ExportDraftRowCard = memo(function ExportDraftRowCard({
                 value={row.frontText}
                 onChange={(e) => onUpdate(row.noteId, { frontText: e.target.value })}
                 {...imeProps}
-                className="w-full rounded-lg border border-[#D6CEB8] bg-white px-2.5 py-1.5 text-base font-extrabold text-[#1E293B] focus:border-[#1E293B] focus:outline-none sm:py-1 sm:text-xs"
+                className="w-full rounded-lg border border-[#D6CEB8] bg-white px-2.5 py-1.5 text-base font-extrabold text-[#1E293B] focus:border-[#1E293B] focus:outline-none sm:py-1 sm:text-xs dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:focus:border-[#FACC15]"
               />
             </div>
 
             <div>
-              <label className="mb-0.5 block text-[10px] font-extrabold text-[#57534E] uppercase">
+              <label className="mb-0.5 block text-[10px] font-extrabold text-[#57534E] uppercase dark:text-[#B5AEA4]">
                 Cách đọc (Hiragana)
               </label>
               <input
@@ -452,18 +462,18 @@ const ExportDraftRowCard = memo(function ExportDraftRowCard({
                 onChange={(e) => onUpdate(row.noteId, { reading: e.target.value })}
                 placeholder="Tự điền hoặc nhập cách đọc..."
                 {...imeProps}
-                className="w-full rounded-lg border border-[#D6CEB8] bg-white px-2.5 py-1.5 text-base font-semibold text-[#92400E] focus:border-[#1E293B] focus:outline-none sm:py-1 sm:text-xs"
+                className="w-full rounded-lg border border-[#D6CEB8] bg-white px-2.5 py-1.5 text-base font-semibold text-[#92400E] placeholder:text-[#A8A29E] focus:border-[#1E293B] focus:outline-none sm:py-1 sm:text-xs dark:border-[#36302A] dark:bg-[#26221E] dark:text-amber-300 dark:placeholder:text-[#8E867B] dark:focus:border-[#FACC15]"
               />
             </div>
           </div>
 
           <div>
             <div className="mb-0.5 flex flex-wrap items-center justify-between gap-1">
-              <label className="text-[10px] font-extrabold text-[#57534E] uppercase">
+              <label className="text-[10px] font-extrabold text-[#57534E] uppercase dark:text-[#B5AEA4]">
                 Nghĩa tiếng Việt (Mặt sau)
               </label>
               {row.alreadyExported && (
-                <span className="text-[10px] font-bold text-[#059669]">
+                <span className="text-[10px] font-bold text-[#059669] dark:text-emerald-400">
                   Đã xuất trước đó (sẽ cập nhật nếu sửa)
                 </span>
               )}
@@ -478,8 +488,10 @@ const ExportDraftRowCard = memo(function ExportDraftRowCard({
                   : 'Nhập nghĩa tiếng Việt (hoặc để trống để sửa sau trong SRS)...'
               }
               {...imeProps}
-              className={`w-full rounded-lg border px-2.5 py-1.5 text-base font-semibold text-[#1E293B] placeholder:font-normal placeholder:text-[#A8A29E] focus:border-[#1E293B] focus:outline-none sm:text-xs ${
-                missingMeaning ? 'border-[#F59E0B] bg-white' : 'border-[#D6CEB8] bg-white'
+              className={`w-full rounded-lg border px-2.5 py-1.5 text-base font-semibold text-[#1E293B] placeholder:font-normal placeholder:text-[#A8A29E] focus:border-[#1E293B] focus:outline-none sm:text-xs dark:text-[#F3EFE6] dark:placeholder:text-[#8E867B] dark:focus:border-[#FACC15] ${
+                missingMeaning
+                  ? 'border-[#F59E0B] bg-white dark:border-amber-600/70 dark:bg-[#26221E]'
+                  : 'border-[#D6CEB8] bg-white dark:border-[#36302A] dark:bg-[#26221E]'
               }`}
             />
           </div>
@@ -790,21 +802,21 @@ export const ExamNotesDrawer = memo(function ExamNotesDrawer({
   );
 
   const drawerBody = (
-    <div className="flex h-[100dvh] max-h-[100dvh] min-h-0 w-full max-w-md flex-col bg-[#FCF9F0] text-[#1E293B]">
+    <div className="flex h-[100dvh] max-h-[100dvh] min-h-0 w-full max-w-md flex-col bg-[#FCF9F0] text-[#1E293B] dark:bg-[#141210] dark:text-[#F3EFE6]">
       {/* Drawer Header */}
-      <div className="flex shrink-0 items-start justify-between gap-3 border-b-[1.5px] border-[#1E293B] bg-[#FBF2D5] px-4 py-3.5">
+      <div className="flex shrink-0 items-start justify-between gap-3 border-b-[1.5px] border-[#1E293B] bg-[#FBF2D5] px-4 py-3.5 dark:border-[#5C5349] dark:bg-[#2D2516]">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <Bookmark className="h-4 w-4 shrink-0 text-[#92400E]" />
+            <Bookmark className="h-4 w-4 shrink-0 text-[#92400E] dark:text-amber-400" />
             <h2
               id="exam-notes-drawer-title"
-              className="truncate text-sm font-extrabold text-[#1E293B]"
+              className="truncate text-sm font-extrabold text-[#1E293B] dark:text-[#F3EFE6]"
             >
               Sổ từ đề này ({notes.length})
             </h2>
           </div>
           {examTitle && (
-            <p className="mt-0.5 truncate text-[11px] font-semibold text-[#57534E]">
+            <p className="mt-0.5 truncate text-[11px] font-semibold text-[#57534E] dark:text-[#B5AEA4]">
               {examTitle}
             </p>
           )}
@@ -814,7 +826,7 @@ export const ExamNotesDrawer = memo(function ExamNotesDrawer({
           type="button"
           onClick={onClose}
           aria-label="Đóng Sổ từ đề này"
-          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#1E293B] bg-white text-[#1E293B] hover:bg-[#FCF9F0] sm:h-8 sm:w-8"
+          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#1E293B] bg-white text-[#1E293B] hover:bg-[#FCF9F0] sm:h-8 sm:w-8 dark:border-[#5C5349] dark:bg-[#1D1A17] dark:text-[#F3EFE6] dark:hover:bg-[#2F2A24]"
         >
           <X className="h-4 w-4" />
         </button>
@@ -822,28 +834,28 @@ export const ExamNotesDrawer = memo(function ExamNotesDrawer({
 
       {/* Mode Banner / Linked Deck Strip */}
       {isStrict ? (
-        <div className="flex shrink-0 items-start gap-2 border-b border-[#D6CEB8] bg-[#FEF3C7] px-4 py-2.5 text-xs font-semibold text-[#92400E]">
+        <div className="flex shrink-0 items-start gap-2 border-b border-[#D6CEB8] bg-[#FEF3C7] px-4 py-2.5 text-xs font-semibold text-[#92400E] dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-300">
           <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <span>
             Chế độ Strict: Tra từ &amp; tự điền cách đọc/nghĩa sẽ mở khóa sau khi nộp bài.
           </span>
         </div>
       ) : (
-        <div className="shrink-0 space-y-2 border-b border-[#E7E0CC] bg-white/80 px-4 py-2.5">
+        <div className="shrink-0 space-y-2 border-b border-[#E7E0CC] bg-white/80 px-4 py-2.5 dark:border-[#36302A] dark:bg-[#1D1A17]/90">
           {linkedDeck && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#059669]/40 bg-[#D1FAE5]/55 px-3 py-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#059669]/40 bg-[#D1FAE5]/55 px-3 py-2 text-xs dark:border-emerald-700/60 dark:bg-emerald-950/50">
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5 font-extrabold text-[#065F46]">
+                <div className="flex items-center gap-1.5 font-extrabold text-[#065F46] dark:text-emerald-300">
                   <Layers className="h-3.5 w-3.5 shrink-0" />
                   <span className="truncate">{linkedDeck.name}</span>
                 </div>
-                <div className="text-[11px] font-semibold text-[#047857]">
+                <div className="text-[11px] font-semibold text-[#047857] dark:text-emerald-400">
                   {linkedDeck.cardCount} thẻ · {linkedDeck.dueCount} đến hạn
                 </div>
               </div>
               <Link
                 href={`/srs/review?deckId=${encodeURIComponent(linkedDeck.id)}&focus=1`}
-                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#1E293B] bg-[#FACC15] px-2.5 py-1 text-[11px] font-extrabold text-[#1E293B] hover:bg-[#FDE047]"
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#1E293B] bg-[#FACC15] px-2.5 py-1 text-[11px] font-extrabold text-[#1E293B] hover:bg-[#FDE047] dark:border-[#5C5349]"
               >
                 <span>Ôn ngay</span>
                 <ArrowRight className="h-3 w-3" />
@@ -856,7 +868,7 @@ export const ExamNotesDrawer = memo(function ExamNotesDrawer({
               type="button"
               disabled={isEnriching}
               onClick={() => void onEnrichAllNotes()}
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#1E293B] bg-[#FEF9E7] px-3 py-1.5 text-xs font-extrabold text-[#92400E] hover:bg-[#FEF3C7] disabled:opacity-60"
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#1E293B] bg-[#FEF9E7] px-3 py-1.5 text-xs font-extrabold text-[#92400E] hover:bg-[#FEF3C7] disabled:opacity-60 dark:border-[#5C5349] dark:bg-[#2D2516] dark:text-amber-300 dark:hover:bg-amber-950/60"
             >
               {isEnriching ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -875,7 +887,7 @@ export const ExamNotesDrawer = memo(function ExamNotesDrawer({
 
       {/* Error Banner */}
       {error && (
-        <div className="mx-4 mt-3 flex shrink-0 items-start gap-2 rounded-xl border border-[#FCA5A5] bg-[#FEE2E2] px-3 py-2 text-xs font-semibold text-[#991B1B]">
+        <div className="mx-4 mt-3 flex shrink-0 items-start gap-2 rounded-xl border border-[#FCA5A5] bg-[#FEE2E2] px-3 py-2 text-xs font-semibold text-[#991B1B] dark:border-red-700/60 dark:bg-red-950/50 dark:text-red-300">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <span>{error}</span>
         </div>
@@ -884,21 +896,24 @@ export const ExamNotesDrawer = memo(function ExamNotesDrawer({
       {/* Scrollable Notes List */}
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3.5">
         {isLoading && notes.length === 0 ? (
-          <div className="flex items-center justify-center gap-2 py-12 text-xs font-bold text-[#57534E]">
+          <div className="flex items-center justify-center gap-2 py-12 text-xs font-bold text-[#57534E] dark:text-[#B5AEA4]">
             <Loader2 className="h-4 w-4 animate-spin" />
             <span>Đang tải Sổ từ đề thi...</span>
           </div>
         ) : notes.length === 0 ? (
-          <div className="rounded-2xl border-[1.5px] border-dashed border-[#D6CEB8] bg-white px-5 py-8 text-center">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-[#D6CEB8] bg-[#FBF2D5] text-xl font-extrabold text-[#92400E]">
+          <div className="rounded-2xl border-[1.5px] border-dashed border-[#D6CEB8] bg-white px-5 py-8 text-center dark:border-[#36302A] dark:bg-[#1D1A17]">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-[#D6CEB8] bg-[#FBF2D5] text-xl font-extrabold text-[#92400E] dark:border-[#5C5349] dark:bg-[#2D2516] dark:text-amber-300">
               帳
             </div>
-            <p className="mt-3 text-sm font-extrabold text-[#1E293B]">
+            <p className="mt-3 text-sm font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
               Chưa có từ nào trong Sổ từ
             </p>
-            <p className="mt-1 text-xs leading-relaxed text-[#57534E]">
+            <p className="mt-1 text-xs leading-relaxed text-[#57534E] dark:text-[#B5AEA4]">
               Bôi đen bất kỳ từ hoặc cụm tiếng Nhật nào trong đề bài, bài đọc hay đáp án rồi bấm{' '}
-              <strong>{isStrict ? 'Ghim từ' : 'Ghim sổ từ'}</strong> để gom lại ôn tập thành bộ Flashcard riêng!
+              <strong className="text-[#1E293B] dark:text-[#F3EFE6]">
+                {isStrict ? 'Ghim từ' : 'Ghim sổ từ'}
+              </strong>{' '}
+              để gom lại ôn tập thành bộ Flashcard riêng!
             </p>
           </div>
         ) : (
@@ -924,14 +939,14 @@ export const ExamNotesDrawer = memo(function ExamNotesDrawer({
 
       {/* Sticky Footer CTA (Practice & Review ONLY) */}
       {!isStrict && notes.length > 0 && (
-        <div className="shrink-0 border-t-[1.5px] border-[#1E293B] bg-white px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+        <div className="shrink-0 border-t-[1.5px] border-[#1E293B] bg-white px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] dark:border-[#5C5349] dark:bg-[#1D1A17]">
           <button
             type="button"
             onClick={() => void openExportModal()}
             disabled={isExporting}
             className="kf-btn-ink inline-flex min-h-[44px] w-full items-center justify-center gap-2 px-4 py-2.5 text-xs font-extrabold shadow-[3px_3px_0_#FACC15] disabled:opacity-60"
           >
-            <Brain className="h-4 w-4 text-[#FACC15]" />
+            <Brain className="h-4 w-4 text-[#FACC15] dark:text-[#B45309]" />
             <span>Xuất {notes.length} từ vào Flashcard (FSRS-5)</span>
           </button>
         </div>
@@ -972,21 +987,21 @@ export const ExamNotesDrawer = memo(function ExamNotesDrawer({
         aria-labelledby="export-notes-modal-title"
         onClose={() => setExportModalOpen(false)}
         onClick={(e) => handleDialogBackdropClick(e, closeExportModal)}
-        className="m-auto max-h-[88dvh] w-[calc(100vw-2rem)] max-w-xl overflow-y-auto rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] p-0 text-[#1E293B] shadow-[5px_5px_0_#1E293B] backdrop:bg-black/50"
+        className="m-auto max-h-[88dvh] w-[calc(100vw-2rem)] max-w-xl overflow-y-auto rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] p-0 text-[#1E293B] shadow-[5px_5px_0_#1E293B] backdrop:bg-black/50 dark:border-[#5C5349] dark:bg-[#141210] dark:text-[#F3EFE6] dark:shadow-[5px_5px_0_#070605] dark:backdrop:bg-black/70"
       >
         {exportModalRendered && (
           <div className="flex max-h-[88dvh] min-h-0 flex-col">
             {/* Modal Header */}
-            <div className="flex shrink-0 items-start justify-between gap-3 border-b-[1.5px] border-[#1E293B] bg-[#FBF2D5] px-4 py-3.5 sm:px-5 sm:py-4">
+            <div className="flex shrink-0 items-start justify-between gap-3 border-b-[1.5px] border-[#1E293B] bg-[#FBF2D5] px-4 py-3.5 sm:px-5 sm:py-4 dark:border-[#5C5349] dark:bg-[#2D2516]">
               <div className="min-w-0">
                 <h2
                   id="export-notes-modal-title"
-                  className="flex items-center gap-2 text-sm font-extrabold text-[#1E293B] sm:text-base"
+                  className="flex items-center gap-2 text-sm font-extrabold text-[#1E293B] sm:text-base dark:text-[#F3EFE6]"
                 >
-                  <Brain className="h-5 w-5 shrink-0 text-[#92400E]" />
+                  <Brain className="h-5 w-5 shrink-0 text-[#92400E] dark:text-amber-400" />
                   <span>Xuất Sổ từ vào bộ Flashcard (FSRS-5)</span>
                 </h2>
-                <p className="mt-0.5 text-xs font-medium text-[#57534E]">
+                <p className="mt-0.5 text-xs font-medium text-[#57534E] dark:text-[#B5AEA4]">
                   Kiểm tra nhanh mặt trước, cách đọc và nghĩa trước khi đưa vào bộ thẻ ôn riêng cho đề này.
                 </p>
               </div>
@@ -994,7 +1009,7 @@ export const ExamNotesDrawer = memo(function ExamNotesDrawer({
                 type="button"
                 onClick={closeExportModal}
                 aria-label="Đóng hộp thoại xuất Flashcard"
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#1E293B] bg-white text-[#1E293B] hover:bg-[#FCF9F0] sm:h-8 sm:w-8"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#1E293B] bg-white text-[#1E293B] hover:bg-[#FCF9F0] sm:h-8 sm:w-8 dark:border-[#5C5349] dark:bg-[#1D1A17] dark:text-[#F3EFE6] dark:hover:bg-[#2F2A24]"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1004,7 +1019,7 @@ export const ExamNotesDrawer = memo(function ExamNotesDrawer({
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-3.5 sm:px-5 sm:py-4">
               {/* Post-Export Success Banner */}
               {exportResult && (
-                <div className="rounded-2xl border-[1.5px] border-[#059669] bg-[#D1FAE5] p-4 text-[#065F46]">
+                <div className="rounded-2xl border-[1.5px] border-[#059669] bg-[#D1FAE5] p-4 text-[#065F46] dark:border-emerald-700/60 dark:bg-emerald-950/50 dark:text-emerald-300">
                   <div className="flex items-start gap-2.5">
                     <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" />
                     <div className="min-w-0 flex-1">
@@ -1022,14 +1037,14 @@ export const ExamNotesDrawer = memo(function ExamNotesDrawer({
                         <Link
                           href={`/srs/review?deckId=${encodeURIComponent(exportResult.deckId)}&focus=1`}
                           onClick={closeExportModal}
-                          className="inline-flex items-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] bg-[#FACC15] px-3.5 py-2 text-xs font-extrabold text-[#1E293B] shadow-[2px_2px_0_#1E293B] hover:bg-[#FDE047]"
+                          className="inline-flex items-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] bg-[#FACC15] px-3.5 py-2 text-xs font-extrabold text-[#1E293B] shadow-[2px_2px_0_#1E293B] hover:bg-[#FDE047] dark:border-[#5C5349] dark:shadow-[2px_2px_0_#070605]"
                         >
                           <span>Ôn ngay bộ từ đề này →</span>
                         </Link>
                         <Link
                           href={`/srs?deckId=${encodeURIComponent(exportResult.deckId)}`}
                           onClick={closeExportModal}
-                          className="inline-flex items-center gap-1 rounded-xl border border-[#1E293B] bg-white px-3 py-2 text-xs font-extrabold text-[#1E293B] hover:bg-[#FCF9F0]"
+                          className="inline-flex items-center gap-1 rounded-xl border border-[#1E293B] bg-white px-3 py-2 text-xs font-extrabold text-[#1E293B] hover:bg-[#FCF9F0] dark:border-[#5C5349] dark:bg-[#1D1A17] dark:text-[#F3EFE6] dark:hover:bg-[#2F2A24]"
                         >
                           <span>Quản lý bộ thẻ</span>
                           <ExternalLink className="h-3 w-3" />
@@ -1042,7 +1057,7 @@ export const ExamNotesDrawer = memo(function ExamNotesDrawer({
 
               {/* Enriching indicator */}
               {isEnriching && (
-                <div className="flex items-center gap-2 rounded-xl border border-[#D97706] bg-[#FEF3C7] px-3.5 py-2.5 text-xs font-bold text-[#92400E]">
+                <div className="flex items-center gap-2 rounded-xl border border-[#D97706] bg-[#FEF3C7] px-3.5 py-2.5 text-xs font-bold text-[#92400E] dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-300">
                   <Loader2 className="h-4 w-4 animate-spin shrink-0" />
                   <span>Đang tự động phân tích dạng gốc &amp; cách đọc Hiragana từ SudachiPy...</span>
                 </div>
@@ -1052,7 +1067,7 @@ export const ExamNotesDrawer = memo(function ExamNotesDrawer({
               <div>
                 <label
                   htmlFor="exam-export-deck-name"
-                  className="mb-1.5 block text-xs font-extrabold text-[#1E293B]"
+                  className="mb-1.5 block text-xs font-extrabold text-[#1E293B] dark:text-[#F3EFE6]"
                 >
                   Tên bộ thẻ Flashcard
                 </label>
@@ -1066,10 +1081,10 @@ export const ExamNotesDrawer = memo(function ExamNotesDrawer({
                   }}
                   placeholder="Ví dụ: Sổ từ: JLPT N2 — Tháng 12/2025"
                   {...imeProps}
-                  className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3.5 py-2 text-base font-bold text-[#1E293B] focus:outline-none focus:ring-2 focus:ring-[#FACC15] sm:text-sm"
+                  className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3.5 py-2 text-base font-bold text-[#1E293B] placeholder:text-[#A8A29E] focus:outline-none focus:ring-2 focus:ring-[#FACC15] sm:text-sm dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:placeholder:text-[#8E867B]"
                 />
                 {linkedDeck && (
-                  <p className="mt-1 text-[11px] font-semibold text-[#57534E]">
+                  <p className="mt-1 text-[11px] font-semibold text-[#57534E] dark:text-[#B5AEA4]">
                     Đang gắn với bộ thẻ sẵn có của đề thi này ({linkedDeck.cardCount} thẻ hiện tại).
                   </p>
                 )}
@@ -1077,7 +1092,7 @@ export const ExamNotesDrawer = memo(function ExamNotesDrawer({
 
               {/* Missing meaning soft notice */}
               {missingMeaningCount > 0 && (
-                <div className="flex items-start gap-2 rounded-xl border border-[#F59E0B] bg-[#FFFBEB] px-3.5 py-2.5 text-xs font-semibold text-[#92400E]">
+                <div className="flex items-start gap-2 rounded-xl border border-[#F59E0B] bg-[#FFFBEB] px-3.5 py-2.5 text-xs font-semibold text-[#92400E] dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-300">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                   <span>
                     Có <strong>{missingMeaningCount} từ</strong> chưa điền nghĩa tiếng Việt (viền vàng nhạt). Bạn có thể điền nhanh bên dưới hoặc xuất luôn (hệ thống sẽ giữ ghi chú cá nhân / chỗ sửa sau trong SRS).
@@ -1086,13 +1101,13 @@ export const ExamNotesDrawer = memo(function ExamNotesDrawer({
               )}
 
               {/* Select all row */}
-              <div className="flex items-center justify-between border-b border-[#E7E0CC] pb-2">
-                <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-extrabold text-[#1E293B]">
+              <div className="flex items-center justify-between border-b border-[#E7E0CC] pb-2 dark:border-[#36302A]">
+                <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
                   <input
                     type="checkbox"
                     checked={allSelected}
                     onChange={handleToggleAllRows}
-                    className="h-4 w-4 accent-[#1E293B]"
+                    className="h-4 w-4 accent-[#1E293B] dark:accent-[#FACC15]"
                   />
                   <span>
                     Chọn tất cả ({selectedRows.length}/{draftRows.length} từ)
@@ -1102,7 +1117,7 @@ export const ExamNotesDrawer = memo(function ExamNotesDrawer({
 
               {/* Editable checklist */}
               {draftRows.length === 0 ? (
-                <p className="py-6 text-center text-xs font-semibold text-[#57534E]">
+                <p className="py-6 text-center text-xs font-semibold text-[#57534E] dark:text-[#B5AEA4]">
                   Chưa có từ nào để xuất.
                 </p>
               ) : (
@@ -1118,14 +1133,14 @@ export const ExamNotesDrawer = memo(function ExamNotesDrawer({
               )}
 
               {exportError && (
-                <div className="rounded-xl border border-[#DC2626] bg-[#FEE2E2] px-3.5 py-2.5 text-xs font-bold text-[#991B1B]">
+                <div className="rounded-xl border border-[#DC2626] bg-[#FEE2E2] px-3.5 py-2.5 text-xs font-bold text-[#991B1B] dark:border-red-700/60 dark:bg-red-950/50 dark:text-red-300">
                   {exportError}
                 </div>
               )}
             </div>
 
             {/* Modal Footer */}
-            <div className="flex shrink-0 flex-wrap items-center justify-end gap-2.5 border-t border-[#E7E0CC] bg-white px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-5 sm:py-3.5">
+            <div className="flex shrink-0 flex-wrap items-center justify-end gap-2.5 border-t border-[#E7E0CC] bg-white px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-5 sm:py-3.5 dark:border-[#36302A] dark:bg-[#1D1A17]">
               <button
                 type="button"
                 onClick={closeExportModal}
@@ -1147,7 +1162,7 @@ export const ExamNotesDrawer = memo(function ExamNotesDrawer({
                   </>
                 ) : (
                   <>
-                    <Brain className="h-3.5 w-3.5 text-[#FACC15]" />
+                    <Brain className="h-3.5 w-3.5 text-[#FACC15] dark:text-[#B45309]" />
                     <span>Xuất {selectedRows.length} thẻ vào Flashcard</span>
                   </>
                 )}

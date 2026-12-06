@@ -29,55 +29,65 @@ function formatSourceTypeBadge(sourceType?: string | null): { label: string; sty
     case 'exam_note':
       return {
         label: 'Sổ từ đề thi',
-        style: 'bg-[#FEF3C7] text-[#92400E] border-[#1E293B]',
+        style:
+          'bg-[#FEF3C7] text-[#92400E] border-[#1E293B] dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-700/60',
       };
     case 'exam':
     case 'exam_wrong':
       return {
         label: 'Câu sai đề thi',
-        style: 'bg-[#FFE4E6] text-[#9F1239] border-[#1E293B]',
+        style:
+          'bg-[#FFE4E6] text-[#9F1239] border-[#1E293B] dark:bg-red-950/50 dark:text-red-300 dark:border-red-700/60',
       };
     case 'reading':
       return {
         label: 'Bài đọc',
-        style: 'bg-[#DBEAFE] text-[#1D4ED8] border-[#1E293B]',
+        style:
+          'bg-[#DBEAFE] text-[#1D4ED8] border-[#1E293B] dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-700/60',
       };
     case 'ai':
       return {
         label: 'AI Tutor',
-        style: 'bg-[#FCE7F3] text-[#9D174D] border-[#1E293B]',
+        style:
+          'bg-[#FCE7F3] text-[#9D174D] border-[#1E293B] dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-700/60',
       };
     case 'custom':
       return {
         label: 'Tự tạo',
-        style: 'bg-[#F3E8FF] text-[#6B21A8] border-[#1E293B]',
+        style:
+          'bg-[#F3E8FF] text-[#6B21A8] border-[#1E293B] dark:bg-violet-950/50 dark:text-violet-300 dark:border-violet-700/60',
       };
     case 'lesson':
     case 'vocab':
       return {
         label: 'Bài học',
-        style: 'bg-[#D1FAE5] text-[#065F46] border-[#1E293B]',
+        style:
+          'bg-[#D1FAE5] text-[#065F46] border-[#1E293B] dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-700/60',
       };
     case 'grammar':
       return {
         label: 'Ngữ pháp',
-        style: 'bg-[#FEF3C7] text-[#92400E] border-[#1E293B]',
+        style:
+          'bg-[#FEF3C7] text-[#92400E] border-[#1E293B] dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-700/60',
       };
     case 'kanji':
       return {
         label: 'Kanji',
-        style: 'bg-[#FBF2D5] text-[#92400E] border-[#1E293B]',
+        style:
+          'bg-[#FBF2D5] text-[#92400E] border-[#1E293B] dark:bg-[#2D2516] dark:text-amber-300 dark:border-amber-700/60',
       };
     case 'dictionary':
     case 'dict':
       return {
         label: 'Từ điển',
-        style: 'bg-[#E0F2FE] text-[#075985] border-[#1E293B]',
+        style:
+          'bg-[#E0F2FE] text-[#075985] border-[#1E293B] dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-700/60',
       };
     default:
       return {
         label: sourceType || 'Khác',
-        style: 'bg-[#FBF2D5] text-[#57534E] border-[#1E293B]',
+        style:
+          'bg-[#FBF2D5] text-[#57534E] border-[#1E293B] dark:bg-[#26221E] dark:text-[#B5AEA4] dark:border-[#5C5349]',
       };
   }
 }
@@ -115,7 +125,7 @@ const RATING_BUTTONS: {
     label: 'Again',
     subVi: 'Quên',
     className:
-      'bg-[#FEE2E2] text-[#DC2626] border-[#1E293B] hover:bg-[#FECACA] hover:shadow-[3px_3px_0_#1E293B]',
+      'bg-[#FEE2E2] text-[#DC2626] border-[#1E293B] hover:bg-[#FECACA] hover:shadow-[3px_3px_0_#1E293B] dark:bg-red-950/60 dark:text-red-300 dark:border-red-700/70 dark:hover:bg-red-900/60 dark:hover:shadow-[3px_3px_0_#070605]',
   },
   {
     rating: 2,
@@ -123,7 +133,7 @@ const RATING_BUTTONS: {
     label: 'Hard',
     subVi: 'Khó',
     className:
-      'bg-[#FEF3C7] text-[#B45309] border-[#1E293B] hover:bg-[#FDE68A] hover:shadow-[3px_3px_0_#1E293B]',
+      'bg-[#FEF3C7] text-[#B45309] border-[#1E293B] hover:bg-[#FDE68A] hover:shadow-[3px_3px_0_#1E293B] dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-700/70 dark:hover:bg-amber-900/60 dark:hover:shadow-[3px_3px_0_#070605]',
   },
   {
     rating: 3,
@@ -131,7 +141,7 @@ const RATING_BUTTONS: {
     label: 'Good',
     subVi: 'Tốt',
     className:
-      'bg-[#D1FAE5] text-[#047857] border-[#1E293B] hover:bg-[#A7F3D0] hover:shadow-[3px_3px_0_#1E293B]',
+      'bg-[#D1FAE5] text-[#047857] border-[#1E293B] hover:bg-[#A7F3D0] hover:shadow-[3px_3px_0_#1E293B] dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-700/70 dark:hover:bg-emerald-900/60 dark:hover:shadow-[3px_3px_0_#070605]',
   },
   {
     rating: 4,
@@ -139,7 +149,7 @@ const RATING_BUTTONS: {
     label: 'Easy',
     subVi: 'Dễ',
     className:
-      'bg-[#E0F2FE] text-[#0369A1] border-[#1E293B] hover:bg-[#BAE6FD] hover:shadow-[3px_3px_0_#1E293B]',
+      'bg-[#E0F2FE] text-[#0369A1] border-[#1E293B] hover:bg-[#BAE6FD] hover:shadow-[3px_3px_0_#1E293B] dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-700/70 dark:hover:bg-sky-900/60 dark:hover:shadow-[3px_3px_0_#070605]',
   },
 ];
 
@@ -192,6 +202,7 @@ function ReviewSessionContent({
 
   const cardShownAtRef = useRef<number>(Date.now());
   const idempotencyKeyRef = useRef<string>(generateUuid());
+  const submittingRef = useRef<boolean>(false);
 
   useEffect(() => {
     if (dueQuery.data && !initialized) {
@@ -222,7 +233,8 @@ function ReviewSessionContent({
 
   const handleRate = useCallback(
     async (rating: SrsRating) => {
-      if (!currentCard || !isFlipped || submitting) return;
+      if (!currentCard || !isFlipped || submittingRef.current) return;
+      submittingRef.current = true;
       setSubmitting(true);
       setReviewError(null);
 
@@ -263,10 +275,11 @@ function ReviewSessionContent({
             : 'Mất kết nối khi lưu kết quả ôn tập. Hãy bấm lại để thử gửi lại an toàn.',
         );
       } finally {
+        submittingRef.current = false;
         setSubmitting(false);
       }
     },
-    [currentCard, isFlipped, submitting, currentIdx, queue.length, queryClient, refreshUser],
+    [currentCard, isFlipped, currentIdx, queue.length, queryClient, refreshUser],
   );
 
   // Stable ref for 0ms-lag keyboard shortcuts without tearing down listeners on every flip/card
@@ -318,7 +331,7 @@ function ReviewSessionContent({
         return;
       }
 
-      if (state.isFlipped && !state.submitting) {
+      if (state.isFlipped && !state.submitting && !submittingRef.current) {
         if (e.key === '1') {
           e.preventDefault();
           void state.handleRate(1);
@@ -355,7 +368,7 @@ function ReviewSessionContent({
   const currentCardTags = currentCard?.tags ?? [];
 
   return (
-    <div className="flex min-h-[100dvh] flex-col overflow-x-clip bg-[#FCF9F0] text-[#1E293B]">
+    <div className="flex min-h-[100dvh] flex-col overflow-x-clip bg-[#FCF9F0] text-[#1E293B] dark:bg-[#141210] dark:text-[#F3EFE6]">
       <style>{`
         @keyframes kfReviewCardEnter {
           from {
@@ -392,11 +405,11 @@ function ReviewSessionContent({
         }
       `}</style>
       {/* Distraction-free Top Progress Bar — Spec 05 Màn 3 */}
-      <header className="border-b-[1.5px] border-[#1E293B] bg-[#FCF9F0]">
+      <header className="border-b-[1.5px] border-[#1E293B] bg-[#FCF9F0] dark:border-[#36302A] dark:bg-[#141210]">
         <div className="mx-auto flex min-h-14 max-w-4xl items-center justify-between gap-2.5 px-3 py-2 sm:h-16 sm:gap-4 sm:px-6">
           <Link
             href={srsBackHref}
-            className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] bg-white px-2.5 py-1.5 text-xs font-extrabold text-[#1E293B] shadow-[2px_2px_0_#1E293B] hover:bg-[#FBF2D5] sm:min-h-0 sm:px-3"
+            className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] bg-white px-2.5 py-1.5 text-xs font-extrabold text-[#1E293B] shadow-[2px_2px_0_#1E293B] hover:bg-[#FBF2D5] sm:min-h-0 sm:px-3 dark:border-[#5C5349] dark:bg-[#1D1A17] dark:text-[#F3EFE6] dark:shadow-[2px_2px_0_#070605] dark:hover:bg-[#2F2A24]"
           >
             <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
             <span className="sm:hidden">Thoát</span>
@@ -404,25 +417,25 @@ function ReviewSessionContent({
           </Link>
 
           <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
-            <div className="h-3 min-w-0 flex-1 overflow-hidden rounded-full border-[1.5px] border-[#1E293B] bg-white sm:h-3.5">
+            <div className="h-3 min-w-0 flex-1 overflow-hidden rounded-full border-[1.5px] border-[#1E293B] bg-white sm:h-3.5 dark:border-[#5C5349] dark:bg-[#26221E]">
               <div
                 className="h-full w-full origin-left bg-[#FACC15] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
                 style={{ transform: `scaleX(${progressScale})` }}
               />
             </div>
-            <span className="shrink-0 text-xs font-extrabold tabular-nums text-[#1E293B]">
+            <span className="shrink-0 text-xs font-extrabold tabular-nums text-[#1E293B] dark:text-[#F3EFE6]">
               {Math.min(currentIdx, totalCount)} / {totalCount}
             </span>
           </div>
 
           <div className="hidden items-center gap-1.5 text-[11px] font-extrabold sm:flex">
-            <span className="rounded-md border border-[#1E293B] bg-[#E0F2FE] px-2 py-0.5 text-[#075985]">
+            <span className="rounded-md border border-[#1E293B] bg-[#E0F2FE] px-2 py-0.5 text-[#075985] dark:border-sky-700/60 dark:bg-sky-950/50 dark:text-sky-300">
               Mới: {remNew}
             </span>
-            <span className="rounded-md border border-[#1E293B] bg-[#FEF3C7] px-2 py-0.5 text-[#92400E]">
+            <span className="rounded-md border border-[#1E293B] bg-[#FEF3C7] px-2 py-0.5 text-[#92400E] dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-300">
               Học: {remLearning}
             </span>
-            <span className="rounded-md border border-[#1E293B] bg-[#D1FAE5] px-2 py-0.5 text-[#065F46]">
+            <span className="rounded-md border border-[#1E293B] bg-[#D1FAE5] px-2 py-0.5 text-[#065F46] dark:border-emerald-700/60 dark:bg-emerald-950/50 dark:text-emerald-300">
               Ôn: {remReview}
             </span>
           </div>
@@ -430,21 +443,21 @@ function ReviewSessionContent({
 
         {/* Active Deck Context Pill Bar */}
         {deckId && (
-          <div className="border-t border-[#E7E0CC] bg-[#FBF2D5]/80">
+          <div className="border-t border-[#E7E0CC] bg-[#FBF2D5]/80 dark:border-[#36302A] dark:bg-[#2D2516]/85">
             <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-6">
               <div className="flex min-w-0 max-w-full items-center gap-2">
-                <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-[#1E293B] bg-white px-3 py-0.5 text-xs font-extrabold text-[#1E293B]">
+                <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-[#1E293B] bg-white px-3 py-0.5 text-xs font-extrabold text-[#1E293B] dark:border-[#5C5349] dark:bg-[#1D1A17] dark:text-[#F3EFE6]">
                   {activeDeck?.sourceType === 'exam_notes' || activeDeck?.sourceType === 'exam_wrong' ? (
-                    <BookOpen className="h-3.5 w-3.5 shrink-0 text-[#92400E]" />
+                    <BookOpen className="h-3.5 w-3.5 shrink-0 text-[#92400E] dark:text-[#FBBF24]" />
                   ) : (
-                    <Layers className="h-3.5 w-3.5 shrink-0 text-[#0369A1]" />
+                    <Layers className="h-3.5 w-3.5 shrink-0 text-[#0369A1] dark:text-sky-400" />
                   )}
                   <span className="truncate">
                     Bộ thẻ: {activeDeck?.name ?? (decksQuery.isLoading ? 'Đang tải...' : 'Bộ thẻ đã chọn')}
                   </span>
                 </span>
                 {isFocus && (
-                  <span className="hidden shrink-0 rounded-full border border-[#1E293B]/30 bg-[#FACC15] px-2 py-0.5 text-[10px] font-extrabold text-[#1E293B] sm:inline-flex">
+                  <span className="hidden shrink-0 rounded-full border border-[#1E293B]/30 bg-[#FACC15] px-2 py-0.5 text-[10px] font-extrabold text-[#1E293B] sm:inline-flex dark:border-[#5C5349]">
                     Ôn tập trung
                   </span>
                 )}
@@ -453,13 +466,13 @@ function ReviewSessionContent({
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <Link
                   href="/srs"
-                  className="text-[11px] font-extrabold text-[#57534E] underline decoration-[#1E293B]/40 underline-offset-2 hover:text-[#1E293B]"
+                  className="text-[11px] font-extrabold text-[#57534E] underline decoration-[#1E293B]/40 underline-offset-2 hover:text-[#1E293B] dark:text-[#B5AEA4] dark:decoration-[#5C5349] dark:hover:text-[#F3EFE6]"
                 >
                   Chọn bộ thẻ khác
                 </Link>
                 <Link
                   href="/srs/review"
-                  className="text-[11px] font-extrabold text-[#57534E] underline decoration-[#1E293B]/40 underline-offset-2 hover:text-[#1E293B]"
+                  className="text-[11px] font-extrabold text-[#57534E] underline decoration-[#1E293B]/40 underline-offset-2 hover:text-[#1E293B] dark:text-[#B5AEA4] dark:decoration-[#5C5349] dark:hover:text-[#F3EFE6]"
                 >
                   Ôn tất cả đến hạn
                 </Link>
@@ -472,10 +485,10 @@ function ReviewSessionContent({
       {/* Main Centered Stage */}
       <main className="mx-auto flex w-full max-w-3xl min-w-0 flex-1 flex-col items-center justify-center px-4 pt-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-8">
         {dueQuery.isLoading && !initialized ? (
-          <div className="kf-card kf-shadow h-72 w-full animate-pulse bg-white p-6 sm:h-80 sm:p-8" />
+          <div className="kf-card kf-shadow h-72 w-full animate-pulse bg-white p-6 sm:h-80 sm:p-8 dark:bg-[#1D1A17]" />
         ) : dueQuery.error ? (
           <div className="kf-card kf-shadow w-full max-w-lg min-w-0 p-6 text-center sm:p-8">
-            <p className="text-base font-extrabold text-[#DC2626]">
+            <p className="text-base font-extrabold text-[#DC2626] dark:text-red-300">
               Không thể tải hàng đợi thẻ FSRS.
             </p>
             <button
@@ -488,8 +501,8 @@ function ReviewSessionContent({
           </div>
         ) : isFinished ? (
           /* Completion Celebration / Empty Deck Summary */
-          <section className="kf-card kf-shadow kf-fade-rise w-full max-w-xl min-w-0 bg-[#FBF2D5] p-5 text-center sm:p-8">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FACC15] shadow-[3px_3px_0_#1E293B] sm:h-16 sm:w-16">
+          <section className="kf-card kf-shadow kf-fade-rise w-full max-w-xl min-w-0 bg-[#FBF2D5] p-5 text-center sm:p-8 dark:bg-[#2D2516]">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FACC15] shadow-[3px_3px_0_#1E293B] sm:h-16 sm:w-16 dark:border-[#5C5349] dark:shadow-[3px_3px_0_#070605]">
               {reviewedCount > 0 ? (
                 <Trophy className="h-7 w-7 text-[#1E293B] sm:h-8 sm:w-8" />
               ) : (
@@ -498,13 +511,13 @@ function ReviewSessionContent({
             </div>
 
             {deckId && activeDeck && (
-              <div className="mt-4 inline-flex max-w-full items-center gap-1.5 rounded-full border border-[#1E293B] bg-white px-3 py-1 text-xs font-extrabold text-[#1E293B]">
-                <BookOpen className="h-3.5 w-3.5 shrink-0 text-[#92400E]" />
+              <div className="mt-4 inline-flex max-w-full items-center gap-1.5 rounded-full border border-[#1E293B] bg-white px-3 py-1 text-xs font-extrabold text-[#1E293B] dark:border-[#5C5349] dark:bg-[#1D1A17] dark:text-[#F3EFE6]">
+                <BookOpen className="h-3.5 w-3.5 shrink-0 text-[#92400E] dark:text-[#FBBF24]" />
                 <span className="truncate">{activeDeck.name}</span>
               </div>
             )}
 
-            <h1 className="mt-4 break-words text-xl font-extrabold tracking-tight text-[#1E293B] sm:text-3xl">
+            <h1 className="mt-4 break-words text-xl font-extrabold tracking-tight text-[#1E293B] sm:text-3xl dark:text-[#F3EFE6]">
               {reviewedCount > 0
                 ? deckId
                   ? 'Xuất sắc! Đã ôn xong bộ thẻ này'
@@ -513,7 +526,7 @@ function ReviewSessionContent({
                   ? 'Bộ thẻ này không còn thẻ đến hạn!'
                   : 'Không còn thẻ đến hạn lúc này!'}
             </h1>
-            <p className="mt-2 break-words text-sm text-[#57534E]">
+            <p className="mt-2 break-words text-sm text-[#57534E] dark:text-[#B5AEA4]">
               {reviewedCount > 0
                 ? 'Mỗi lượt ôn đúng thời điểm giúp thuật toán FSRS-5 kéo dài độ ổn định trí nhớ của bạn.'
                 : deckId
@@ -523,25 +536,25 @@ function ReviewSessionContent({
 
             {reviewedCount > 0 && (
               <div className="mt-6 grid grid-cols-3 gap-2 sm:gap-3">
-                <div className="min-w-0 rounded-2xl border-[1.5px] border-[#1E293B] bg-white p-2.5 sm:p-4">
-                  <div className="text-[11px] font-bold text-[#57534E] sm:text-xs">Đã ôn</div>
-                  <div className="mt-1 text-xl font-extrabold text-[#1E293B] sm:text-2xl">
+                <div className="min-w-0 rounded-2xl border-[1.5px] border-[#1E293B] bg-white p-2.5 sm:p-4 dark:border-[#5C5349] dark:bg-[#26221E]">
+                  <div className="text-[11px] font-bold text-[#57534E] sm:text-xs dark:text-[#B5AEA4]">Đã ôn</div>
+                  <div className="mt-1 text-xl font-extrabold text-[#1E293B] sm:text-2xl dark:text-[#F3EFE6]">
                     {reviewedCount}
                   </div>
-                  <div className="text-[10px] font-semibold text-[#059669] sm:text-[11px]">
+                  <div className="text-[10px] font-semibold text-[#059669] sm:text-[11px] dark:text-emerald-300">
                     {Math.round((goodOrEasyCount / Math.max(1, reviewedCount)) * 100)}% nhớ tốt
                   </div>
                 </div>
-                <div className="min-w-0 rounded-2xl border-[1.5px] border-[#1E293B] bg-white p-2.5 sm:p-4">
-                  <div className="text-[11px] font-bold text-[#57534E] sm:text-xs">XP nhận</div>
-                  <div className="mt-1 flex items-center justify-center gap-0.5 text-xl font-extrabold text-[#92400E] sm:gap-1 sm:text-2xl">
-                    <Sparkles className="h-4 w-4 shrink-0 text-[#F59E0B] sm:h-5 sm:w-5" />
+                <div className="min-w-0 rounded-2xl border-[1.5px] border-[#1E293B] bg-white p-2.5 sm:p-4 dark:border-[#5C5349] dark:bg-[#26221E]">
+                  <div className="text-[11px] font-bold text-[#57534E] sm:text-xs dark:text-[#B5AEA4]">XP nhận</div>
+                  <div className="mt-1 flex items-center justify-center gap-0.5 text-xl font-extrabold text-[#92400E] sm:gap-1 sm:text-2xl dark:text-[#FACC15]">
+                    <Sparkles className="h-4 w-4 shrink-0 text-[#F59E0B] sm:h-5 sm:w-5 dark:text-[#FACC15]" />
                     <span>+{xpEarnedTotal}</span>
                   </div>
                 </div>
-                <div className="min-w-0 rounded-2xl border-[1.5px] border-[#1E293B] bg-white p-2.5 sm:p-4">
-                  <div className="text-[11px] font-bold text-[#57534E] sm:text-xs">Streak</div>
-                  <div className="mt-1 flex items-center justify-center gap-0.5 text-xl font-extrabold text-[#DC2626] sm:gap-1 sm:text-2xl">
+                <div className="min-w-0 rounded-2xl border-[1.5px] border-[#1E293B] bg-white p-2.5 sm:p-4 dark:border-[#5C5349] dark:bg-[#26221E]">
+                  <div className="text-[11px] font-bold text-[#57534E] sm:text-xs dark:text-[#B5AEA4]">Streak</div>
+                  <div className="mt-1 flex items-center justify-center gap-0.5 text-xl font-extrabold text-[#DC2626] sm:gap-1 sm:text-2xl dark:text-orange-400">
                     <Flame className="h-4 w-4 shrink-0 fill-[#F97316] sm:h-5 sm:w-5" />
                     <span>{latestStreak}</span>
                   </div>
@@ -567,7 +580,7 @@ function ReviewSessionContent({
                   <button
                     type="button"
                     onClick={reloadSession}
-                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[#1E293B]/30 bg-white px-4 py-2.5 text-xs font-bold text-[#57534E] hover:border-[#1E293B] hover:text-[#1E293B]"
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[#1E293B]/30 bg-white px-4 py-2.5 text-xs font-bold text-[#57534E] hover:border-[#1E293B] hover:text-[#1E293B] dark:border-[#5C5349] dark:bg-[#1D1A17] dark:text-[#B5AEA4] dark:hover:bg-[#2F2A24] dark:hover:text-[#F3EFE6]"
                   >
                     <RefreshCw className="h-3.5 w-3.5 shrink-0" />
                     Kiểm tra thẻ đến hạn mới
@@ -590,7 +603,7 @@ function ReviewSessionContent({
                   <button
                     type="button"
                     onClick={reloadSession}
-                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[#1E293B]/30 bg-white px-4 py-2.5 text-xs font-bold text-[#57534E] hover:border-[#1E293B] hover:text-[#1E293B]"
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[#1E293B]/30 bg-white px-4 py-2.5 text-xs font-bold text-[#57534E] hover:border-[#1E293B] hover:text-[#1E293B] dark:border-[#5C5349] dark:bg-[#1D1A17] dark:text-[#B5AEA4] dark:hover:bg-[#2F2A24] dark:hover:text-[#F3EFE6]"
                   >
                     <RefreshCw className="h-3.5 w-3.5 shrink-0" />
                     Kiểm tra thẻ đến hạn mới
@@ -602,7 +615,7 @@ function ReviewSessionContent({
         ) : currentCard ? (
           <div className="w-full min-w-0 space-y-5 sm:space-y-6">
             {reviewError && (
-              <div className="rounded-xl border-[1.5px] border-[#DC2626] bg-[#FEE2E2] px-4 py-3 text-sm font-bold text-[#991B1B]">
+              <div className="rounded-xl border-[1.5px] border-[#DC2626] bg-[#FEE2E2] px-4 py-3 text-sm font-bold text-[#991B1B] dark:border-red-700/60 dark:bg-red-950/50 dark:text-red-300">
                 {reviewError}
               </div>
             )}
@@ -616,7 +629,7 @@ function ReviewSessionContent({
                 className={`kf-card kf-shadow min-h-[260px] w-full min-w-0 p-4 transition-[transform,background-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] sm:min-h-[340px] sm:p-9 ${
                   isFlipped
                     ? 'kf-review-card-flipped'
-                    : 'cursor-pointer hover:-translate-y-0.5 hover:bg-[#FFFEFA] active:translate-y-0'
+                    : 'cursor-pointer hover:-translate-y-0.5 hover:bg-[#FFFEFA] active:translate-y-0 dark:hover:bg-[#231F1B]'
                 }`}
               >
               {/* Card Top Metadata Row */}
@@ -637,7 +650,7 @@ function ReviewSessionContent({
                     {formatSrsStateLabel(currentCard.state).label}
                   </span>
                   {currentCard.isLeech && (
-                    <span className="inline-flex items-center gap-1 rounded-full border border-[#DC2626] bg-[#FEE2E2] px-2.5 py-0.5 text-[11px] font-extrabold text-[#991B1B]">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-[#DC2626] bg-[#FEE2E2] px-2.5 py-0.5 text-[11px] font-extrabold text-[#991B1B] dark:border-red-700/60 dark:bg-red-950/50 dark:text-red-300">
                       <AlertTriangle className="h-3 w-3 shrink-0" />
                       Leech · {currentCard.lapses} lần quên
                     </span>
@@ -651,7 +664,7 @@ function ReviewSessionContent({
                       e.stopPropagation();
                       setShowFrontReading((v) => !v);
                     }}
-                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#1E293B]/30 bg-[#FCF9F0] px-2.5 py-1 text-xs font-bold text-[#57534E] hover:border-[#1E293B] hover:text-[#1E293B] sm:min-h-0"
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#1E293B]/30 bg-[#FCF9F0] px-2.5 py-1 text-xs font-bold text-[#57534E] hover:border-[#1E293B] hover:text-[#1E293B] sm:min-h-0 dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#B5AEA4] dark:hover:border-[#FACC15] dark:hover:text-[#F3EFE6]"
                   >
                     {showFrontReading ? (
                       <>
@@ -670,22 +683,22 @@ function ReviewSessionContent({
 
               {/* Front Japanese Word */}
               <div className="py-6 text-center sm:py-10">
-                <div className="break-words text-3xl font-extrabold tracking-tight text-[#1E293B] sm:text-5xl">
+                <div className="break-words text-3xl font-extrabold tracking-tight text-[#1E293B] sm:text-5xl dark:text-[#F3EFE6]">
                   {currentCard.frontText}
                 </div>
 
                 {(isFlipped || showFrontReading) && currentCard.reading && (
-                  <div className="mt-2.5 break-words text-base font-bold text-[#92400E] sm:mt-3 sm:text-lg">
+                  <div className="mt-2.5 break-words text-base font-bold text-[#92400E] sm:mt-3 sm:text-lg dark:text-[#FBBF24]">
                     ({currentCard.reading})
                   </div>
                 )}
 
                 {!isFlipped && (
-                  <p className="mt-6 text-xs font-semibold text-[#A8A29E] sm:mt-8">
+                  <p className="mt-6 text-xs font-semibold text-[#A8A29E] sm:mt-8 dark:text-[#8E867B]">
                     <span className="sm:hidden">Chạm vào thẻ để lật đáp án</span>
                     <span className="hidden sm:inline">
                       Nhấn phím{' '}
-                      <kbd className="rounded border border-[#1E293B]/40 bg-[#FCF9F0] px-1.5 py-0.5 font-mono text-[#1E293B]">
+                      <kbd className="rounded border border-[#1E293B]/40 bg-[#FCF9F0] px-1.5 py-0.5 font-mono text-[#1E293B] dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6]">
                         Space
                       </kbd>{' '}
                       hoặc bấm vào thẻ để lật đáp án
@@ -696,19 +709,19 @@ function ReviewSessionContent({
 
               {/* Back Answer Area */}
               {isFlipped && (
-                <div className="kf-fade-rise border-t-[1.5px] border-dashed border-[#1E293B]/30 pt-5 sm:pt-6">
+                <div className="kf-fade-rise border-t-[1.5px] border-dashed border-[#1E293B]/30 pt-5 sm:pt-6 dark:border-[#5C5349]">
                   <div className="text-center">
-                    <div className="text-xs font-extrabold uppercase tracking-wider text-[#57534E]">
+                    <div className="text-xs font-extrabold uppercase tracking-wider text-[#57534E] dark:text-[#B5AEA4]">
                       Nghĩa tiếng Việt
                     </div>
-                    <div className="mt-1.5 break-words text-xl font-extrabold text-[#1E293B] sm:text-2xl">
+                    <div className="mt-1.5 break-words text-xl font-extrabold text-[#1E293B] sm:text-2xl dark:text-[#F3EFE6]">
                       {currentCard.meaningVi}
                     </div>
                   </div>
 
                   {currentCard.contextSentence && (
-                    <div className="mt-4 break-words rounded-xl border border-[#E7E0CC] bg-[#FCF9F0] px-3.5 py-3 text-center text-sm font-medium text-[#1E293B] sm:mt-5 sm:px-4">
-                      <div className="mb-1 text-[11px] font-extrabold uppercase tracking-wider text-[#57534E]">
+                    <div className="mt-4 break-words rounded-xl border border-[#E7E0CC] bg-[#FCF9F0] px-3.5 py-3 text-center text-sm font-medium text-[#1E293B] sm:mt-5 sm:px-4 dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#F3EFE6]">
+                      <div className="mb-1 text-[11px] font-extrabold uppercase tracking-wider text-[#57534E] dark:text-[#B5AEA4]">
                         Ngữ cảnh / Ví dụ
                       </div>
                       {currentCard.contextSentence}
@@ -720,9 +733,9 @@ function ReviewSessionContent({
                       {currentCardTags.map((tag) => (
                         <span
                           key={tag}
-                          className="inline-flex items-center gap-1 rounded-full border border-[#1E293B]/25 bg-[#FCF9F0] px-2.5 py-0.5 text-[11px] font-bold text-[#57534E]"
+                          className="inline-flex items-center gap-1 rounded-full border border-[#1E293B]/25 bg-[#FCF9F0] px-2.5 py-0.5 text-[11px] font-bold text-[#57534E] dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#B5AEA4]"
                         >
-                          <Tag className="h-3 w-3 shrink-0 text-[#92400E]" />
+                          <Tag className="h-3 w-3 shrink-0 text-[#92400E] dark:text-[#FBBF24]" />
                           {tag}
                         </span>
                       ))}
@@ -730,7 +743,7 @@ function ReviewSessionContent({
                   )}
 
                   {currentCard.isLeech && (
-                    <div className="mt-5 flex min-w-0 items-start gap-2.5 rounded-xl border-[1.5px] border-[#DC2626] bg-[#FEE2E2] px-3.5 py-3 text-xs font-bold text-[#991B1B] sm:px-4">
+                    <div className="mt-5 flex min-w-0 items-start gap-2.5 rounded-xl border-[1.5px] border-[#DC2626] bg-[#FEE2E2] px-3.5 py-3 text-xs font-bold text-[#991B1B] sm:px-4 dark:border-red-700/60 dark:bg-red-950/50 dark:text-red-300">
                       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                       <div className="min-w-0 break-words">
                         Thẻ hay quên (Leech — đã quên {currentCard.lapses} lần): Hãy đọc to câu ví
@@ -769,13 +782,13 @@ function ReviewSessionContent({
                         className={`flex min-h-[52px] flex-col items-center justify-center rounded-2xl border-[1.5px] px-3 py-3 transition-[transform,background-color,box-shadow,opacity] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 active:translate-y-0.5 disabled:opacity-60 sm:py-3.5 ${btn.className}`}
                       >
                         <div className="flex items-center gap-1.5 text-sm font-extrabold">
-                          <kbd className="hidden rounded border border-current/40 bg-white/70 px-1.5 py-0.2 font-mono text-[11px] sm:inline">
+                          <kbd className="hidden rounded border border-current/40 bg-white/70 px-1.5 py-0.2 font-mono text-[11px] sm:inline dark:bg-black/30">
                             {btn.keyHint}
                           </kbd>
                           <span>{btn.label}</span>
                         </div>
                         <div className="mt-0.5 text-[11px] font-bold opacity-85">{btn.subVi}</div>
-                        <div className="mt-1.5 rounded-full bg-white/80 px-2.5 py-0.5 text-[11px] font-extrabold text-[#1E293B]">
+                        <div className="mt-1.5 rounded-full bg-white/80 px-2.5 py-0.5 text-[11px] font-extrabold text-[#1E293B] dark:bg-[#141210]/70 dark:text-[#F3EFE6]">
                           {preview}
                         </div>
                       </button>
@@ -783,13 +796,13 @@ function ReviewSessionContent({
                   })}
                 </div>
 
-                <div className="mt-4 hidden items-center justify-center gap-2 text-xs font-semibold text-[#57534E] sm:flex">
+                <div className="mt-4 hidden items-center justify-center gap-2 text-xs font-semibold text-[#57534E] sm:flex dark:text-[#B5AEA4]">
                   <Keyboard className="h-3.5 w-3.5" />
                   Phím tắt:{' '}
-                  <kbd className="rounded border border-[#1E293B]/30 bg-white px-1.5">Space</kbd> lật
+                  <kbd className="rounded border border-[#1E293B]/30 bg-white px-1.5 dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6]">Space</kbd> lật
                   thẻ ·{' '}
-                  <kbd className="rounded border border-[#1E293B]/30 bg-white px-1.5">1</kbd>–
-                  <kbd className="rounded border border-[#1E293B]/30 bg-white px-1.5">4</kbd> chấm
+                  <kbd className="rounded border border-[#1E293B]/30 bg-white px-1.5 dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6]">1</kbd>–
+                  <kbd className="rounded border border-[#1E293B]/30 bg-white px-1.5 dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6]">4</kbd> chấm
                   điểm FSRS-5
                 </div>
               </div>
@@ -820,7 +833,7 @@ export default function SrsReviewPage() {
     <RequireAuth>
       <Suspense
         fallback={
-          <div className="flex min-h-screen items-center justify-center bg-[#FCF9F0] text-sm font-bold text-[#57534E]">
+          <div className="flex min-h-screen items-center justify-center bg-[#FCF9F0] text-sm font-bold text-[#57534E] dark:bg-[#141210] dark:text-[#B5AEA4]">
             Đang chuẩn bị phiên ôn tập FSRS-5...
           </div>
         }

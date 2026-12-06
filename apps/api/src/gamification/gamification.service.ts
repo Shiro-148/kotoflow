@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import { getDateStringInTimezone } from '../common/date.util';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -189,6 +190,7 @@ export class GamificationService {
       by: ['userId'],
       where: {
         createdAt: { gte: weekStartUtc },
+        user: { isActive: true },
       },
       _sum: {
         xpAmount: true,
@@ -325,30 +327,47 @@ export class GamificationService {
     }
 
     const userIds = topPairs.map((item) => item.userId);
-    const profiles =
+    const activeUsers =
       userIds.length > 0
-        ? await this.prisma.userProfile.findMany({
-            where: { userId: { in: userIds } },
+        ? await this.prisma.user.findMany({
+            where: {
+              id: { in: userIds },
+              isActive: true,
+            },
             select: {
-              userId: true,
-              displayName: true,
-              targetLevel: true,
+              id: true,
+              profile: {
+                select: {
+                  displayName: true,
+                  targetLevel: true,
+                },
+              },
             },
           })
         : [];
 
-    const profileByUserId = new Map(profiles.map((p) => [p.userId, p]));
+    const activeUserById = new Map(activeUsers.map((u) => [u.id, u]));
+    const activeTopPairs = topPairs.filter((item) =>
+      activeUserById.has(item.userId),
+    );
 
-    // STRICT PRIVACY: Only return public displayName + jlptTarget; NEVER include email or PII!
-    const entries: LeaderboardEntryDto[] = topPairs.map((item, idx) => {
-      const profile = profileByUserId.get(item.userId);
+    // STRICT PRIVACY: Only return public displayName + jlptTarget; NEVER include email, PII, or other users' raw UUIDs!
+    const entries: LeaderboardEntryDto[] = activeTopPairs.map((item, idx) => {
+      const profile = activeUserById.get(item.userId)?.profile;
+      const isCurrentUser = item.userId === currentUserId;
+      const maskedUserId = isCurrentUser
+        ? item.userId
+        : `anon_${createHash('sha256')
+            .update(`${isoWeek}:${item.userId}`)
+            .digest('hex')
+            .slice(0, 12)}`;
       return {
         rank: idx + 1,
-        userId: item.userId,
+        userId: maskedUserId,
         displayName: sanitizePublicDisplayName(profile?.displayName),
         jlptTarget: profile?.targetLevel || 'N4',
         weeklyXp: item.weeklyXp,
-        isCurrentUser: item.userId === currentUserId,
+        isCurrentUser,
       };
     });
 

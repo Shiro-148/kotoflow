@@ -33,19 +33,27 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
+import { useRegisterAssistantContext } from '@/components/assistant/assistant-provider';
 import { RequireAuth, useAuth } from '@/components/auth-provider';
 import { renderHighlightedJpText } from '@/components/exam-content';
 import { JlptBadge } from '@/components/ui-helpers';
 import { useImeGuard } from '@/hooks/use-ime-guard';
 import { ApiError, curriculumApi, srsApi } from '@/lib/api';
 import type {
+  AssistantContextPayload,
   ExportLessonSrsResponseDto,
   GrammarPointDto,
+  JlptLevel,
   KanjiEntryDto,
   LessonCompleteResultDto,
   QuizQuestionDto,
   VocabItemDto,
 } from '@/lib/types';
+
+function toJlptLevel(raw?: string | null): JlptLevel | undefined {
+  if (raw === 'N5' || raw === 'N4' || raw === 'N3' || raw === 'N2') return raw;
+  return undefined;
+}
 
 type LessonTab = 'vocab' | 'kanji' | 'grammar' | 'quiz';
 type SrsStatus = 'added' | 'exists' | undefined;
@@ -139,12 +147,14 @@ const VocabItemCard = memo(function VocabItemCard({
   return (
     <article
       className={`kf-card kf-shadow kf-cv-row flex min-w-0 flex-col justify-between gap-4 p-4 sm:flex-row sm:items-start sm:p-5 ${
-        isUrlHighlighted ? 'ring-2 ring-[#FACC15] ring-offset-2 ring-offset-[#FCF9F0]' : ''
+        isUrlHighlighted
+          ? 'ring-2 ring-[#FACC15] ring-offset-2 ring-offset-[#FCF9F0] dark:ring-offset-[#141210]'
+          : ''
       }`}
     >
       <div className="min-w-0 flex-1 space-y-2">
         <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
-          <span className="jp-furigana break-words text-xl font-extrabold text-[#1E293B] sm:text-2xl">
+          <span className="jp-furigana break-words text-xl font-extrabold text-[#1E293B] sm:text-2xl dark:text-[#F3EFE6]">
             <ruby>
               {v.word}
               {v.reading && v.reading !== v.word && <rt>{v.reading}</rt>}
@@ -155,16 +165,16 @@ const VocabItemCard = memo(function VocabItemCard({
             onClick={() => onSpeak(wordSpeechKey, v.reading || v.word)}
             aria-label={`Nghe phát âm ${v.word}`}
             title="Nghe phát âm tiếng Nhật"
-            className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#1E293B]/30 transition-[background-color,color] duration-150 sm:h-8 sm:w-8 ${
+            className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#1E293B]/30 transition-[background-color,color] duration-150 sm:h-8 sm:w-8 dark:border-[#5C5349] ${
               isWordSpeaking
                 ? 'bg-[#FACC15] text-[#1E293B]'
-                : 'bg-[#FCF9F0] text-[#57534E] hover:bg-[#FEF9E7] hover:text-[#1E293B]'
+                : 'bg-[#FCF9F0] text-[#57534E] hover:bg-[#FEF9E7] hover:text-[#1E293B] dark:bg-[#26221E] dark:text-[#B5AEA4] dark:hover:bg-[#2F2A24] dark:hover:text-[#F3EFE6]'
             }`}
           >
             <Volume2 className="h-4 w-4" />
           </button>
           {posLabel && (
-            <span className="rounded-md border border-[#E7E0CC] bg-[#FCF9F0] px-2 py-0.5 text-xs font-bold text-[#57534E]">
+            <span className="rounded-md border border-[#E7E0CC] bg-[#FCF9F0] px-2 py-0.5 text-xs font-bold text-[#57534E] dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#B5AEA4]">
               {posLabel}
             </span>
           )}
@@ -177,34 +187,34 @@ const VocabItemCard = memo(function VocabItemCard({
             <button
               type="button"
               onClick={() => onToggleReveal(v.id)}
-              className="group inline-flex max-w-full flex-wrap items-center gap-2 rounded-lg border border-dashed border-[#1E293B]/40 bg-[#FEF9E7]/70 px-2.5 py-1.5 text-left transition-[border-color] duration-150 hover:border-[#1E293B]"
+              className="group inline-flex max-w-full flex-wrap items-center gap-2 rounded-lg border border-dashed border-[#1E293B]/40 bg-[#FEF9E7]/70 px-2.5 py-1.5 text-left transition-[border-color] duration-150 hover:border-[#1E293B] dark:border-[#5C5349] dark:bg-[#2D2516] dark:hover:border-[#FACC15]"
             >
               <span
-                className={`break-words text-base font-bold text-[#1E293B] transition-[filter] duration-150 ${
+                className={`break-words text-base font-bold text-[#1E293B] transition-[filter] duration-150 dark:text-[#F3EFE6] ${
                   isMeaningBlurred ? 'select-none blur-[6px] group-hover:blur-none' : ''
                 }`}
               >
                 {v.meaningVi}
               </span>
-              <span className="text-[11px] font-bold text-[#92400E]">
+              <span className="text-[11px] font-bold text-[#92400E] dark:text-[#FBBF24]">
                 {isMeaningBlurred ? '(Bấm để xem)' : '(Đã hiện)'}
               </span>
             </button>
           ) : (
-            <p className="break-words text-base font-bold text-[#1E293B]">{v.meaningVi}</p>
+            <p className="break-words text-base font-bold text-[#1E293B] dark:text-[#F3EFE6]">{v.meaningVi}</p>
           )}
         </div>
 
         {v.exampleJp && (
-          <div className="flex min-w-0 items-start justify-between gap-2.5 rounded-xl border border-[#E7E0CC] bg-[#FCF9F0] px-3 py-2.5 text-sm sm:px-3.5">
+          <div className="flex min-w-0 items-start justify-between gap-2.5 rounded-xl border border-[#E7E0CC] bg-[#FCF9F0] px-3 py-2.5 text-sm sm:px-3.5 dark:border-[#36302A] dark:bg-[#26221E]">
             <div className="min-w-0 flex-1">
-              <div className="break-words whitespace-pre-line font-medium leading-relaxed text-[#1E293B]">
+              <div className="break-words whitespace-pre-line font-medium leading-relaxed text-[#1E293B] dark:text-[#F3EFE6]">
                 {renderHighlightedJpText(v.exampleJp)}
               </div>
               {v.exampleVi && (
                 <div
                   onClick={hideMeanings ? () => onToggleReveal(v.id) : undefined}
-                  className={`mt-0.5 break-words whitespace-pre-line text-xs leading-relaxed text-[#57534E] transition-[filter] duration-150 ${
+                  className={`mt-0.5 break-words whitespace-pre-line text-xs leading-relaxed text-[#57534E] transition-[filter] duration-150 dark:text-[#B5AEA4] ${
                     isMeaningBlurred ? 'cursor-pointer select-none blur-[5px] hover:blur-none' : ''
                   }`}
                 >
@@ -217,10 +227,10 @@ const VocabItemCard = memo(function VocabItemCard({
               onClick={() => onSpeak(exSpeechKey, v.exampleJp!)}
               aria-label="Nghe phát âm câu ví dụ"
               title="Nghe phát âm câu ví dụ"
-              className={`mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#1E293B]/25 transition-[background-color,color] duration-150 sm:h-7 sm:w-7 ${
+              className={`mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#1E293B]/25 transition-[background-color,color] duration-150 sm:h-7 sm:w-7 dark:border-[#5C5349] ${
                 isExampleSpeaking
                   ? 'bg-[#FACC15] text-[#1E293B]'
-                  : 'bg-white text-[#57534E] hover:bg-[#FEF9E7] hover:text-[#1E293B]'
+                  : 'bg-white text-[#57534E] hover:bg-[#FEF9E7] hover:text-[#1E293B] dark:bg-[#1D1A17] dark:text-[#B5AEA4] dark:hover:bg-[#2F2A24] dark:hover:text-[#F3EFE6]'
               }`}
             >
               <Volume2 className="h-3.5 w-3.5" />
@@ -233,10 +243,10 @@ const VocabItemCard = memo(function VocabItemCard({
         type="button"
         onClick={() => onAddSrs(v)}
         disabled={Boolean(status) || isAddingSrs}
-        className={`inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3.5 py-2 text-xs font-extrabold transition-[background-color,opacity] duration-150 sm:min-h-[38px] sm:w-auto sm:self-start ${
+        className={`inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3.5 py-2 text-xs font-extrabold transition-[background-color,opacity] duration-150 sm:min-h-[38px] sm:w-auto sm:self-start dark:border-[#5C5349] ${
           status
-            ? 'cursor-default bg-[#D1FAE5] text-[#065F46]'
-            : 'bg-[#FACC15] text-[#1E293B] shadow-[2px_2px_0_#1E293B] hover:bg-[#FDE047] disabled:opacity-60'
+            ? 'cursor-default bg-[#D1FAE5] text-[#065F46] dark:border-emerald-700/60 dark:bg-emerald-950/50 dark:text-emerald-300'
+            : 'bg-[#FACC15] text-[#1E293B] shadow-[2px_2px_0_#1E293B] hover:bg-[#FDE047] disabled:opacity-60 dark:shadow-[2px_2px_0_#070605]'
         }`}
       >
         {status ? <Check className="h-3.5 w-3.5 shrink-0" /> : <Plus className="h-3.5 w-3.5 shrink-0" />}
@@ -287,9 +297,9 @@ const VocabTabView = memo(function VocabTabView({
     <div className="space-y-4">
       {/* In-Lesson Search Filter + Self-Test Recall Toggle */}
       {totalCount > 0 && (
-        <div className="kf-card flex min-w-0 flex-col gap-3 bg-white p-3.5 sm:flex-row sm:items-center">
+        <div className="kf-card flex min-w-0 flex-col gap-3 bg-white p-3.5 sm:flex-row sm:items-center dark:bg-[#1D1A17]">
           <div className="relative min-w-0 flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#57534E]" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#57534E] dark:text-[#B5AEA4]" />
             <input
               type="search"
               value={vocabFilter}
@@ -298,14 +308,14 @@ const VocabTabView = memo(function VocabTabView({
               {...imeProps}
               placeholder="Lọc từ vựng trong bài (Kanji, Kana, nghĩa Việt, từ loại)..."
               aria-label="Lọc từ vựng trong bài"
-              className="min-h-[44px] w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] py-2 pl-9 pr-9 text-base font-semibold text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:bg-white focus:ring-2 focus:ring-[#FACC15] sm:min-h-0 sm:text-sm"
+              className="min-h-[44px] w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] py-2 pl-9 pr-9 text-base font-semibold text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:bg-white focus:ring-2 focus:ring-[#FACC15] sm:min-h-0 sm:text-sm dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:placeholder:text-[#8E867B] dark:focus:bg-[#1D1A17]"
             />
             {vocabFilter && (
               <button
                 type="button"
                 onClick={() => onFilterChange('')}
                 aria-label="Xóa bộ lọc từ vựng"
-                className="absolute right-1.5 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded text-[#57534E] hover:bg-[#FBF2D5] hover:text-[#1E293B]"
+                className="absolute right-1.5 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded text-[#57534E] hover:bg-[#FBF2D5] hover:text-[#1E293B] dark:text-[#B5AEA4] dark:hover:bg-[#2F2A24] dark:hover:text-[#F3EFE6]"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -314,7 +324,7 @@ const VocabTabView = memo(function VocabTabView({
 
           <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-end">
             {vocabFilter.trim() && (
-              <span className="text-xs font-bold text-[#57534E]">
+              <span className="text-xs font-bold text-[#57534E] dark:text-[#B5AEA4]">
                 {filteredVocab.length}/{totalCount} từ
               </span>
             )}
@@ -322,10 +332,10 @@ const VocabTabView = memo(function VocabTabView({
               type="button"
               aria-pressed={hideMeanings}
               onClick={onToggleHideMeanings}
-              className={`inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3.5 py-2 text-xs font-extrabold transition-[background-color,color,box-shadow] duration-150 sm:min-h-0 sm:w-auto ${
+              className={`inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3.5 py-2 text-xs font-extrabold transition-[background-color,color,box-shadow] duration-150 sm:min-h-0 sm:w-auto dark:border-[#5C5349] ${
                 hideMeanings
-                  ? 'bg-[#1E293B] text-white shadow-[2px_2px_0_#FACC15]'
-                  : 'bg-[#FEF9E7] text-[#1E293B] hover:bg-[#FBF2D5]'
+                  ? 'bg-[#1E293B] text-white shadow-[2px_2px_0_#FACC15] dark:border-[#F3EFE6] dark:bg-[#F3EFE6] dark:text-[#141210]'
+                  : 'bg-[#FEF9E7] text-[#1E293B] hover:bg-[#FBF2D5] dark:bg-[#2D2516] dark:text-[#F3EFE6] dark:hover:bg-[#382E1C]'
               }`}
             >
               {hideMeanings ? (
@@ -340,7 +350,7 @@ const VocabTabView = memo(function VocabTabView({
       )}
 
       {filteredVocab.length === 0 ? (
-        <div className="kf-card p-6 text-sm font-semibold text-[#57534E]">
+        <div className="kf-card p-6 text-sm font-semibold text-[#57534E] dark:text-[#B5AEA4]">
           {vocabFilter.trim()
             ? `Không có từ vựng nào khớp với "${vocabFilter.trim()}".`
             : 'Bài học này chưa có mục từ vựng riêng.'}
@@ -410,15 +420,17 @@ const GrammarPointCard = memo(function GrammarPointCard({
   return (
     <article
       className={`kf-card kf-shadow kf-cv-row min-w-0 p-4 sm:p-6 ${
-        isUrlHighlighted ? 'ring-2 ring-[#FACC15] ring-offset-2 ring-offset-[#FCF9F0]' : ''
+        isUrlHighlighted
+          ? 'ring-2 ring-[#FACC15] ring-offset-2 ring-offset-[#FCF9F0] dark:ring-offset-[#141210]'
+          : ''
       }`}
     >
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 sm:gap-2.5">
-          <span className="inline-flex h-7 min-w-7 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#1E293B] bg-[#FBF2D5] px-2 text-xs font-extrabold text-[#1E293B]">
+          <span className="inline-flex h-7 min-w-7 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#1E293B] bg-[#FBF2D5] px-2 text-xs font-extrabold text-[#1E293B] dark:border-[#5C5349] dark:bg-[#2D2516] dark:text-[#FACC15]">
             {index + 1}
           </span>
-          <h2 className="min-w-0 break-words text-lg font-extrabold text-[#1E293B] sm:text-xl">
+          <h2 className="min-w-0 break-words text-lg font-extrabold text-[#1E293B] sm:text-xl dark:text-[#F3EFE6]">
             {g.title}
           </h2>
           <JlptBadge level={g.jlptLevel} prefix="JLPT " />
@@ -428,10 +440,10 @@ const GrammarPointCard = memo(function GrammarPointCard({
           type="button"
           onClick={() => onAddGrammar(g)}
           disabled={Boolean(status) || isAddingSrs}
-          className={`inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3.5 py-2 text-xs font-extrabold transition-[background-color,opacity] duration-150 sm:min-h-[38px] sm:w-auto ${
+          className={`inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3.5 py-2 text-xs font-extrabold transition-[background-color,opacity] duration-150 sm:min-h-[38px] sm:w-auto dark:border-[#5C5349] ${
             status
-              ? 'cursor-default bg-[#D1FAE5] text-[#065F46]'
-              : 'bg-[#FACC15] text-[#1E293B] shadow-[2px_2px_0_#1E293B] hover:bg-[#FDE047] disabled:opacity-60'
+              ? 'cursor-default bg-[#D1FAE5] text-[#065F46] dark:border-emerald-700/60 dark:bg-emerald-950/50 dark:text-emerald-300'
+              : 'bg-[#FACC15] text-[#1E293B] shadow-[2px_2px_0_#1E293B] hover:bg-[#FDE047] disabled:opacity-60 dark:shadow-[2px_2px_0_#070605]'
           }`}
         >
           {status ? (
@@ -449,37 +461,37 @@ const GrammarPointCard = memo(function GrammarPointCard({
 
       {/* Styled Structure Block with whitespace-pre-line + overflow guard */}
       {g.structure && (
-        <div className="mt-4 min-w-0 overflow-x-auto rounded-xl border-[1.5px] border-[#1E293B] bg-[#FBF2D5] px-3.5 py-3 sm:px-4">
-          <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#92400E]">
+        <div className="mt-4 min-w-0 overflow-x-auto rounded-xl border-[1.5px] border-[#1E293B] bg-[#FBF2D5] px-3.5 py-3 sm:px-4 dark:border-[#5C5349] dark:bg-[#2D2516]">
+          <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#92400E] dark:text-[#FBBF24]">
             Cấu trúc
           </div>
-          <div className="mt-1 break-words whitespace-pre-line text-sm font-extrabold leading-relaxed text-[#1E293B]">
+          <div className="mt-1 break-words whitespace-pre-line text-sm font-extrabold leading-relaxed text-[#1E293B] dark:text-[#F3EFE6]">
             {g.structure}
           </div>
         </div>
       )}
 
-      <p className="mt-4 break-words text-base font-extrabold text-[#92400E]">
-        Ý nghĩa: <span className="text-[#1E293B]">{g.meaningVi}</span>
+      <p className="mt-4 break-words text-base font-extrabold text-[#92400E] dark:text-[#FBBF24]">
+        Ý nghĩa: <span className="text-[#1E293B] dark:text-[#F3EFE6]">{g.meaningVi}</span>
       </p>
 
       {mainText && (
-        <div className="mt-2 break-words whitespace-pre-line text-sm leading-relaxed text-[#44403C]">
+        <div className="mt-2 break-words whitespace-pre-line text-sm leading-relaxed text-[#44403C] dark:text-[#D6D0C6]">
           {mainText}
         </div>
       )}
 
       {noteText && (
-        <div className="mt-3 min-w-0 overflow-x-auto rounded-xl border border-[#D97706]/40 bg-[#FEF9E7] px-3.5 py-3 sm:px-4">
-          <div className="break-words whitespace-pre-line text-sm leading-relaxed text-[#78350F]">
+        <div className="mt-3 min-w-0 overflow-x-auto rounded-xl border border-[#D97706]/40 bg-[#FEF9E7] px-3.5 py-3 sm:px-4 dark:border-amber-700/50 dark:bg-[#2D2516]">
+          <div className="break-words whitespace-pre-line text-sm leading-relaxed text-[#78350F] dark:text-amber-200">
             {noteText}
           </div>
         </div>
       )}
 
       {examples.length > 0 && (
-        <div className="mt-5 space-y-2.5 border-t border-[#EFE8D5] pt-4">
-          <div className="text-xs font-extrabold uppercase tracking-wider text-[#57534E]">
+        <div className="mt-5 space-y-2.5 border-t border-[#EFE8D5] pt-4 dark:border-[#36302A]">
+          <div className="text-xs font-extrabold uppercase tracking-wider text-[#57534E] dark:text-[#B5AEA4]">
             Ví dụ minh họa ({examples.length})
           </div>
           {examples.map((ex, idx) => {
@@ -488,18 +500,18 @@ const GrammarPointCard = memo(function GrammarPointCard({
             return (
               <div
                 key={idx}
-                className="flex min-w-0 items-start justify-between gap-2.5 rounded-xl border border-[#E7E0CC] bg-[#FCF9F0] px-3 py-3 sm:gap-3 sm:px-4"
+                className="flex min-w-0 items-start justify-between gap-2.5 rounded-xl border border-[#E7E0CC] bg-[#FCF9F0] px-3 py-3 sm:gap-3 sm:px-4 dark:border-[#36302A] dark:bg-[#26221E]"
               >
                 <div className="min-w-0 flex-1 space-y-1">
-                  <div className="break-words whitespace-pre-line text-[15px] font-semibold leading-[1.85] text-[#1E293B]">
+                  <div className="break-words whitespace-pre-line text-[15px] font-semibold leading-[1.85] text-[#1E293B] dark:text-[#F3EFE6]">
                     {renderHighlightedJpText(ex.jp)}
                   </div>
                   {ex.reading && (
-                    <div className="break-words text-xs font-medium text-[#92400E]">
+                    <div className="break-words text-xs font-medium text-[#92400E] dark:text-[#FBBF24]">
                       {ex.reading}
                     </div>
                   )}
-                  <div className="break-words text-xs leading-relaxed text-[#57534E]">{ex.vi}</div>
+                  <div className="break-words text-xs leading-relaxed text-[#57534E] dark:text-[#B5AEA4]">{ex.vi}</div>
                 </div>
 
                 <button
@@ -507,10 +519,10 @@ const GrammarPointCard = memo(function GrammarPointCard({
                   onClick={() => onSpeak(exKey, ex.jp)}
                   aria-label={`Nghe phát âm ví dụ ${idx + 1}`}
                   title="Nghe phát âm tiếng Nhật (ja-JP)"
-                  className={`mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#1E293B]/30 transition-[background-color,color,box-shadow] duration-150 sm:h-8 sm:w-8 ${
+                  className={`mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#1E293B]/30 transition-[background-color,color,box-shadow] duration-150 sm:h-8 sm:w-8 dark:border-[#5C5349] ${
                     isSpeaking
-                      ? 'bg-[#FACC15] text-[#1E293B] shadow-[2px_2px_0_#1E293B]'
-                      : 'bg-white text-[#57534E] hover:bg-[#FEF9E7] hover:text-[#1E293B]'
+                      ? 'bg-[#FACC15] text-[#1E293B] shadow-[2px_2px_0_#1E293B] dark:shadow-[2px_2px_0_#070605]'
+                      : 'bg-white text-[#57534E] hover:bg-[#FEF9E7] hover:text-[#1E293B] dark:bg-[#1D1A17] dark:text-[#B5AEA4] dark:hover:bg-[#2F2A24] dark:hover:text-[#F3EFE6]'
                   }`}
                 >
                   <Volume2 className="h-4 w-4" />
@@ -556,9 +568,9 @@ const GrammarTabView = memo(function GrammarTabView({
   return (
     <div className="space-y-5">
       {(totalCount > 3 || Boolean(grammarFilter)) && (
-        <div className="kf-card flex min-w-0 flex-col gap-2.5 bg-white p-3.5 sm:flex-row sm:items-center sm:gap-3">
+        <div className="kf-card flex min-w-0 flex-col gap-2.5 bg-white p-3.5 sm:flex-row sm:items-center sm:gap-3 dark:bg-[#1D1A17]">
           <div className="relative min-w-0 flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#57534E]" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#57534E] dark:text-[#B5AEA4]" />
             <input
               type="search"
               value={grammarFilter}
@@ -567,21 +579,21 @@ const GrammarTabView = memo(function GrammarTabView({
               {...imeProps}
               placeholder="Lọc mẫu ngữ pháp trong bài (mẫu câu, cấu trúc, nghĩa Việt)..."
               aria-label="Lọc ngữ pháp trong bài"
-              className="min-h-[44px] w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] py-2 pl-9 pr-9 text-base font-semibold text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:bg-white focus:ring-2 focus:ring-[#FACC15] sm:min-h-0 sm:text-sm"
+              className="min-h-[44px] w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] py-2 pl-9 pr-9 text-base font-semibold text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:bg-white focus:ring-2 focus:ring-[#FACC15] sm:min-h-0 sm:text-sm dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:placeholder:text-[#8E867B] dark:focus:bg-[#1D1A17]"
             />
             {grammarFilter && (
               <button
                 type="button"
                 onClick={() => onFilterChange('')}
                 aria-label="Xóa bộ lọc ngữ pháp"
-                className="absolute right-1.5 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded text-[#57534E] hover:bg-[#FBF2D5] hover:text-[#1E293B]"
+                className="absolute right-1.5 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded text-[#57534E] hover:bg-[#FBF2D5] hover:text-[#1E293B] dark:text-[#B5AEA4] dark:hover:bg-[#2F2A24] dark:hover:text-[#F3EFE6]"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
             )}
           </div>
           {grammarFilter.trim() && (
-            <span className="shrink-0 text-xs font-bold text-[#57534E]">
+            <span className="shrink-0 text-xs font-bold text-[#57534E] dark:text-[#B5AEA4]">
               {filteredGrammar.length}/{totalCount} mẫu
             </span>
           )}
@@ -589,7 +601,7 @@ const GrammarTabView = memo(function GrammarTabView({
       )}
 
       {filteredGrammar.length === 0 ? (
-        <div className="kf-card p-6 text-sm font-semibold text-[#57534E]">
+        <div className="kf-card p-6 text-sm font-semibold text-[#57534E] dark:text-[#B5AEA4]">
           {grammarFilter.trim()
             ? `Không có mẫu ngữ pháp nào khớp với "${grammarFilter.trim()}".`
             : 'Bài học này chưa có mục ngữ pháp riêng.'}
@@ -643,19 +655,19 @@ const KanjiItemCard = memo(function KanjiItemCard({
     <article className="kf-card kf-shadow kf-cv-card min-w-0 p-4 sm:p-5">
       <div className="flex items-start gap-3.5 sm:gap-4">
         {/* Kanji Glyph Grid Box + Stroke Count Badge */}
-        <div className="relative flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FEF9E7] shadow-[3px_3px_0_#1E293B] sm:h-24 sm:w-24">
+        <div className="relative flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FEF9E7] shadow-[3px_3px_0_#1E293B] sm:h-24 sm:w-24 dark:border-[#5C5349] dark:bg-[#2D2516] dark:shadow-[3px_3px_0_#070605]">
           <div
-            className="pointer-events-none absolute inset-x-0 top-1/2 border-t border-dashed border-[#1E293B]/20"
+            className="pointer-events-none absolute inset-x-0 top-1/2 border-t border-dashed border-[#1E293B]/20 dark:border-[#5C5349]/50"
             aria-hidden="true"
           />
           <div
-            className="pointer-events-none absolute inset-y-0 left-1/2 border-l border-dashed border-[#1E293B]/20"
+            className="pointer-events-none absolute inset-y-0 left-1/2 border-l border-dashed border-[#1E293B]/20 dark:border-[#5C5349]/50"
             aria-hidden="true"
           />
-          <span className="relative text-4xl font-extrabold text-[#1E293B] sm:text-5xl">
+          <span className="relative text-4xl font-extrabold text-[#1E293B] sm:text-5xl dark:text-[#F3EFE6]">
             {k.character}
           </span>
-          <span className="absolute -bottom-2.5 right-1 rounded-full border border-[#1E293B] bg-[#FACC15] px-2 py-0.5 text-[10px] font-extrabold text-[#1E293B] sm:right-1.5">
+          <span className="absolute -bottom-2.5 right-1 rounded-full border border-[#1E293B] bg-[#FACC15] px-2 py-0.5 text-[10px] font-extrabold text-[#1E293B] sm:right-1.5 dark:border-[#5C5349]">
             {k.strokeCount} nét
           </span>
         </div>
@@ -663,38 +675,38 @@ const KanjiItemCard = memo(function KanjiItemCard({
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             {k.hanViet && (
-              <span className="break-words text-base font-extrabold uppercase tracking-wide text-[#DC2626]">
+              <span className="break-words text-base font-extrabold uppercase tracking-wide text-[#DC2626] dark:text-red-400">
                 {k.hanViet}
               </span>
             )}
             <JlptBadge level={k.jlptLevel} />
           </div>
           {(k.meaningVi || k.meaningEn) && (
-            <p className="mt-1 break-words text-sm font-bold text-[#1E293B]">
+            <p className="mt-1 break-words text-sm font-bold text-[#1E293B] dark:text-[#F3EFE6]">
               {k.meaningVi || k.meaningEn}
             </p>
           )}
 
           <div className="mt-2.5 space-y-1 text-xs">
             <div className="break-words">
-              <span className="font-extrabold text-[#57534E]">Âm On: </span>
-              <span className="font-semibold text-[#1E293B]">
+              <span className="font-extrabold text-[#57534E] dark:text-[#B5AEA4]">Âm On: </span>
+              <span className="font-semibold text-[#1E293B] dark:text-[#F3EFE6]">
                 {k.onyomi?.length ? k.onyomi.join('、') : '—'}
               </span>
             </div>
             <div className="break-words">
-              <span className="font-extrabold text-[#57534E]">Âm Kun: </span>
-              <span className="font-semibold text-[#1E293B]">
+              <span className="font-extrabold text-[#57534E] dark:text-[#B5AEA4]">Âm Kun: </span>
+              <span className="font-semibold text-[#1E293B] dark:text-[#F3EFE6]">
                 {k.kunyomi?.length ? k.kunyomi.join('、') : '—'}
               </span>
             </div>
             {k.radicals?.length > 0 && (
               <div className="flex flex-wrap items-center gap-1 pt-1">
-                <span className="font-extrabold text-[#57534E]">Bộ thủ:</span>
+                <span className="font-extrabold text-[#57534E] dark:text-[#B5AEA4]">Bộ thủ:</span>
                 {k.radicals.map((rad) => (
                   <span
                     key={rad}
-                    className="rounded border border-[#1E293B]/30 bg-[#FCF9F0] px-1.5 py-0.5 text-[11px] font-bold"
+                    className="rounded border border-[#1E293B]/30 bg-[#FCF9F0] px-1.5 py-0.5 text-[11px] font-bold text-[#1E293B] dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6]"
                   >
                     {rad}
                   </span>
@@ -705,15 +717,15 @@ const KanjiItemCard = memo(function KanjiItemCard({
         </div>
       </div>
 
-      <div className="mt-4 flex justify-end border-t border-[#EFE8D5] pt-3">
+      <div className="mt-4 flex justify-end border-t border-[#EFE8D5] pt-3 dark:border-[#36302A]">
         <button
           type="button"
           onClick={() => onAddKanji(k)}
           disabled={Boolean(status) || isAddingSrs}
-          className={`inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-[background-color,opacity] duration-150 sm:min-h-[36px] sm:w-auto ${
+          className={`inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-[background-color,opacity] duration-150 sm:min-h-[36px] sm:w-auto dark:border-[#5C5349] ${
             status
-              ? 'cursor-default bg-[#D1FAE5] text-[#065F46]'
-              : 'bg-[#FACC15] text-[#1E293B] shadow-[2px_2px_0_#1E293B] hover:bg-[#FDE047] disabled:opacity-60'
+              ? 'cursor-default bg-[#D1FAE5] text-[#065F46] dark:border-emerald-700/60 dark:bg-emerald-950/50 dark:text-emerald-300'
+              : 'bg-[#FACC15] text-[#1E293B] shadow-[2px_2px_0_#1E293B] hover:bg-[#FDE047] disabled:opacity-60 dark:shadow-[2px_2px_0_#070605]'
           }`}
         >
           {status ? (
@@ -748,7 +760,7 @@ const KanjiTabView = memo(function KanjiTabView({
   return (
     <div className="grid grid-cols-1 gap-4 sm:gap-5 md:grid-cols-2">
       {kanjiEntries.length === 0 ? (
-        <div className="kf-card p-6 text-sm text-[#57534E] md:col-span-2">
+        <div className="kf-card p-6 text-sm text-[#57534E] md:col-span-2 dark:text-[#B5AEA4]">
           Bài học này chưa có mục Kanji riêng.
         </div>
       ) : (
@@ -804,30 +816,30 @@ const QuizTabView = memo(function QuizTabView({
   return (
     <section className="kf-card kf-shadow min-w-0 p-4 sm:p-6">
       <div className="mb-5">
-        <h2 className="text-xl font-extrabold text-[#1E293B]">Kiểm tra nhanh cuối bài</h2>
-        <p className="mt-1 text-sm text-[#57534E]">
+        <h2 className="text-xl font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">Kiểm tra nhanh cuối bài</h2>
+        <p className="mt-1 text-sm text-[#57534E] dark:text-[#B5AEA4]">
           Hoàn thành mini-quiz để nhận XP, duy trì chuỗi Streak và tự động thêm thẻ mới vào bộ FSRS-5.
         </p>
       </div>
 
       {quizError && (
-        <div className="mb-4 rounded-xl border-[1.5px] border-[#DC2626] bg-[#FEE2E2] px-4 py-3 text-sm font-semibold text-[#991B1B]">
+        <div className="mb-4 rounded-xl border-[1.5px] border-[#DC2626] bg-[#FEE2E2] px-4 py-3 text-sm font-semibold text-[#991B1B] dark:border-red-700/60 dark:bg-red-950/50 dark:text-red-300">
           {quizError}
         </div>
       )}
 
       {quizResult && (
-        <div className="kf-fade-rise mb-6 rounded-2xl border-[1.5px] border-[#1E293B] bg-[#D1FAE5] p-4 shadow-[3px_3px_0_#1E293B] sm:p-5">
+        <div className="kf-fade-rise mb-6 rounded-2xl border-[1.5px] border-[#1E293B] bg-[#D1FAE5] p-4 shadow-[3px_3px_0_#1E293B] sm:p-5 dark:border-emerald-700/60 dark:bg-emerald-950/50 dark:shadow-[3px_3px_0_#070605]">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:flex-wrap sm:items-center">
             <div className="flex min-w-0 items-center gap-3">
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border-[1.5px] border-[#1E293B] bg-[#FACC15]">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border-[1.5px] border-[#1E293B] bg-[#FACC15] dark:border-[#5C5349]">
                 <Trophy className="h-6 w-6 text-[#1E293B]" />
               </div>
               <div className="min-w-0">
-                <div className="break-words text-base font-extrabold text-[#065F46] sm:text-lg">
+                <div className="break-words text-base font-extrabold text-[#065F46] sm:text-lg dark:text-emerald-300">
                   Hoàn thành bài học! Điểm số: {quizResult.quizScore}%
                 </div>
-                <div className="mt-0.5 break-words text-xs font-bold text-[#065F46]">
+                <div className="mt-0.5 break-words text-xs font-bold text-[#065F46] dark:text-emerald-300/90">
                   {typeof quizResult.xpEarned === 'number' && `+${quizResult.xpEarned} XP`}
                   {typeof quizResult.srsCardsCreated === 'number' &&
                     ` · Đã thêm ${quizResult.srsCardsCreated} thẻ SRS mới`}
@@ -848,15 +860,15 @@ const QuizTabView = memo(function QuizTabView({
 
       {quizQuestions.length === 0 ? (
         <div className="space-y-4">
-          <p className="text-sm text-[#57534E]">
+          <p className="text-sm text-[#57534E] dark:text-[#B5AEA4]">
             Bài học này không có câu hỏi trắc nghiệm. Bạn có thể đánh dấu hoàn thành ngay.
           </p>
-          <label className="flex items-start gap-2.5 text-sm font-bold text-[#1E293B]">
+          <label className="flex items-start gap-2.5 text-sm font-bold text-[#1E293B] dark:text-[#F3EFE6]">
             <input
               type="checkbox"
               checked={addToSrs}
               onChange={(e) => onToggleAddToSrs(e.target.checked)}
-              className="mt-0.5 h-4 w-4 shrink-0 accent-[#1E293B]"
+              className="mt-0.5 h-4 w-4 shrink-0 accent-[#1E293B] dark:accent-[#FACC15]"
             />
             <span>Tự động thêm nội dung bài học vào bộ thẻ FSRS-5 (không trùng lặp)</span>
           </label>
@@ -878,25 +890,28 @@ const QuizTabView = memo(function QuizTabView({
             return (
               <div
                 key={q.id ?? qIdx}
-                className="kf-cv-row min-w-0 rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] p-3.5 sm:p-4"
+                className="kf-cv-row min-w-0 rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] p-3.5 sm:p-4 dark:border-[#5C5349] dark:bg-[#26221E]"
               >
-                <div className="break-words whitespace-pre-line text-sm font-extrabold leading-relaxed text-[#1E293B]">
+                <div className="break-words whitespace-pre-line text-sm font-extrabold leading-relaxed text-[#1E293B] dark:text-[#F3EFE6]">
                   Câu {qIdx + 1}: {renderHighlightedJpText(prompt)}
                 </div>
                 <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   {q.options.map((opt, optIdx) => {
                     const isSelected = chosen === optIdx;
                     const isCorrect = q.correctOptionIndex === optIdx;
-                    let cls = 'border-[#1E293B]/30 bg-white text-[#1E293B] hover:border-[#1E293B]';
+                    let cls =
+                      'border-[#1E293B]/30 bg-white text-[#1E293B] hover:border-[#1E293B] dark:border-[#4A423A] dark:bg-[#1D1A17] dark:text-[#F3EFE6] dark:hover:border-[#FACC15] dark:hover:bg-[#2F2A24]';
                     if (showFeedback) {
                       if (isCorrect) {
-                        cls = 'border-[#059669] bg-[#D1FAE5] text-[#065F46] font-extrabold';
+                        cls =
+                          'border-[#059669] bg-[#D1FAE5] text-[#065F46] font-extrabold dark:border-emerald-700/60 dark:bg-emerald-950/50 dark:text-emerald-300';
                       } else if (isSelected && !isCorrect) {
-                        cls = 'border-[#DC2626] bg-[#FEE2E2] text-[#991B1B]';
+                        cls =
+                          'border-[#DC2626] bg-[#FEE2E2] text-[#991B1B] dark:border-red-700/60 dark:bg-red-950/50 dark:text-red-300';
                       }
                     } else if (isSelected) {
                       cls =
-                        'border-[#1E293B] bg-[#FACC15] text-[#1E293B] shadow-[2px_2px_0_#1E293B]';
+                        'border-[#1E293B] bg-[#FACC15] text-[#1E293B] shadow-[2px_2px_0_#1E293B] dark:border-[#FACC15] dark:shadow-[2px_2px_0_#070605]';
                     }
                     return (
                       <button
@@ -915,7 +930,7 @@ const QuizTabView = memo(function QuizTabView({
                   })}
                 </div>
                 {showFeedback && q.explanationVi && (
-                  <p className="mt-2.5 break-words whitespace-pre-line text-xs font-medium leading-relaxed text-[#57534E]">
+                  <p className="mt-2.5 break-words whitespace-pre-line text-xs font-medium leading-relaxed text-[#57534E] dark:text-[#B5AEA4]">
                     Giải thích: {q.explanationVi}
                   </p>
                 )}
@@ -923,12 +938,12 @@ const QuizTabView = memo(function QuizTabView({
             );
           })}
 
-          <label className="flex items-start gap-2.5 text-sm font-bold text-[#1E293B]">
+          <label className="flex items-start gap-2.5 text-sm font-bold text-[#1E293B] dark:text-[#F3EFE6]">
             <input
               type="checkbox"
               checked={addToSrs}
               onChange={(e) => onToggleAddToSrs(e.target.checked)}
-              className="mt-0.5 h-4 w-4 shrink-0 accent-[#1E293B]"
+              className="mt-0.5 h-4 w-4 shrink-0 accent-[#1E293B] dark:accent-[#FACC15]"
             />
             <span>Tự động thêm nội dung bài học vào bộ thẻ FSRS-5 (không trùng lặp)</span>
           </label>
@@ -965,7 +980,14 @@ const QuizTabView = memo(function QuizTabView({
 function LessonStudyContent() {
   const params = useParams<{ id: string }>();
   const searchParams = useSearchParams();
-  const lessonId = decodeURIComponent(params.id || '');
+  const lessonId = (() => {
+    const raw = params.id || '';
+    try {
+      return decodeURIComponent(raw);
+    } catch {
+      return raw;
+    }
+  })();
   const urlTab = searchParams.get('tab');
   const urlQuery = (searchParams.get('q') || '').trim();
 
@@ -1174,6 +1196,26 @@ function LessonStudyContent() {
   const activeTab: LessonTab =
     selectedTab && visibleTabs.some((t) => t.id === selectedTab) ? selectedTab : defaultTab;
 
+  const assistantContext = useMemo<AssistantContextPayload | null>(() => {
+    if (!lesson) return null;
+    const tabLabels: Record<LessonTab, string> = {
+      vocab: 'Từ vựng',
+      grammar: 'Ngữ pháp',
+      kanji: 'Kanji',
+      quiz: 'Kiểm tra nhanh',
+    };
+    return {
+      pageType: 'lesson',
+      title: lesson.title,
+      level: toJlptLevel(lesson.course?.jlptLevel),
+      sectionName: lesson.unit?.title
+        ? `${lesson.unit.title} · ${tabLabels[activeTab]}`
+        : tabLabels[activeTab],
+    };
+  }, [lesson, activeTab]);
+
+  useRegisterAssistantContext(assistantContext);
+
   const filteredVocab = useMemo(() => {
     const q = deferredVocabFilter.trim().toLowerCase();
     if (!q) return vocabItems;
@@ -1331,12 +1373,12 @@ function LessonStudyContent() {
         : 'grid-cols-2 sm:grid-cols-4';
 
   return (
-    <div className="min-h-[calc(100dvh-4.1rem)] overflow-x-clip bg-[#FCF9F0] text-[#1E293B]">
+    <div className="min-h-[calc(100dvh-4.1rem)] overflow-x-clip bg-[#FCF9F0] text-[#1E293B] dark:bg-[#141210] dark:text-[#F3EFE6]">
       <main className="mx-auto w-full max-w-5xl min-w-0 px-4 py-6 sm:px-6 sm:py-8">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5 sm:mb-5 sm:gap-3">
           <Link
             href={course?.code ? `/courses/${encodeURIComponent(course.code)}` : '/courses'}
-            className="inline-flex min-h-[40px] items-center gap-1.5 text-sm font-bold text-[#57534E] hover:text-[#1E293B]"
+            className="inline-flex min-h-[40px] items-center gap-1.5 text-sm font-bold text-[#57534E] hover:text-[#1E293B] dark:text-[#B5AEA4] dark:hover:text-[#F3EFE6]"
           >
             <ArrowLeft className="h-4 w-4 shrink-0" />
             <span className="break-words">
@@ -1344,7 +1386,7 @@ function LessonStudyContent() {
             </span>
           </Link>
           {lesson?.progress?.status === 'completed' && (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#059669] bg-[#D1FAE5] px-3 py-1 text-xs font-extrabold text-[#065F46]">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#059669] bg-[#D1FAE5] px-3 py-1 text-xs font-extrabold text-[#065F46] dark:border-emerald-700/60 dark:bg-emerald-950/50 dark:text-emerald-300">
               <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
               Đã hoàn thành
               {typeof lesson.progress.quizScore === 'number'
@@ -1356,31 +1398,31 @@ function LessonStudyContent() {
 
         {isLoading ? (
           <div className="space-y-4">
-            <div className="h-32 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-[#FBF2D5]" />
-            <div className="h-72 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white" />
+            <div className="h-32 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-[#FBF2D5] dark:border-[#36302A] dark:bg-[#2D2516]" />
+            <div className="h-72 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white dark:border-[#36302A] dark:bg-[#1D1A17]" />
           </div>
         ) : error || !lesson ? (
-          <div className="kf-card p-6 text-sm font-semibold text-[#DC2626]">
+          <div className="kf-card p-6 text-sm font-semibold text-[#DC2626] dark:text-red-300">
             Không thể tải nội dung bài học.
           </div>
         ) : (
           <>
             {/* Lesson Header + 1-Click Export to FSRS-5 CTA */}
-            <section className="kf-card kf-shadow mb-6 min-w-0 bg-[#FBF2D5] p-4 sm:p-6">
+            <section className="kf-card kf-shadow mb-6 min-w-0 bg-[#FBF2D5] p-4 sm:p-6 dark:bg-[#2D2516]">
               <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     {course?.jlptLevel && <JlptBadge level={course.jlptLevel} prefix="JLPT " />}
                     {lesson.unit?.title && (
-                      <span className="break-words text-xs font-bold text-[#92400E]">
+                      <span className="break-words text-xs font-bold text-[#92400E] dark:text-[#FBBF24]">
                         {lesson.unit.title}
                       </span>
                     )}
                   </div>
-                  <h1 className="mt-2 break-words text-xl font-extrabold tracking-tight text-[#1E293B] sm:text-3xl">
+                  <h1 className="mt-2 break-words text-xl font-extrabold tracking-tight text-[#1E293B] sm:text-3xl dark:text-[#F3EFE6]">
                     {lesson.title}
                   </h1>
-                  <p className="mt-1.5 break-words text-xs font-semibold text-[#57534E]">
+                  <p className="mt-1.5 break-words text-xs font-semibold text-[#57534E] dark:text-[#B5AEA4]">
                     {headerMetaParts.join(' · ')}
                   </p>
                 </div>
@@ -1390,7 +1432,7 @@ function LessonStudyContent() {
                     type="button"
                     onClick={() => exportLessonMutation.mutate()}
                     disabled={exportLessonMutation.isPending}
-                    className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-2 rounded-xl border-[1.5px] border-[#1E293B] bg-[#FACC15] px-4 py-2.5 text-xs font-extrabold text-[#1E293B] shadow-[3px_3px_0_#1E293B] transition-[transform,background-color,opacity] duration-150 hover:bg-[#FDE047] active:translate-y-0.5 disabled:opacity-60 lg:w-auto"
+                    className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-2 rounded-xl border-[1.5px] border-[#1E293B] bg-[#FACC15] px-4 py-2.5 text-xs font-extrabold text-[#1E293B] shadow-[3px_3px_0_#1E293B] transition-[transform,background-color,opacity] duration-150 hover:bg-[#FDE047] active:translate-y-0.5 disabled:opacity-60 lg:w-auto dark:border-[#5C5349] dark:shadow-[3px_3px_0_#070605]"
                   >
                     {exportLessonMutation.isPending ? (
                       <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
@@ -1409,7 +1451,7 @@ function LessonStudyContent() {
 
             {/* 1-Click Lesson SRS Export Feedback Banner */}
             {exportResult && (
-              <div className="kf-fade-rise mb-5 flex min-w-0 flex-col justify-between gap-3 rounded-2xl border-[1.5px] border-[#1E293B] bg-[#D1FAE5] px-4 py-3.5 text-sm font-bold text-[#065F46] shadow-[3px_3px_0_#1E293B] sm:flex-row sm:items-center">
+              <div className="kf-fade-rise mb-5 flex min-w-0 flex-col justify-between gap-3 rounded-2xl border-[1.5px] border-[#1E293B] bg-[#D1FAE5] px-4 py-3.5 text-sm font-bold text-[#065F46] shadow-[3px_3px_0_#1E293B] sm:flex-row sm:items-center dark:border-emerald-700/60 dark:bg-emerald-950/50 dark:text-emerald-300 dark:shadow-[3px_3px_0_#070605]">
                 <span className="flex min-w-0 items-start gap-2 sm:items-center">
                   <Sparkles className="mt-0.5 h-4 w-4 shrink-0 sm:mt-0" />
                   <span className="break-words">
@@ -1437,7 +1479,7 @@ function LessonStudyContent() {
             )}
 
             {exportError && (
-              <div className="mb-5 flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-xl border-[1.5px] border-[#DC2626] bg-[#FEE2E2] px-4 py-2.5 text-sm font-bold text-[#991B1B]">
+              <div className="mb-5 flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-xl border-[1.5px] border-[#DC2626] bg-[#FEE2E2] px-4 py-2.5 text-sm font-bold text-[#991B1B] dark:border-red-700/60 dark:bg-red-950/50 dark:text-red-300">
                 <span className="min-w-0 flex-1 break-words">{exportError}</span>
                 <button
                   type="button"
@@ -1451,7 +1493,7 @@ function LessonStudyContent() {
 
             {/* Single-Card SRS Toast Banner */}
             {srsNotice && (
-              <div className="kf-fade-rise mb-5 flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-xl border-[1.5px] border-[#1E293B] bg-[#D1FAE5] px-4 py-2.5 text-sm font-bold text-[#065F46]">
+              <div className="kf-fade-rise mb-5 flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-xl border-[1.5px] border-[#1E293B] bg-[#D1FAE5] px-4 py-2.5 text-sm font-bold text-[#065F46] dark:border-emerald-700/60 dark:bg-emerald-950/50 dark:text-emerald-300">
                 <span className="flex min-w-0 flex-1 items-start gap-2 sm:items-center">
                   <Sparkles className="mt-0.5 h-4 w-4 shrink-0 sm:mt-0" />
                   <span className="break-words">{srsNotice}</span>
@@ -1484,8 +1526,8 @@ function LessonStudyContent() {
                       onClick={() => setSelectedTab(tab.id)}
                       className={`flex min-h-[44px] flex-1 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border-[1.5px] px-3.5 py-2.5 text-xs font-extrabold transition-[background-color,color,box-shadow] duration-150 sm:min-h-0 sm:shrink sm:gap-2 sm:py-3 sm:text-sm sm:whitespace-normal ${
                         active
-                          ? 'border-[#1E293B] bg-[#1E293B] text-white shadow-[3px_3px_0_#FACC15]'
-                          : 'border-[#1E293B] bg-white text-[#1E293B] hover:bg-[#FEF6D8]'
+                          ? 'border-[#1E293B] bg-[#1E293B] text-white shadow-[3px_3px_0_#FACC15] dark:border-[#F3EFE6] dark:bg-[#F3EFE6] dark:text-[#141210]'
+                          : 'border-[#1E293B] bg-white text-[#1E293B] hover:bg-[#FEF6D8] dark:border-[#5C5349] dark:bg-[#1D1A17] dark:text-[#F3EFE6] dark:hover:bg-[#2F2A24]'
                       }`}
                     >
                       <Icon className="h-4 w-4 shrink-0" />
@@ -1493,7 +1535,9 @@ function LessonStudyContent() {
                       {(tab.count > 0 || tab.id !== 'quiz') && (
                         <span
                           className={`rounded-full px-1.5 py-0.5 text-[11px] ${
-                            active ? 'bg-[#FACC15] text-[#1E293B]' : 'bg-[#FBF2D5] text-[#92400E]'
+                            active
+                              ? 'bg-[#FACC15] text-[#1E293B]'
+                              : 'bg-[#FBF2D5] text-[#92400E] dark:bg-[#2D2516] dark:text-amber-300'
                           }`}
                         >
                           {tab.count}
@@ -1576,26 +1620,26 @@ function LessonStudyContent() {
             {(lesson.prevLesson || lesson.nextLesson) && (
               <nav
                 aria-label="Điều hướng bài học"
-                className="mt-8 grid grid-cols-1 gap-3 border-t-[1.5px] border-[#1E293B]/15 pt-6 sm:grid-cols-2"
+                className="mt-8 grid grid-cols-1 gap-3 border-t-[1.5px] border-[#1E293B]/15 pt-6 sm:grid-cols-2 dark:border-[#36302A]"
               >
                 {lesson.prevLesson ? (
                   <Link
                     href={`/lessons/${encodeURIComponent(lesson.prevLesson.id)}`}
-                    className="kf-card kf-shadow kf-card-interactive group flex min-h-[60px] min-w-0 items-center gap-3 bg-white p-3.5 transition-[transform,background-color] duration-150 hover:bg-[#FEF9E7] sm:p-4"
+                    className="kf-card kf-shadow kf-card-interactive group flex min-h-[60px] min-w-0 items-center gap-3 bg-white p-3.5 transition-[transform,background-color] duration-150 hover:bg-[#FEF9E7] sm:p-4 dark:bg-[#1D1A17] dark:hover:bg-[#2F2A24]"
                   >
-                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] text-[#1E293B] transition-[transform,background-color] duration-150 group-hover:-translate-x-0.5 group-hover:bg-[#FACC15]">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] text-[#1E293B] transition-[transform,background-color] duration-150 group-hover:-translate-x-0.5 group-hover:bg-[#FACC15] dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:group-hover:text-[#1E293B]">
                       <ArrowLeft className="h-4 w-4" />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#92400E]">
+                      <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#92400E] dark:text-[#FBBF24]">
                         ← Bài trước
                       </div>
-                      <div className="mt-0.5 line-clamp-2 break-words text-sm font-extrabold text-[#1E293B] sm:truncate">
+                      <div className="mt-0.5 line-clamp-2 break-words text-sm font-extrabold text-[#1E293B] sm:truncate dark:text-[#F3EFE6]">
                         {lesson.prevLesson.title}
                       </div>
                       {lesson.prevLesson.unitTitle &&
                         lesson.prevLesson.unitTitle !== lesson.unit?.title && (
-                          <div className="truncate text-[11px] font-semibold text-[#57534E]">
+                          <div className="truncate text-[11px] font-semibold text-[#57534E] dark:text-[#B5AEA4]">
                             {lesson.prevLesson.unitTitle}
                           </div>
                         )}
@@ -1608,23 +1652,23 @@ function LessonStudyContent() {
                 {lesson.nextLesson ? (
                   <Link
                     href={`/lessons/${encodeURIComponent(lesson.nextLesson.id)}`}
-                    className="kf-card kf-shadow kf-card-interactive group flex min-h-[60px] min-w-0 items-center justify-end gap-3 bg-white p-3.5 text-right transition-[transform,background-color] duration-150 hover:bg-[#FEF9E7] sm:p-4"
+                    className="kf-card kf-shadow kf-card-interactive group flex min-h-[60px] min-w-0 items-center justify-end gap-3 bg-white p-3.5 text-right transition-[transform,background-color] duration-150 hover:bg-[#FEF9E7] sm:p-4 dark:bg-[#1D1A17] dark:hover:bg-[#2F2A24]"
                   >
                     <div className="min-w-0 flex-1">
-                      <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#92400E]">
+                      <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#92400E] dark:text-[#FBBF24]">
                         Bài tiếp theo →
                       </div>
-                      <div className="mt-0.5 line-clamp-2 break-words text-sm font-extrabold text-[#1E293B] sm:truncate">
+                      <div className="mt-0.5 line-clamp-2 break-words text-sm font-extrabold text-[#1E293B] sm:truncate dark:text-[#F3EFE6]">
                         {lesson.nextLesson.title}
                       </div>
                       {lesson.nextLesson.unitTitle &&
                         lesson.nextLesson.unitTitle !== lesson.unit?.title && (
-                          <div className="truncate text-[11px] font-semibold text-[#57534E]">
+                          <div className="truncate text-[11px] font-semibold text-[#57534E] dark:text-[#B5AEA4]">
                             {lesson.nextLesson.unitTitle}
                           </div>
                         )}
                     </div>
-                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-[1.5px] border-[#1E293B] bg-[#FACC15] text-[#1E293B] transition-transform duration-150 group-hover:translate-x-0.5">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-[1.5px] border-[#1E293B] bg-[#FACC15] text-[#1E293B] transition-transform duration-150 group-hover:translate-x-0.5 dark:border-[#5C5349]">
                       <ArrowRight className="h-4 w-4" />
                     </div>
                   </Link>
@@ -1645,11 +1689,11 @@ export default function LessonPage() {
     <RequireAuth>
       <Suspense
         fallback={
-          <div className="min-h-[calc(100dvh-4.1rem)] overflow-x-clip bg-[#FCF9F0] text-[#1E293B]">
+          <div className="min-h-[calc(100dvh-4.1rem)] overflow-x-clip bg-[#FCF9F0] text-[#1E293B] dark:bg-[#141210] dark:text-[#F3EFE6]">
             <main className="mx-auto w-full max-w-5xl min-w-0 px-4 py-6 sm:px-6 sm:py-8">
               <div className="space-y-4">
-                <div className="h-32 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-[#FBF2D5]" />
-                <div className="h-72 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white" />
+                <div className="h-32 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-[#FBF2D5] dark:border-[#36302A] dark:bg-[#2D2516]" />
+                <div className="h-72 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white dark:border-[#36302A] dark:bg-[#1D1A17]" />
               </div>
             </main>
           </div>

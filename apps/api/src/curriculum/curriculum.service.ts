@@ -56,6 +56,8 @@ interface RawSearchRow {
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const DEFAULT_TIMEZONE = 'Asia/Ho_Chi_Minh';
+
 const LESSON_SRS_SOURCE_TYPES = [
   'vocab',
   'kanji',
@@ -63,6 +65,43 @@ const LESSON_SRS_SOURCE_TYPES = [
   'lesson',
   'lesson_deck',
 ];
+
+function getTimezoneOffsetMs(timezone: string, refDate: Date): number {
+  const tz = timezone || DEFAULT_TIMEZONE;
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(refDate);
+
+    const getPart = (type: string) =>
+      Number(parts.find((p) => p.type === type)?.value ?? 0);
+    const hour = getPart('hour');
+    const localAsUtc = Date.UTC(
+      getPart('year'),
+      getPart('month') - 1,
+      getPart('day'),
+      hour === 24 ? 0 : hour,
+      getPart('minute'),
+      getPart('second'),
+    );
+    return localAsUtc - refDate.getTime();
+  } catch {
+    return 7 * 60 * 60 * 1000;
+  }
+}
+
+function getStartOfLocalDayUtc(timezone: string, now: Date): Date {
+  const localMidnightUtc = getLocalDateForDb(timezone, now);
+  const offsetMs = getTimezoneOffsetMs(timezone, localMidnightUtc);
+  return new Date(localMidnightUtc.getTime() - offsetMs);
+}
 
 function escapeLikePattern(raw: string): string {
   return raw.replace(/[!%_]/g, '!$&');
@@ -1229,33 +1268,44 @@ export class CurriculumService {
       : [];
 
     const outcome = await this.prisma.$transaction(async (tx) => {
-      const existingProgress = await tx.userLessonProgress.findUnique({
-        where: { userId_lessonId: { userId, lessonId } },
-      });
+      // Atomically ensure progress row exists and lock it FOR UPDATE to prevent concurrent double first-completion XP/counters
+      await tx.$executeRaw(Prisma.sql`
+        INSERT INTO user_lesson_progress (user_id, lesson_id, status)
+        VALUES (${userId}::uuid, ${lessonId}::uuid, 'in_progress')
+        ON CONFLICT (user_id, lesson_id) DO NOTHING
+      `);
+
+      const lockedRows = await tx.$queryRaw<
+        Array<{
+          status: string;
+          quiz_score: number | null;
+          completed_at: Date | null;
+        }>
+      >(Prisma.sql`
+        SELECT status, quiz_score, completed_at
+        FROM user_lesson_progress
+        WHERE user_id = ${userId}::uuid AND lesson_id = ${lessonId}::uuid
+        FOR UPDATE
+      `);
+
+      const existingProgress = lockedRows[0] ?? null;
       const wasCompleted = existingProgress?.status === 'completed';
 
       const newStatus = passed || wasCompleted ? 'completed' : 'in_progress';
       const bestScore =
-        existingProgress?.quizScore != null
-          ? Math.max(existingProgress.quizScore, quizScore)
+        existingProgress?.quiz_score != null
+          ? Math.max(existingProgress.quiz_score, quizScore)
           : quizScore;
 
-      await tx.userLessonProgress.upsert({
+      await tx.userLessonProgress.update({
         where: { userId_lessonId: { userId, lessonId } },
-        update: {
+        data: {
           status: newStatus,
           quizScore: bestScore,
           completedAt:
             newStatus === 'completed'
-              ? existingProgress?.completedAt ?? now
+              ? existingProgress?.completed_at ?? now
               : null,
-        },
-        create: {
-          userId,
-          lessonId,
-          status: newStatus,
-          quizScore,
-          completedAt: newStatus === 'completed' ? now : null,
         },
       });
 
@@ -1265,52 +1315,76 @@ export class CurriculumService {
           data: { userId, displayName: 'Học viên' },
         }));
 
-      const xpEarned = passed ? (wasCompleted ? 10 : 30) : 5;
       const todayDate = getLocalDateForDb(profile.timezone, now);
-      const streakRes = computeNextStreak({
-        lastStudyDate: profile.lastStudyDate,
-        currentStreak: profile.currentStreak,
-        longestStreak: profile.longestStreak,
-        streakFreezeCount: profile.streakFreezeCount,
-        todayDate,
-      });
+      let xpEarned: number;
+      if (passed && !wasCompleted) {
+        xpEarned = 30;
+      } else {
+        const startOfTodayUtc = getStartOfLocalDayUtc(profile.timezone, now);
+        const alreadyRewardedToday = await tx.xpTransaction.findFirst({
+          where: {
+            userId,
+            sourceType: 'lesson',
+            sourceId: lessonId,
+            createdAt: { gte: startOfTodayUtc },
+          },
+          select: { id: true },
+        });
+        xpEarned = alreadyRewardedToday ? 0 : passed ? 10 : 5;
+      }
 
-      await tx.userProfile.update({
-        where: { userId },
-        data: {
-          totalXp: { increment: xpEarned },
-          currentStreak: streakRes.currentStreak,
-          longestStreak: streakRes.longestStreak,
-          streakFreezeCount: streakRes.streakFreezeCount,
-          lastStudyDate: streakRes.lastStudyDate,
-        },
-      });
+      let streakUpdated = false;
+      let currentStreak = profile.currentStreak;
 
-      await tx.dailyActivityLog.upsert({
-        where: {
-          userId_activityDate: { userId, activityDate: todayDate },
-        },
-        update: {
-          lessonsCompleted:
-            passed && !wasCompleted ? { increment: 1 } : undefined,
-          xpEarned: { increment: xpEarned },
-        },
-        create: {
-          userId,
-          activityDate: todayDate,
-          lessonsCompleted: passed ? 1 : 0,
-          xpEarned,
-        },
-      });
+      if (xpEarned > 0) {
+        const streakRes = computeNextStreak({
+          lastStudyDate: profile.lastStudyDate,
+          currentStreak: profile.currentStreak,
+          longestStreak: profile.longestStreak,
+          streakFreezeCount: profile.streakFreezeCount,
+          todayDate,
+        });
 
-      await tx.xpTransaction.create({
-        data: {
-          userId,
-          sourceType: 'lesson',
-          sourceId: lessonId,
-          xpAmount: xpEarned,
-        },
-      });
+        await tx.userProfile.update({
+          where: { userId },
+          data: {
+            totalXp: { increment: xpEarned },
+            currentStreak: streakRes.currentStreak,
+            longestStreak: streakRes.longestStreak,
+            streakFreezeCount: streakRes.streakFreezeCount,
+            lastStudyDate: streakRes.lastStudyDate,
+          },
+        });
+
+        await tx.dailyActivityLog.upsert({
+          where: {
+            userId_activityDate: { userId, activityDate: todayDate },
+          },
+          update: {
+            lessonsCompleted:
+              passed && !wasCompleted ? { increment: 1 } : undefined,
+            xpEarned: { increment: xpEarned },
+          },
+          create: {
+            userId,
+            activityDate: todayDate,
+            lessonsCompleted: passed && !wasCompleted ? 1 : 0,
+            xpEarned,
+          },
+        });
+
+        await tx.xpTransaction.create({
+          data: {
+            userId,
+            sourceType: 'lesson',
+            sourceId: lessonId,
+            xpAmount: xpEarned,
+          },
+        });
+
+        streakUpdated = streakRes.streakUpdated;
+        currentStreak = streakRes.currentStreak;
+      }
 
       // Optionally create SRS cards without duplicates (unified with single-item & export-srs)
       let srsCardsCreated = 0;
@@ -1342,8 +1416,8 @@ export class CurriculumService {
       return {
         status: newStatus,
         xpEarned,
-        streakUpdated: streakRes.streakUpdated,
-        currentStreak: streakRes.currentStreak,
+        streakUpdated,
+        currentStreak,
         srsCardsCreated,
       };
     });

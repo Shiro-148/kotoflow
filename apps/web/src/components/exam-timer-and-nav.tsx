@@ -52,6 +52,7 @@ export function shortSectionLabel(section: ExamSectionWithQuestionsDto, index: n
 
 export interface ExamCountdownTimerProps {
   initialRemainingSeconds: number | null;
+  deadlineMs?: number | null;
   isPaused?: boolean;
   onTimeUp: () => void;
   remainingSecondsRef?: MutableRefObject<number | null>;
@@ -59,29 +60,65 @@ export interface ExamCountdownTimerProps {
 
 export const ExamCountdownTimer = memo(function ExamCountdownTimer({
   initialRemainingSeconds,
+  deadlineMs = null,
   isPaused = false,
   onTimeUp,
   remainingSecondsRef,
 }: ExamCountdownTimerProps) {
-  const [seconds, setSeconds] = useState<number | null>(initialRemainingSeconds);
+  const hasDeadline = typeof deadlineMs === 'number' && Number.isFinite(deadlineMs);
+  const [seconds, setSeconds] = useState<number | null>(() =>
+    hasDeadline
+      ? Math.max(0, Math.ceil((deadlineMs - Date.now()) / 1000))
+      : initialRemainingSeconds,
+  );
   const onTimeUpRef = useRef(onTimeUp);
   onTimeUpRef.current = onTimeUp;
   const firedTimeUpRef = useRef(false);
 
   // Sync whenever a new exam/attempt initializes its countdown
   useEffect(() => {
-    setSeconds(initialRemainingSeconds);
+    const seeded = hasDeadline
+      ? Math.max(0, Math.ceil((deadlineMs - Date.now()) / 1000))
+      : initialRemainingSeconds;
+    setSeconds(seeded);
     firedTimeUpRef.current = false;
     if (remainingSecondsRef) {
-      remainingSecondsRef.current = initialRemainingSeconds;
+      remainingSecondsRef.current = seeded;
     }
-  }, [initialRemainingSeconds, remainingSecondsRef]);
+  }, [initialRemainingSeconds, deadlineMs, hasDeadline, remainingSecondsRef]);
 
   // Derived boolean so the interval is created ONCE and torn down only when paused or finished
   const isRunning = !isPaused && seconds !== null && seconds > 0;
 
   useEffect(() => {
     if (!isRunning) return;
+
+    if (hasDeadline && deadlineMs !== null) {
+      const syncFromDeadline = () => {
+        const next = Math.max(0, Math.ceil((deadlineMs - Date.now()) / 1000));
+        setSeconds((prev) => (prev === next ? prev : next));
+        if (remainingSecondsRef) {
+          remainingSecondsRef.current = next;
+        }
+      };
+
+      syncFromDeadline();
+      const timer = setInterval(syncFromDeadline, 500);
+      const handleVisibilityChange = () => {
+        if (document.visibilityState === 'visible') {
+          syncFromDeadline();
+        }
+      };
+
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+      window.addEventListener('focus', syncFromDeadline);
+
+      return () => {
+        clearInterval(timer);
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+        window.removeEventListener('focus', syncFromDeadline);
+      };
+    }
 
     const timer = setInterval(() => {
       setSeconds((prev) => {
@@ -95,7 +132,7 @@ export const ExamCountdownTimer = memo(function ExamCountdownTimer({
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [isRunning, remainingSecondsRef]);
+  }, [isRunning, hasDeadline, deadlineMs, remainingSecondsRef]);
 
   // Trigger onTimeUp cleanly outside state updater when countdown hits 00:00
   useEffect(() => {
@@ -108,10 +145,10 @@ export const ExamCountdownTimer = memo(function ExamCountdownTimer({
 
   const timerTone =
     seconds !== null && seconds <= 180
-      ? 'border-[#DC2626] bg-[#FEE2E2] text-[#991B1B]'
+      ? 'border-[#DC2626] bg-[#FEE2E2] text-[#991B1B] dark:border-red-700/60 dark:bg-red-950/50 dark:text-red-300'
       : seconds !== null && seconds <= 600
-        ? 'border-[#D97706] bg-[#FEF3C7] text-[#92400E]'
-        : 'border-[#D6CEB8] bg-white text-[#1E293B]';
+        ? 'border-[#D97706] bg-[#FEF3C7] text-[#92400E] dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-300'
+        : 'border-[#D6CEB8] bg-white text-[#1E293B] dark:border-[#36302A] dark:bg-[#1D1A17] dark:text-[#F3EFE6]';
 
   return (
     <div
@@ -258,7 +295,7 @@ export const ExamListeningPlayer = memo(function ExamListeningPlayer({
   if (!src) {
     if (!visible) return null;
     return (
-      <div className="flex items-center gap-2.5 rounded-2xl border border-[#E7E0CC] bg-[#FEF9E7] px-4 py-3 text-xs font-semibold text-[#92400E]">
+      <div className="flex items-center gap-2.5 rounded-2xl border border-[#E7E0CC] bg-[#FEF9E7] px-4 py-3 text-xs font-semibold text-[#92400E] dark:border-amber-700/60 dark:bg-[#2D2516] dark:text-amber-300">
         <Headphones className="h-4 w-4 shrink-0" />
         <span>
           Đề thi này hiện chưa có tệp âm thanh Nghe hiểu. Bạn vẫn có thể luyện câu hỏi và xem đầy đủ
@@ -318,17 +355,17 @@ export const ExamListeningPlayer = memo(function ExamListeningPlayer({
       />
 
       {visible && (
-        <section className="w-full min-w-0 rounded-2xl border border-[#D6CEB8] bg-white p-4 sm:p-5">
+        <section className="w-full min-w-0 rounded-2xl border border-[#D6CEB8] bg-white p-4 sm:p-5 dark:border-[#36302A] dark:bg-[#1D1A17]">
           <div className="flex flex-wrap items-start justify-between gap-2.5 sm:items-center">
             <div className="flex min-w-0 flex-1 items-start gap-2.5 sm:items-center">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#1E293B] bg-[#E0F2FE] text-[#075985]">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#1E293B] bg-[#E0F2FE] text-[#075985] dark:border-sky-700/60 dark:bg-sky-950/50 dark:text-sky-300">
                 <Headphones className="h-4 w-4" />
               </span>
               <div className="min-w-0">
-                <div className="text-sm font-extrabold text-[#1E293B]">
+                <div className="text-sm font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
                   Băng Nghe Hiểu (Choukai)
                 </div>
-                <div className="break-words text-xs font-medium text-[#57534E]">
+                <div className="break-words text-xs font-medium text-[#57534E] dark:text-[#B5AEA4]">
                   {attemptMode === 'strict'
                     ? 'Chế độ Strict: băng nghe phát 1 lần (có thể tạm dừng / tiếp tục, không tua lại)'
                     : 'Chế độ Practice: có thể tạm dừng, tua và đổi tốc độ'}
@@ -337,12 +374,12 @@ export const ExamListeningPlayer = memo(function ExamListeningPlayer({
             </div>
 
             {attemptMode === 'strict' ? (
-              <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-[#DC2626]/40 bg-[#FEE2E2] px-2.5 py-1 text-[11px] font-extrabold text-[#991B1B]">
+              <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-[#DC2626]/40 bg-[#FEE2E2] px-2.5 py-1 text-[11px] font-extrabold text-[#991B1B] dark:border-red-700/60 dark:bg-red-950/50 dark:text-red-300">
                 <Lock className="h-3 w-3" />
                 Phát 1 lần
               </span>
             ) : (
-              <div className="flex shrink-0 items-center gap-1 rounded-xl border border-[#D6CEB8] bg-[#FCF9F0] p-1">
+              <div className="flex shrink-0 items-center gap-1 rounded-xl border border-[#D6CEB8] bg-[#FCF9F0] p-1 dark:border-[#36302A] dark:bg-[#26221E]">
                 {([0.85, 1, 1.25] as const).map((rate) => (
                   <button
                     key={rate}
@@ -350,8 +387,8 @@ export const ExamListeningPlayer = memo(function ExamListeningPlayer({
                     onClick={() => setPlaybackRate(rate)}
                     className={`min-h-[34px] rounded-lg px-2.5 py-1 text-xs font-extrabold transition-[background-color,color] duration-150 sm:min-h-0 sm:px-2 ${
                       playbackRate === rate
-                        ? 'bg-[#1E293B] text-white'
-                        : 'text-[#57534E] hover:bg-[#FBF2D5]'
+                        ? 'bg-[#1E293B] text-white dark:bg-[#F3EFE6] dark:text-[#141210]'
+                        : 'text-[#57534E] hover:bg-[#FBF2D5] dark:text-[#B5AEA4] dark:hover:bg-[#2F2A24] dark:hover:text-[#F3EFE6]'
                     }`}
                   >
                     {rate === 1 ? '1.0x' : `${rate}x`}
@@ -370,12 +407,12 @@ export const ExamListeningPlayer = memo(function ExamListeningPlayer({
                 disabled={strictAudioState === 'ended'}
                 className={`inline-flex min-h-[40px] items-center gap-2 rounded-xl border px-4 py-2 text-xs font-extrabold transition-[background-color,border-color,color] duration-150 ${
                   strictAudioState === 'idle'
-                    ? 'border-[#1E293B] bg-[#1E293B] text-white hover:bg-[#0F172A]'
+                    ? 'border-[#1E293B] bg-[#1E293B] text-white hover:bg-[#0F172A] dark:border-[#F3EFE6] dark:bg-[#F3EFE6] dark:text-[#141210] dark:hover:bg-white'
                     : strictAudioState === 'playing'
-                      ? 'border-[#0284C7] bg-[#E0F2FE] text-[#075985] hover:bg-[#BAE6FD]'
+                      ? 'border-[#0284C7] bg-[#E0F2FE] text-[#075985] hover:bg-[#BAE6FD] dark:border-sky-700/60 dark:bg-sky-950/60 dark:text-sky-300 dark:hover:bg-sky-900/60'
                       : strictAudioState === 'paused'
-                        ? 'border-[#1E293B] bg-[#FACC15] text-[#1E293B] hover:bg-[#EAB308]'
-                        : 'cursor-not-allowed border-[#D6CEB8] bg-[#F5F5F4] text-[#78716C]'
+                        ? 'border-[#1E293B] bg-[#FACC15] text-[#1E293B] hover:bg-[#EAB308] dark:border-[#5C5349]'
+                        : 'cursor-not-allowed border-[#D6CEB8] bg-[#F5F5F4] text-[#78716C] dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#8E867B]'
                 }`}
               >
                 {strictAudioState === 'idle' ? (
@@ -405,7 +442,7 @@ export const ExamListeningPlayer = memo(function ExamListeningPlayer({
                 <button
                   type="button"
                   onClick={() => void handleAudioPlayToggle()}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#1E293B] bg-[#1E293B] px-3.5 py-2 text-xs font-extrabold text-white transition-[background-color] duration-150 hover:bg-[#0F172A]"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#1E293B] bg-[#1E293B] px-3.5 py-2 text-xs font-extrabold text-white transition-[background-color] duration-150 hover:bg-[#0F172A] dark:border-[#F3EFE6] dark:bg-[#F3EFE6] dark:text-[#141210] dark:hover:bg-white"
                 >
                   {audioPlaying ? (
                     <>
@@ -422,7 +459,7 @@ export const ExamListeningPlayer = memo(function ExamListeningPlayer({
                 <button
                   type="button"
                   onClick={() => handlePracticeSeek(audioCurrentTime - 5)}
-                  className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border border-[#D6CEB8] bg-[#FCF9F0] px-3 py-2 text-xs font-bold text-[#1E293B] transition-[border-color,background-color] duration-150 hover:border-[#1E293B]"
+                  className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border border-[#D6CEB8] bg-[#FCF9F0] px-3 py-2 text-xs font-bold text-[#1E293B] transition-[border-color,background-color] duration-150 hover:border-[#1E293B] dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:hover:border-[#5C5349] dark:hover:bg-[#2F2A24]"
                   title="Tua lùi 5 giây"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
@@ -433,15 +470,15 @@ export const ExamListeningPlayer = memo(function ExamListeningPlayer({
 
             {/* Progress bar (GPU scaleX in Strict, accessible range in Practice) */}
             <div className="flex w-full min-w-0 basis-full items-center gap-2.5 sm:w-auto sm:min-w-[200px] sm:basis-auto sm:flex-1">
-              <span className="shrink-0 font-mono text-xs font-bold text-[#57534E] tabular-nums">
+              <span className="shrink-0 font-mono text-xs font-bold text-[#57534E] tabular-nums dark:text-[#B5AEA4]">
                 {formatAudioTime(audioCurrentTime)}
               </span>
 
               {attemptMode === 'practice' ? (
-                <div className="relative flex h-5 min-w-0 flex-1 items-center rounded-full focus-within:ring-2 focus-within:ring-[#1E293B] focus-within:ring-offset-1">
-                  <div className="pointer-events-none h-2 w-full overflow-hidden rounded-full border border-[#D6CEB8] bg-[#FCF9F0]">
+                <div className="relative flex h-5 min-w-0 flex-1 items-center rounded-full focus-within:ring-2 focus-within:ring-[#1E293B] focus-within:ring-offset-1 dark:focus-within:ring-[#FACC15] dark:focus-within:ring-offset-[#1D1A17]">
+                  <div className="pointer-events-none h-2 w-full overflow-hidden rounded-full border border-[#D6CEB8] bg-[#FCF9F0] dark:border-[#36302A] dark:bg-[#26221E]">
                     <div
-                      className="h-full w-full origin-left bg-[#1E293B] transition-transform duration-100 ease-out will-change-transform"
+                      className="h-full w-full origin-left bg-[#1E293B] transition-transform duration-100 ease-out will-change-transform dark:bg-[#FACC15]"
                       style={{ transform: `scaleX(${progressRatio})` }}
                     />
                   </div>
@@ -457,15 +494,15 @@ export const ExamListeningPlayer = memo(function ExamListeningPlayer({
                   />
                 </div>
               ) : (
-                <div className="h-2 min-w-0 flex-1 overflow-hidden rounded-full border border-[#D6CEB8] bg-[#FCF9F0]">
+                <div className="h-2 min-w-0 flex-1 overflow-hidden rounded-full border border-[#D6CEB8] bg-[#FCF9F0] dark:border-[#36302A] dark:bg-[#26221E]">
                   <div
-                    className="h-full w-full origin-left bg-[#0284C7] transition-transform duration-150 ease-out will-change-transform"
+                    className="h-full w-full origin-left bg-[#0284C7] transition-transform duration-150 ease-out will-change-transform dark:bg-sky-400"
                     style={{ transform: `scaleX(${progressRatio})` }}
                   />
                 </div>
               )}
 
-              <span className="shrink-0 font-mono text-xs font-bold text-[#57534E] tabular-nums">
+              <span className="shrink-0 font-mono text-xs font-bold text-[#57534E] tabular-nums dark:text-[#B5AEA4]">
                 {formatAudioTime(audioDuration)}
               </span>
             </div>
@@ -508,12 +545,14 @@ const NavigatorQuestionCell = memo(function NavigatorQuestionCell({
   onSelect,
 }: NavigatorQuestionCellProps) {
   let cellStyle = isInVisibleRange
-    ? 'border-[#B8AE94] bg-[#FCF9F0] text-[#1E293B] hover:border-[#1E293B]'
-    : 'border-[#D6CEB8] bg-white text-[#57534E] hover:border-[#1E293B]';
+    ? 'border-[#B8AE94] bg-[#FCF9F0] text-[#1E293B] hover:border-[#1E293B] dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:hover:border-[#FACC15]'
+    : 'border-[#D6CEB8] bg-white text-[#57534E] hover:border-[#1E293B] dark:border-[#36302A] dark:bg-[#1D1A17] dark:text-[#B5AEA4] dark:hover:border-[#5C5349] dark:hover:text-[#F3EFE6]';
   if (isFlagged) {
-    cellStyle = 'border-[#D97706] bg-[#FEF3C7] text-[#92400E]';
+    cellStyle =
+      'border-[#D97706] bg-[#FEF3C7] text-[#92400E] dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-300';
   } else if (isAnswered) {
-    cellStyle = 'border-[#059669] bg-[#D1FAE5] text-[#065F46]';
+    cellStyle =
+      'border-[#059669] bg-[#D1FAE5] text-[#065F46] dark:border-emerald-700/60 dark:bg-emerald-950/50 dark:text-emerald-300';
   }
 
   return (
@@ -523,17 +562,17 @@ const NavigatorQuestionCell = memo(function NavigatorQuestionCell({
       aria-current={isCurrent ? 'step' : undefined}
       onClick={() => onSelect(sectionIdx, questionIdx)}
       className={`relative flex ${sizeClass} items-center justify-center rounded-lg border font-extrabold tabular-nums transition-[background-color,border-color,color,box-shadow] duration-150 ${cellStyle} ${
-        isCurrent ? 'ring-2 ring-[#1E293B] ring-offset-1' : ''
+        isCurrent ? 'ring-2 ring-[#1E293B] ring-offset-1 dark:ring-[#FACC15] dark:ring-offset-[#1D1A17]' : ''
       }`}
     >
       {questionIdx + 1}
       {isFlagged && (
-        <span className="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-[#D97706]" />
+        <span className="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-[#D97706] dark:bg-amber-400" />
       )}
       {isInVisibleRange && !isCurrent && (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute bottom-0.5 left-1/2 h-[2px] w-3 -translate-x-1/2 rounded-full bg-[#1E293B]/35"
+          className="pointer-events-none absolute bottom-0.5 left-1/2 h-[2px] w-3 -translate-x-1/2 rounded-full bg-[#1E293B]/35 dark:bg-[#F3EFE6]/40"
         />
       )}
     </button>
@@ -769,30 +808,30 @@ export const ExamQuestionNavigator = memo(function ExamQuestionNavigator({
         }}
         className="hidden lg:sticky lg:flex lg:flex-col lg:gap-3"
       >
-        <div className="flex min-h-0 flex-auto flex-col rounded-2xl border border-[#D6CEB8] bg-white p-4">
-          <div className="flex shrink-0 items-center justify-between border-b border-[#EFE8D5] pb-3">
-            <h2 className="text-sm font-extrabold text-[#1E293B]">Bảng câu hỏi</h2>
-            <span className="text-xs font-bold text-[#57534E] tabular-nums">
+        <div className="flex min-h-0 flex-auto flex-col rounded-2xl border border-[#D6CEB8] bg-white p-4 dark:border-[#36302A] dark:bg-[#1D1A17]">
+          <div className="flex shrink-0 items-center justify-between border-b border-[#EFE8D5] pb-3 dark:border-[#36302A]">
+            <h2 className="text-sm font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">Bảng câu hỏi</h2>
+            <span className="text-xs font-bold text-[#57534E] tabular-nums dark:text-[#B5AEA4]">
               {totalAnswered}/{totalQuestions} câu
             </span>
           </div>
 
           {/* Legend */}
-          <div className="mt-3 grid shrink-0 grid-cols-2 gap-1.5 text-[11px] font-semibold text-[#57534E]">
+          <div className="mt-3 grid shrink-0 grid-cols-2 gap-1.5 text-[11px] font-semibold text-[#57534E] dark:text-[#B5AEA4]">
             <span className="flex items-center gap-1.5">
-              <span className="h-3 w-3 rounded border border-[#059669] bg-[#D1FAE5]" />
+              <span className="h-3 w-3 rounded border border-[#059669] bg-[#D1FAE5] dark:border-emerald-700/60 dark:bg-emerald-950/60" />
               Đã chọn
             </span>
             <span className="flex items-center gap-1.5">
-              <span className="h-3 w-3 rounded border border-[#D97706] bg-[#FEF3C7]" />
+              <span className="h-3 w-3 rounded border border-[#D97706] bg-[#FEF3C7] dark:border-amber-700/60 dark:bg-amber-950/60" />
               Đánh dấu ({totalFlagged})
             </span>
             <span className="flex items-center gap-1.5">
-              <span className="h-3 w-3 rounded border-2 border-[#1E293B] bg-white" />
+              <span className="h-3 w-3 rounded border-2 border-[#1E293B] bg-white dark:border-[#FACC15] dark:bg-[#1D1A17]" />
               Đang xem
             </span>
             <span className="flex items-center gap-1.5">
-              <span className="h-3 w-3 rounded border border-[#D6CEB8] bg-white" />
+              <span className="h-3 w-3 rounded border border-[#D6CEB8] bg-white dark:border-[#36302A] dark:bg-[#26221E]" />
               Chưa chọn
             </span>
           </div>
@@ -800,11 +839,11 @@ export const ExamQuestionNavigator = memo(function ExamQuestionNavigator({
           {/* Active Section Cells (flexes cleanly within viewport without clipping rings) */}
           <div className="mt-3.5 flex min-h-0 flex-auto flex-col">
             <div className="mb-1 flex shrink-0 items-center justify-between gap-2">
-              <div className="min-w-0 truncate text-xs font-extrabold text-[#1E293B]">
+              <div className="min-w-0 truncate text-xs font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
                 {activeSection ? shortSectionLabel(activeSection, activeSectionIdx) : ''}
               </div>
               {isPartialVisibleRange && visibleRangeLabel && (
-                <span className="shrink-0 whitespace-nowrap rounded-full border border-[#D6CEB8] bg-[#FCF9F0] px-2 py-0.5 text-[10px] font-extrabold text-[#57534E] tabular-nums">
+                <span className="shrink-0 whitespace-nowrap rounded-full border border-[#D6CEB8] bg-[#FCF9F0] px-2 py-0.5 text-[10px] font-extrabold text-[#57534E] tabular-nums dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#B5AEA4]">
                   {visibleRangeLabel}
                 </span>
               )}
@@ -813,7 +852,7 @@ export const ExamQuestionNavigator = memo(function ExamQuestionNavigator({
             <div className="relative -mx-2 flex min-h-0 flex-auto flex-col">
               <div
                 aria-hidden="true"
-                className={`pointer-events-none absolute inset-x-0 top-0 z-10 h-4 bg-gradient-to-b from-white via-white/80 to-transparent transition-opacity duration-150 ${
+                className={`pointer-events-none absolute inset-x-0 top-0 z-10 h-4 bg-gradient-to-b from-white via-white/80 to-transparent transition-opacity duration-150 dark:from-[#1D1A17] dark:via-[#1D1A17]/80 ${
                   canScrollUp ? 'opacity-100' : 'opacity-0'
                 }`}
               />
@@ -851,7 +890,7 @@ export const ExamQuestionNavigator = memo(function ExamQuestionNavigator({
 
               <div
                 aria-hidden="true"
-                className={`pointer-events-none absolute inset-x-0 bottom-0 z-10 h-4 bg-gradient-to-t from-white via-white/80 to-transparent transition-opacity duration-150 ${
+                className={`pointer-events-none absolute inset-x-0 bottom-0 z-10 h-4 bg-gradient-to-t from-white via-white/80 to-transparent transition-opacity duration-150 dark:from-[#1D1A17] dark:via-[#1D1A17]/80 ${
                   canScrollDown ? 'opacity-100' : 'opacity-0'
                 }`}
               />
@@ -861,7 +900,7 @@ export const ExamQuestionNavigator = memo(function ExamQuestionNavigator({
           <button
             type="button"
             onClick={onOpenSubmit}
-            className="mt-2.5 inline-flex w-full shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#1E293B] bg-[#1E293B] px-4 py-2.5 text-xs font-extrabold text-white transition-[background-color] duration-150 hover:bg-[#0F172A]"
+            className="mt-2.5 inline-flex w-full shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#1E293B] bg-[#1E293B] px-4 py-2.5 text-xs font-extrabold text-white transition-[background-color] duration-150 hover:bg-[#0F172A] dark:border-[#F3EFE6] dark:bg-[#F3EFE6] dark:text-[#141210] dark:hover:bg-white"
           >
             <Send className="h-3.5 w-3.5" />
             <span>
@@ -872,21 +911,21 @@ export const ExamQuestionNavigator = memo(function ExamQuestionNavigator({
 
         {/* Compact Sổ từ card under Question Navigator */}
         {onToggleNotesDrawer && (
-          <div className="shrink-0 rounded-2xl border border-[#D6CEB8] bg-white p-3.5">
+          <div className="shrink-0 rounded-2xl border border-[#D6CEB8] bg-white p-3.5 dark:border-[#36302A] dark:bg-[#1D1A17]">
             <button
               type="button"
               onClick={onToggleNotesDrawer}
-              className="flex w-full items-center justify-between gap-2 rounded-xl border border-[#1E293B] bg-[#FBF2D5] px-3 py-2 text-xs font-extrabold text-[#1E293B] transition-[background-color] duration-150 hover:bg-[#FACC15]"
+              className="group flex w-full items-center justify-between gap-2 rounded-xl border border-[#1E293B] bg-[#FBF2D5] px-3 py-2 text-xs font-extrabold text-[#1E293B] transition-[background-color,color] duration-150 hover:bg-[#FACC15] dark:border-[#5C5349] dark:bg-[#2D2516] dark:text-[#F3EFE6] dark:hover:bg-[#FACC15] dark:hover:text-[#1E293B]"
             >
               <span className="inline-flex items-center gap-1.5">
-                <Bookmark className="h-3.5 w-3.5 text-[#92400E]" />
+                <Bookmark className="h-3.5 w-3.5 text-[#92400E] dark:text-amber-400 dark:group-hover:text-[#1E293B]" />
                 <span>Sổ từ đề này</span>
               </span>
-              <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-extrabold text-[#1E293B]">
+              <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-extrabold text-[#1E293B] dark:bg-[#1D1A17] dark:text-[#F3EFE6]">
                 {notesCount}
               </span>
             </button>
-            <p className="mt-2 text-[11px] leading-relaxed text-[#57534E]">
+            <p className="mt-2 text-[11px] leading-relaxed text-[#57534E] dark:text-[#B5AEA4]">
               {isStrictMode
                 ? 'Bôi đen từ cần ghi nhớ để ghim lại. Nghĩa & Flashcard mở sau khi nộp bài.'
                 : 'Bôi đen từ bất kỳ để tra nhanh, ghim vào Sổ từ hoặc lưu ngay thành Flashcard.'}
@@ -910,20 +949,20 @@ export const ExamQuestionNavigator = memo(function ExamQuestionNavigator({
           onCloseMobile?.();
         }
       }}
-      className={`fixed inset-0 z-40 flex items-end bg-black/45 backdrop-blur-[1px] transition-opacity duration-200 ease-out lg:hidden ${
+      className={`fixed inset-0 z-40 flex items-end bg-black/45 backdrop-blur-[1px] transition-opacity duration-200 ease-out lg:hidden dark:bg-black/70 ${
         mobileEntered ? 'opacity-100' : 'pointer-events-none opacity-0'
       }`}
     >
       <div
-        className={`flex max-h-[85dvh] w-full flex-col rounded-t-3xl border-t-2 border-[#1E293B] bg-[#FCF9F0] shadow-[0_-6px_24px_rgba(30,41,59,0.2)] transition-transform duration-200 ease-out will-change-transform ${
+        className={`flex max-h-[85dvh] w-full flex-col rounded-t-3xl border-t-2 border-[#1E293B] bg-[#FCF9F0] shadow-[0_-6px_24px_rgba(30,41,59,0.2)] transition-transform duration-200 ease-out will-change-transform dark:border-[#5C5349] dark:bg-[#141210] dark:shadow-[0_-6px_24px_rgba(0,0,0,0.55)] ${
           mobileEntered ? 'translate-y-0' : 'translate-y-6'
         }`}
       >
         {/* Drawer Header */}
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[#E7E0CC] px-4 py-3.5 sm:px-5">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[#E7E0CC] px-4 py-3.5 sm:px-5 dark:border-[#36302A]">
           <div className="min-w-0">
-            <h2 className="text-base font-extrabold text-[#1E293B]">Phiếu câu hỏi</h2>
-            <p className="text-xs font-semibold text-[#57534E]">
+            <h2 className="text-base font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">Phiếu câu hỏi</h2>
+            <p className="text-xs font-semibold text-[#57534E] dark:text-[#B5AEA4]">
               Đã làm {totalAnswered}/{totalQuestions} câu · Đánh dấu {totalFlagged} câu
             </p>
           </div>
@@ -931,28 +970,28 @@ export const ExamQuestionNavigator = memo(function ExamQuestionNavigator({
             type="button"
             onClick={onCloseMobile}
             aria-label="Đóng phiếu câu hỏi"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#1E293B] bg-white text-[#1E293B] transition-[background-color] duration-150 hover:bg-[#FBF2D5]"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#1E293B] bg-white text-[#1E293B] transition-[background-color] duration-150 hover:bg-[#FBF2D5] dark:border-[#5C5349] dark:bg-[#1D1A17] dark:text-[#F3EFE6] dark:hover:bg-[#2F2A24]"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {/* Color Legend */}
-        <div className="grid shrink-0 grid-cols-2 gap-x-3 gap-y-1.5 border-b border-[#EFE8D5] bg-white/70 px-4 py-2.5 text-[11px] font-semibold text-[#57534E] sm:grid-cols-4 sm:px-5">
+        <div className="grid shrink-0 grid-cols-2 gap-x-3 gap-y-1.5 border-b border-[#EFE8D5] bg-white/70 px-4 py-2.5 text-[11px] font-semibold text-[#57534E] sm:grid-cols-4 sm:px-5 dark:border-[#36302A] dark:bg-[#1D1A17]/80 dark:text-[#B5AEA4]">
           <span className="flex items-center gap-1.5">
-            <span className="h-3 w-3 shrink-0 rounded border border-[#059669] bg-[#D1FAE5]" />
+            <span className="h-3 w-3 shrink-0 rounded border border-[#059669] bg-[#D1FAE5] dark:border-emerald-700/60 dark:bg-emerald-950/60" />
             Đã chọn
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="h-3 w-3 shrink-0 rounded border border-[#D97706] bg-[#FEF3C7]" />
+            <span className="h-3 w-3 shrink-0 rounded border border-[#D97706] bg-[#FEF3C7] dark:border-amber-700/60 dark:bg-amber-950/60" />
             Đánh dấu ({totalFlagged})
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="h-3 w-3 shrink-0 rounded border-2 border-[#1E293B] bg-white" />
+            <span className="h-3 w-3 shrink-0 rounded border-2 border-[#1E293B] bg-white dark:border-[#FACC15] dark:bg-[#1D1A17]" />
             Đang xem
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="h-3 w-3 shrink-0 rounded border border-[#D6CEB8] bg-white" />
+            <span className="h-3 w-3 shrink-0 rounded border border-[#D6CEB8] bg-white dark:border-[#36302A] dark:bg-[#26221E]" />
             Chưa chọn
           </span>
         </div>
@@ -962,12 +1001,12 @@ export const ExamQuestionNavigator = memo(function ExamQuestionNavigator({
           {sections.map((sec, sIdx) => (
             <div key={sec.id}>
               <div className="mb-1.5 flex items-center justify-between gap-2">
-                <div className="min-w-0 truncate text-xs font-extrabold text-[#1E293B]">
+                <div className="min-w-0 truncate text-xs font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
                   {shortSectionLabel(sec, sIdx)} ({sectionCounts[sIdx]?.answered ?? 0}/
                   {sec.questions.length})
                 </div>
                 {sIdx === activeSectionIdx && isPartialVisibleRange && visibleRangeLabel && (
-                  <span className="shrink-0 whitespace-nowrap rounded-full border border-[#D6CEB8] bg-[#FBF2D5] px-2 py-0.5 text-[10px] font-extrabold text-[#92400E] tabular-nums">
+                  <span className="shrink-0 whitespace-nowrap rounded-full border border-[#D6CEB8] bg-[#FBF2D5] px-2 py-0.5 text-[10px] font-extrabold text-[#92400E] tabular-nums dark:border-[#5C5349] dark:bg-[#2D2516] dark:text-amber-300">
                     {visibleRangeLabel}
                   </span>
                 )}
@@ -998,14 +1037,14 @@ export const ExamQuestionNavigator = memo(function ExamQuestionNavigator({
         </div>
 
         {/* Sticky Drawer Footer Submit CTA */}
-        <div className="shrink-0 border-t border-[#E7E0CC] bg-white px-4 pt-3 pb-[calc(0.875rem+env(safe-area-inset-bottom))] sm:px-5">
+        <div className="shrink-0 border-t border-[#E7E0CC] bg-white px-4 pt-3 pb-[calc(0.875rem+env(safe-area-inset-bottom))] sm:px-5 dark:border-[#36302A] dark:bg-[#1D1A17]">
           <button
             type="button"
             onClick={() => {
               onCloseMobile?.();
               onOpenSubmit();
             }}
-            className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-[#1E293B] bg-[#1E293B] px-4 py-2.5 text-sm font-extrabold text-white transition-[background-color] duration-150 hover:bg-[#0F172A]"
+            className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-[#1E293B] bg-[#1E293B] px-4 py-2.5 text-sm font-extrabold text-white transition-[background-color] duration-150 hover:bg-[#0F172A] dark:border-[#F3EFE6] dark:bg-[#F3EFE6] dark:text-[#141210] dark:hover:bg-white"
           >
             <Send className="h-4 w-4" />
             <span>

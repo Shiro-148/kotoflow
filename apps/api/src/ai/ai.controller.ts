@@ -19,6 +19,7 @@ import { ok } from '../common/api-response';
 import { RateLimit, RateLimitGuard } from '../common/rate-limit.guard';
 import { AiService } from './ai.service';
 import {
+  AssistantChatDto,
   CreateAiSessionDto,
   ExplainSentenceDto,
   GradeWritingDto,
@@ -55,6 +56,7 @@ export class AiController {
   }
 
   @Post('sessions')
+  @RateLimit({ windowSec: 60, max: 15, keyPrefix: 'ai:sessions', byUser: true })
   @ApiOperation({
     summary: 'Create a new AI roleplay session with initial assistant greeting',
   })
@@ -134,6 +136,20 @@ export class AiController {
     @Body() dto: ExplainSentenceDto,
   ) {
     const result = await this.aiService.explainSentence(userId, dto);
+    return ok(result);
+  }
+
+  @Post('assistant/chat')
+  @HttpCode(HttpStatus.OK)
+  @RateLimit({ windowSec: 60, max: 30, keyPrefix: 'ai:assistant', byUser: true })
+  @ApiOperation({
+    summary: 'Chat with floating contextual AI Study Buddy (KotoBuddy)',
+  })
+  async assistantChat(
+    @CurrentUser('id') userId: string,
+    @Body() dto: AssistantChatDto,
+  ) {
+    const result = await this.aiService.assistantChat(userId, dto);
     return ok(result);
   }
 }

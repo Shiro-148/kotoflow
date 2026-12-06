@@ -12,6 +12,8 @@ import type {
   AiSessionDto,
   AiWritingGradeResponseDto,
   ApiEnvelope,
+  AssistantChatRequest,
+  AssistantChatResponse,
   AuthResponseDto,
   BadgesResponseDto,
   CourseSearchResponseDto,
@@ -82,17 +84,51 @@ export const API_ORIGIN = API_BASE.replace(/\/api\/v1\/?$/, '');
 export const MEDIA_ORIGIN =
   process.env.NEXT_PUBLIC_MEDIA_BASE_URL?.replace(/\/$/, '') || API_ORIGIN;
 
+function tryParseOrigin(value: string): string | null {
+  try {
+    return new URL(value).origin;
+  } catch {
+    return null;
+  }
+}
+
+const ALLOWED_MEDIA_ORIGINS = new Set(
+  [tryParseOrigin(MEDIA_ORIGIN), tryParseOrigin(API_ORIGIN)].filter(
+    (origin): origin is string => Boolean(origin),
+  ),
+);
+
+const SAFE_MEDIA_DATA_URL_RE =
+  /^data:(?:image\/(?:png|jpeg|webp|gif)|audio\/(?:mpeg|mp3|wav|ogg|webm|mp4));base64,[A-Za-z0-9+/=]+$/i;
+
 export function resolveMediaUrl(url?: string | null): string | null {
   if (!url) return null;
   const trimmed = url.trim();
-  if (!trimmed) return null;
-  if (/^(https?:\/\/|blob:|data:)/i.test(trimmed)) {
-    return trimmed;
+  if (!trimmed || /[\r\n\t\0\\]/.test(trimmed) || trimmed.startsWith('//')) {
+    return null;
+  }
+  if (/^data:/i.test(trimmed)) {
+    return SAFE_MEDIA_DATA_URL_RE.test(trimmed) ? trimmed : null;
+  }
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'https:') {
+        return parsed.toString();
+      }
+      if (parsed.protocol === 'http:' && ALLOWED_MEDIA_ORIGINS.has(parsed.origin)) {
+        return parsed.toString();
+      }
+      return null;
+    } catch {
+      return null;
+    }
   }
   return `${MEDIA_ORIGIN}${trimmed.startsWith('/') ? trimmed : `/${trimmed}`}`;
 }
 
 let accessTokenMemory: string | null = null;
+let authEpoch = 0;
 let refreshInFlight: Promise<string | null> | null = null;
 let onUnauthorizedCallback: (() => void) | null = null;
 
@@ -101,11 +137,15 @@ export function getAccessToken(): string | null {
 }
 
 export function setAccessToken(token: string | null): void {
+  authEpoch += 1;
   accessTokenMemory = token;
+  refreshInFlight = null;
 }
 
 export function clearAccessToken(): void {
+  authEpoch += 1;
   accessTokenMemory = null;
+  refreshInFlight = null;
 }
 
 export function setOnUnauthorized(cb: (() => void) | null): void {
@@ -140,7 +180,9 @@ export class ApiError extends Error {
 async function performRefreshToken(): Promise<string | null> {
   if (refreshInFlight) return refreshInFlight;
 
-  refreshInFlight = (async () => {
+  const epochAtStart = authEpoch;
+  let currentRefresh: Promise<string | null> | null = null;
+  currentRefresh = (async () => {
     try {
       const res = await fetch(`${API_BASE}/auth/refresh`, {
         method: 'POST',
@@ -149,23 +191,36 @@ async function performRefreshToken(): Promise<string | null> {
           'Content-Type': 'application/json',
         },
       });
+      if (authEpoch !== epochAtStart) {
+        return null;
+      }
       if (!res.ok) {
-        clearAccessToken();
+        if (authEpoch === epochAtStart) {
+          accessTokenMemory = null;
+        }
         return null;
       }
       const json = (await res.json()) as ApiEnvelope<{ accessToken?: string }>;
+      if (authEpoch !== epochAtStart) {
+        return null;
+      }
       const newToken = json?.data?.accessToken ?? null;
-      setAccessToken(newToken);
+      accessTokenMemory = newToken;
       return newToken;
     } catch {
-      clearAccessToken();
+      if (authEpoch === epochAtStart) {
+        accessTokenMemory = null;
+      }
       return null;
     } finally {
-      refreshInFlight = null;
+      if (refreshInFlight === currentRefresh) {
+        refreshInFlight = null;
+      }
     }
   })();
 
-  return refreshInFlight;
+  refreshInFlight = currentRefresh;
+  return currentRefresh;
 }
 
 interface ApiRequestOptions extends Omit<RequestInit, 'body'> {
@@ -205,8 +260,11 @@ export async function apiFetchEnvelope<T>(
   if (body !== undefined && !reqHeaders.has('Content-Type')) {
     reqHeaders.set('Content-Type', 'application/json');
   }
-  if (accessTokenMemory && !reqHeaders.has('Authorization')) {
-    reqHeaders.set('Authorization', `Bearer ${accessTokenMemory}`);
+  const hasExplicitAuthHeader = reqHeaders.has('Authorization');
+  const sentToken = !hasExplicitAuthHeader ? accessTokenMemory : null;
+  const epochBeforeRequest = authEpoch;
+  if (sentToken) {
+    reqHeaders.set('Authorization', `Bearer ${sentToken}`);
   }
   if (idempotencyKey) {
     reqHeaders.set('Idempotency-Key', idempotencyKey);
@@ -219,12 +277,29 @@ export async function apiFetchEnvelope<T>(
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
 
-  if (res.status === 401 && !hasRetried && !skipAuthRefresh && !path.startsWith('/auth/')) {
-    const newToken = await performRefreshToken();
-    if (newToken) {
+  if (
+    res.status === 401 &&
+    !hasRetried &&
+    !skipAuthRefresh &&
+    !hasExplicitAuthHeader &&
+    !path.startsWith('/auth/')
+  ) {
+    if (
+      accessTokenMemory &&
+      accessTokenMemory !== sentToken &&
+      authEpoch === epochBeforeRequest
+    ) {
       return apiFetchEnvelope<T>(path, options, true);
     }
-    onUnauthorizedCallback?.();
+    if (authEpoch === epochBeforeRequest) {
+      const newToken = await performRefreshToken();
+      if (newToken && authEpoch === epochBeforeRequest) {
+        return apiFetchEnvelope<T>(path, options, true);
+      }
+      if (authEpoch === epochBeforeRequest) {
+        onUnauthorizedCallback?.();
+      }
+    }
   }
 
   const envelope = await parseEnvelope<T>(res);
@@ -284,6 +359,8 @@ export const authApi = {
   },
 
   async logout(): Promise<void> {
+    authEpoch += 1;
+    refreshInFlight = null;
     try {
       await apiFetch('/auth/logout', {
         method: 'POST',
@@ -761,8 +838,10 @@ async function fetchSseWithAuthRetry(
     'Content-Type': 'application/json',
     Accept: 'text/event-stream',
   });
-  if (accessTokenMemory) {
-    headers.set('Authorization', `Bearer ${accessTokenMemory}`);
+  const sentToken = accessTokenMemory;
+  const epochBeforeRequest = authEpoch;
+  if (sentToken) {
+    headers.set('Authorization', `Bearer ${sentToken}`);
   }
 
   const res = await fetch(`${API_BASE}${path.startsWith('/') ? path : `/${path}`}`, {
@@ -773,12 +852,23 @@ async function fetchSseWithAuthRetry(
     signal,
   });
 
-  if (res.status === 401 && !hasRetried) {
-    const newToken = await performRefreshToken();
-    if (newToken) {
+  if (res.status === 401 && !hasRetried && !signal?.aborted) {
+    if (
+      accessTokenMemory &&
+      accessTokenMemory !== sentToken &&
+      authEpoch === epochBeforeRequest
+    ) {
       return fetchSseWithAuthRetry(path, body, signal, true);
     }
-    onUnauthorizedCallback?.();
+    if (authEpoch === epochBeforeRequest) {
+      const newToken = await performRefreshToken();
+      if (newToken && authEpoch === epochBeforeRequest && !signal?.aborted) {
+        return fetchSseWithAuthRetry(path, body, signal, true);
+      }
+      if (authEpoch === epochBeforeRequest && !signal?.aborted) {
+        onUnauthorizedCallback?.();
+      }
+    }
   }
 
   return res;
@@ -980,6 +1070,17 @@ export const aiApi = {
     return apiFetch<AiExplainResponseDto>('/ai/explain', {
       method: 'POST',
       body: payload,
+    });
+  },
+
+  assistantChat(
+    payload: AssistantChatRequest,
+    options?: { signal?: AbortSignal },
+  ): Promise<AssistantChatResponse> {
+    return apiFetch<AssistantChatResponse>('/ai/assistant/chat', {
+      method: 'POST',
+      body: payload,
+      signal: options?.signal,
     });
   },
 };

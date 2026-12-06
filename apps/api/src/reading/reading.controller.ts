@@ -42,7 +42,13 @@ export class ReadingController {
   }
 
   @Get('articles/:id')
-  @UseGuards(OptionalJwtAuthGuard)
+  @UseGuards(OptionalJwtAuthGuard, RateLimitGuard)
+  @RateLimit({
+    windowSec: 60,
+    max: 60,
+    keyPrefix: 'reading:article-detail',
+    byUser: true,
+  })
   @ApiOperation({
     summary:
       'Chi tiết bài đọc gồm tokens_json, sentences_json (start_ms/end_ms, tokens, meaning_vi), audioUrl & tiến độ',
@@ -88,10 +94,16 @@ export class ReadingController {
   @Post('articles/:id/shadowing-log')
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RateLimitGuard)
+  @RateLimit({
+    windowSec: 60,
+    max: 20,
+    keyPrefix: 'reading:shadowing-log',
+    byUser: true,
+  })
   @ApiOperation({
     summary:
-      'Ghi nhận phiên luyện Shadowing, cộng XP (tối đa 30 XP/phiên), cập nhật Streak & Daily Quest',
+      'Ghi nhận phiên luyện Shadowing, cộng XP (tối đa 30 XP/phiên, 150 XP/ngày), cập nhật Streak & Daily Quest',
   })
   async logShadowing(
     @Param('id') id: string,

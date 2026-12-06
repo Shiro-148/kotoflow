@@ -24,55 +24,65 @@ function formatCardSourceBadge(sourceType?: string | null): { label: string; sty
     case 'exam_note':
       return {
         label: 'Sổ từ đề thi',
-        style: 'bg-[#FEF3C7] text-[#92400E] border-[#1E293B]',
+        style:
+          'bg-[#FEF3C7] text-[#92400E] border-[#1E293B] dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-700/60',
       };
     case 'exam':
     case 'exam_wrong':
       return {
         label: 'Câu sai đề thi',
-        style: 'bg-[#FFE4E6] text-[#9F1239] border-[#1E293B]',
+        style:
+          'bg-[#FFE4E6] text-[#9F1239] border-[#1E293B] dark:bg-red-950/50 dark:text-red-300 dark:border-red-700/60',
       };
     case 'reading':
       return {
         label: 'Bài đọc',
-        style: 'bg-[#DBEAFE] text-[#1D4ED8] border-[#1E293B]',
+        style:
+          'bg-[#DBEAFE] text-[#1D4ED8] border-[#1E293B] dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-700/60',
       };
     case 'ai':
       return {
         label: 'AI Tutor',
-        style: 'bg-[#FCE7F3] text-[#9D174D] border-[#1E293B]',
+        style:
+          'bg-[#FCE7F3] text-[#9D174D] border-[#1E293B] dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-700/60',
       };
     case 'custom':
       return {
         label: 'Tự tạo',
-        style: 'bg-[#F3E8FF] text-[#6B21A8] border-[#1E293B]',
+        style:
+          'bg-[#F3E8FF] text-[#6B21A8] border-[#1E293B] dark:bg-violet-950/50 dark:text-violet-300 dark:border-violet-700/60',
       };
     case 'lesson':
     case 'vocab':
       return {
         label: 'Từ vựng',
-        style: 'bg-[#D1FAE5] text-[#065F46] border-[#1E293B]',
+        style:
+          'bg-[#D1FAE5] text-[#065F46] border-[#1E293B] dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-700/60',
       };
     case 'kanji':
       return {
         label: 'Kanji',
-        style: 'bg-[#FBF2D5] text-[#92400E] border-[#1E293B]',
+        style:
+          'bg-[#FBF2D5] text-[#92400E] border-[#1E293B] dark:bg-[#2D2516] dark:text-amber-300 dark:border-amber-700/60',
       };
     case 'grammar':
       return {
         label: 'Ngữ pháp',
-        style: 'bg-[#FEF3C7] text-[#92400E] border-[#1E293B]',
+        style:
+          'bg-[#FEF3C7] text-[#92400E] border-[#1E293B] dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-700/60',
       };
     case 'dictionary':
     case 'dict':
       return {
         label: 'Từ điển',
-        style: 'bg-[#E0F2FE] text-[#075985] border-[#1E293B]',
+        style:
+          'bg-[#E0F2FE] text-[#075985] border-[#1E293B] dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-700/60',
       };
     default:
       return {
         label: sourceType || 'Khác',
-        style: 'bg-[#FBF2D5] text-[#57534E] border-[#1E293B]',
+        style:
+          'bg-[#FBF2D5] text-[#57534E] border-[#1E293B] dark:bg-[#26221E] dark:text-[#B5AEA4] dark:border-[#5C5349]',
       };
   }
 }
@@ -114,9 +124,13 @@ const MobileCardRow = memo(function MobileCardRow({
   return (
     <article
       className={`kf-cv-row min-w-0 p-4 transition-colors duration-150 ${
-        isLeechCard ? 'border-l-4 border-l-[#DC2626]' : ''
+        isLeechCard ? 'border-l-4 border-l-[#DC2626] dark:border-l-red-500' : ''
       } ${
-        isChecked ? 'bg-[#FEF9E7]' : isLeechCard ? 'bg-[#FFF1F2]/75' : 'bg-white'
+        isChecked
+          ? 'bg-[#FEF9E7] dark:bg-[#2D2516]'
+          : isLeechCard
+            ? 'bg-[#FFF1F2]/75 dark:bg-red-950/30'
+            : 'bg-white dark:bg-[#1D1A17]'
       } ${card.isSuspended ? 'opacity-65' : ''}`}
     >
       <div className="flex items-start gap-3">
@@ -125,15 +139,15 @@ const MobileCardRow = memo(function MobileCardRow({
           checked={isChecked}
           onChange={() => onToggleSelectCard(card.id)}
           aria-label={`Chọn thẻ ${card.frontText}`}
-          className="mt-1 h-4 w-4 shrink-0 cursor-pointer rounded border-[#1E293B] accent-[#1E293B]"
+          className="mt-1 h-4 w-4 shrink-0 cursor-pointer rounded border-[#1E293B] accent-[#1E293B] dark:border-[#5C5349] dark:accent-[#FACC15]"
         />
         <div className="min-w-0 flex-1 space-y-2">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="break-words text-base font-extrabold text-[#1E293B]">
+            <span className="break-words text-base font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
               {card.frontText}
             </span>
             {card.reading && (
-              <span className="break-words text-xs font-semibold text-[#92400E]">
+              <span className="break-words text-xs font-semibold text-[#92400E] dark:text-[#FBBF24]">
                 ({card.reading})
               </span>
             )}
@@ -143,17 +157,17 @@ const MobileCardRow = memo(function MobileCardRow({
               {st.label}
             </span>
             {isLeechCard && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-[#DC2626] bg-[#FEE2E2] px-2 py-0.5 text-[10px] font-extrabold text-[#991B1B]">
+              <span className="inline-flex items-center gap-1 rounded-full border border-[#DC2626] bg-[#FEE2E2] px-2 py-0.5 text-[10px] font-extrabold text-[#991B1B] dark:border-red-700/60 dark:bg-red-950/50 dark:text-red-300">
                 <AlertTriangle className="h-3 w-3 shrink-0" />
                 Leech · {card.lapses} lần quên
               </span>
             )}
           </div>
 
-          <div className="break-words text-sm font-semibold text-[#1E293B]">{card.meaningVi}</div>
+          <div className="break-words text-sm font-semibold text-[#1E293B] dark:text-[#F3EFE6]">{card.meaningVi}</div>
 
           {card.contextSentence && (
-            <div className="line-clamp-2 break-words text-xs text-[#57534E]">
+            <div className="line-clamp-2 break-words text-xs text-[#57534E] dark:text-[#B5AEA4]">
               {card.contextSentence}
             </div>
           )}
@@ -171,8 +185,8 @@ const MobileCardRow = memo(function MobileCardRow({
                 onClick={() => onToggleTag(tag)}
                 className={`inline-flex items-center gap-0.5 rounded-md border px-1.5 py-0.5 text-[10px] font-bold transition-[background-color,color,border-color] duration-150 ${
                   selectedTag === tag
-                    ? 'border-[#1E293B] bg-[#1E293B] text-white'
-                    : 'border-[#1E293B]/25 bg-[#FCF9F0] text-[#57534E]'
+                    ? 'border-[#1E293B] bg-[#1E293B] text-white dark:border-[#F3EFE6] dark:bg-[#F3EFE6] dark:text-[#141210]'
+                    : 'border-[#1E293B]/25 bg-[#FCF9F0] text-[#57534E] dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#B5AEA4]'
                 }`}
               >
                 <Tag className="h-2.5 w-2.5 shrink-0" />
@@ -180,15 +194,15 @@ const MobileCardRow = memo(function MobileCardRow({
               </button>
             ))}
             {cardTags.length > 4 && (
-              <span className="text-[10px] font-bold text-[#57534E]">+{cardTags.length - 4}</span>
+              <span className="text-[10px] font-bold text-[#57534E] dark:text-[#B5AEA4]">+{cardTags.length - 4}</span>
             )}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-[#57534E]">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-[#57534E] dark:text-[#B5AEA4]">
             <span>
               S={card.stability.toFixed(1)} · Reps={card.reps}
             </span>
-            <span className="font-bold text-[#1E293B]">
+            <span className="font-bold text-[#1E293B] dark:text-[#F3EFE6]">
               {card.isSuspended ? 'Đã tạm dừng' : formatRelativeDue(card.due)}
             </span>
           </div>
@@ -199,7 +213,7 @@ const MobileCardRow = memo(function MobileCardRow({
                 type="button"
                 onClick={() => onResetLeech(card)}
                 disabled={isMutatingLeech}
-                className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-[#1E293B] bg-[#FACC15] px-2.5 py-1 text-xs font-extrabold text-[#1E293B] shadow-[1.5px_1.5px_0_#1E293B] transition-[background-color,opacity] duration-150 hover:bg-[#FDE047] disabled:opacity-60"
+                className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-[#1E293B] bg-[#FACC15] px-2.5 py-1 text-xs font-extrabold text-[#1E293B] shadow-[1.5px_1.5px_0_#1E293B] transition-[background-color,opacity] duration-150 hover:bg-[#FDE047] disabled:opacity-60 dark:border-[#5C5349] dark:shadow-[1.5px_1.5px_0_#070605]"
               >
                 <RotateCcw className="h-3.5 w-3.5 shrink-0" />
                 Học lại thẻ
@@ -208,7 +222,7 @@ const MobileCardRow = memo(function MobileCardRow({
             <button
               type="button"
               onClick={() => onOpenEditCard(card)}
-              className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-[#1E293B] bg-[#FEF9E7] px-2.5 py-1 text-xs font-bold text-[#1E293B] transition-[background-color] duration-150 hover:bg-[#FACC15]"
+              className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-[#1E293B] bg-[#FEF9E7] px-2.5 py-1 text-xs font-bold text-[#1E293B] transition-[background-color] duration-150 hover:bg-[#FACC15] dark:border-[#5C5349] dark:bg-[#2D2516] dark:text-[#F3EFE6] dark:hover:bg-[#FACC15] dark:hover:text-[#1E293B]"
             >
               <Pencil className="h-3.5 w-3.5 shrink-0" />
               Sửa
@@ -217,16 +231,16 @@ const MobileCardRow = memo(function MobileCardRow({
               type="button"
               onClick={() => onToggleSuspend(card)}
               disabled={isMutatingSuspend}
-              className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-[#1E293B] bg-white px-2.5 py-1 text-xs font-bold text-[#1E293B] transition-[background-color,opacity] duration-150 hover:bg-[#FBF2D5]"
+              className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-[#1E293B] bg-white px-2.5 py-1 text-xs font-bold text-[#1E293B] transition-[background-color,opacity] duration-150 hover:bg-[#FBF2D5] dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:hover:bg-[#2F2A24]"
             >
               {card.isSuspended ? (
                 <>
-                  <PlayCircle className="h-3.5 w-3.5 shrink-0 text-[#059669]" />
+                  <PlayCircle className="h-3.5 w-3.5 shrink-0 text-[#059669] dark:text-emerald-400" />
                   Mở lại
                 </>
               ) : (
                 <>
-                  <PauseCircle className="h-3.5 w-3.5 shrink-0 text-[#B45309]" />
+                  <PauseCircle className="h-3.5 w-3.5 shrink-0 text-[#B45309] dark:text-[#FBBF24]" />
                   Tạm dừng
                 </>
               )}
@@ -236,7 +250,7 @@ const MobileCardRow = memo(function MobileCardRow({
               onClick={() => onDeleteCard(card.id)}
               disabled={isMutatingDelete}
               aria-label={`Xóa thẻ ${card.frontText}`}
-              className="inline-flex h-[38px] w-[38px] items-center justify-center rounded-lg border border-[#DC2626]/40 bg-white text-[#DC2626] transition-[background-color,opacity] duration-150 hover:bg-[#FEE2E2]"
+              className="inline-flex h-[38px] w-[38px] items-center justify-center rounded-lg border border-[#DC2626]/40 bg-white text-[#DC2626] transition-[background-color,opacity] duration-150 hover:bg-[#FEE2E2] dark:border-red-700/60 dark:bg-[#26221E] dark:text-red-400 dark:hover:bg-red-950/60"
             >
               <Trash2 className="h-3.5 w-3.5" />
             </button>
@@ -270,15 +284,15 @@ const DesktopCardRow = memo(function DesktopCardRow({
     <tr
       className={`kf-cv-row transition-colors duration-150 ${
         isChecked
-          ? 'bg-[#FEF9E7]'
+          ? 'bg-[#FEF9E7] dark:bg-[#2D2516]'
           : isLeechCard
-            ? 'bg-[#FFF1F2]/75 hover:bg-[#FFE4E6]/65'
-            : 'hover:bg-[#FCF9F0]/70'
+            ? 'bg-[#FFF1F2]/75 hover:bg-[#FFE4E6]/65 dark:bg-red-950/30 dark:hover:bg-red-950/45'
+            : 'hover:bg-[#FCF9F0]/70 dark:hover:bg-[#26221E]'
       } ${card.isSuspended ? 'opacity-65' : ''}`}
     >
       <td
         className={`px-4 py-3.5 text-center align-top ${
-          isLeechCard ? 'border-l-4 border-l-[#DC2626]' : ''
+          isLeechCard ? 'border-l-4 border-l-[#DC2626] dark:border-l-red-500' : ''
         }`}
       >
         <input
@@ -286,20 +300,20 @@ const DesktopCardRow = memo(function DesktopCardRow({
           checked={isChecked}
           onChange={() => onToggleSelectCard(card.id)}
           aria-label={`Chọn thẻ ${card.frontText}`}
-          className="mt-1 h-4 w-4 cursor-pointer rounded border-[#1E293B] accent-[#1E293B]"
+          className="mt-1 h-4 w-4 cursor-pointer rounded border-[#1E293B] accent-[#1E293B] dark:border-[#5C5349] dark:accent-[#FACC15]"
         />
       </td>
       <td className="px-4 py-3.5 align-top">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-base font-extrabold text-[#1E293B]">{card.frontText}</span>
+          <span className="text-base font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">{card.frontText}</span>
           {isLeechCard && (
-            <span className="inline-flex items-center gap-1 rounded-full border border-[#DC2626] bg-[#FEE2E2] px-2 py-0.5 text-[10px] font-extrabold text-[#991B1B]">
+            <span className="inline-flex items-center gap-1 rounded-full border border-[#DC2626] bg-[#FEE2E2] px-2 py-0.5 text-[10px] font-extrabold text-[#991B1B] dark:border-red-700/60 dark:bg-red-950/50 dark:text-red-300">
               <AlertTriangle className="h-3 w-3" />
               Leech · {card.lapses} lần quên
             </span>
           )}
         </div>
-        {card.reading && <div className="text-xs font-semibold text-[#92400E]">{card.reading}</div>}
+        {card.reading && <div className="text-xs font-semibold text-[#92400E] dark:text-[#FBBF24]">{card.reading}</div>}
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
           <span
             className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-extrabold ${srcBadge.style}`}
@@ -314,8 +328,8 @@ const DesktopCardRow = memo(function DesktopCardRow({
               title={`Lọc theo nhãn #${tag}`}
               className={`inline-flex items-center gap-0.5 rounded-md border px-1.5 py-0.5 text-[10px] font-bold transition-[background-color,color,border-color] duration-150 ${
                 selectedTag === tag
-                  ? 'border-[#1E293B] bg-[#1E293B] text-white'
-                  : 'border-[#1E293B]/25 bg-[#FCF9F0] text-[#57534E] hover:border-[#1E293B] hover:text-[#1E293B]'
+                  ? 'border-[#1E293B] bg-[#1E293B] text-white dark:border-[#F3EFE6] dark:bg-[#F3EFE6] dark:text-[#141210]'
+                  : 'border-[#1E293B]/25 bg-[#FCF9F0] text-[#57534E] hover:border-[#1E293B] hover:text-[#1E293B] dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#B5AEA4] dark:hover:border-[#5C5349] dark:hover:text-[#F3EFE6]'
               }`}
             >
               <Tag className="h-2.5 w-2.5" />
@@ -323,16 +337,16 @@ const DesktopCardRow = memo(function DesktopCardRow({
             </button>
           ))}
           {cardTags.length > 4 && (
-            <span className="text-[10px] font-bold text-[#57534E]">+{cardTags.length - 4}</span>
+            <span className="text-[10px] font-bold text-[#57534E] dark:text-[#B5AEA4]">+{cardTags.length - 4}</span>
           )}
         </div>
       </td>
       <td className="max-w-xs px-4 py-3.5 align-top">
-        <div className="font-semibold text-[#1E293B]">{card.meaningVi}</div>
+        <div className="font-semibold text-[#1E293B] dark:text-[#F3EFE6]">{card.meaningVi}</div>
         {card.contextSentence && (
           <div
             title={card.contextSentence}
-            className="mt-0.5 line-clamp-2 text-xs text-[#57534E]"
+            className="mt-0.5 line-clamp-2 text-xs text-[#57534E] dark:text-[#B5AEA4]"
           >
             {card.contextSentence}
           </div>
@@ -344,11 +358,11 @@ const DesktopCardRow = memo(function DesktopCardRow({
         >
           {st.label}
         </span>
-        <div className="mt-1 text-[11px] font-semibold text-[#57534E]">
+        <div className="mt-1 text-[11px] font-semibold text-[#57534E] dark:text-[#B5AEA4]">
           S={card.stability.toFixed(1)} · Reps={card.reps}
         </div>
       </td>
-      <td className="px-4 py-3.5 align-top text-xs font-bold text-[#1E293B]">
+      <td className="px-4 py-3.5 align-top text-xs font-bold text-[#1E293B] dark:text-[#F3EFE6]">
         {card.isSuspended ? 'Đã tạm dừng' : formatRelativeDue(card.due)}
       </td>
       <td className="px-4 py-3.5 align-top text-right">
@@ -359,7 +373,7 @@ const DesktopCardRow = memo(function DesktopCardRow({
               onClick={() => onResetLeech(card)}
               disabled={isMutatingLeech}
               title="Đặt lại trạng thái Leech và học lại thẻ từ đầu"
-              className="inline-flex items-center gap-1 rounded-lg border border-[#1E293B] bg-[#FACC15] px-2.5 py-1 text-xs font-extrabold text-[#1E293B] shadow-[1.5px_1.5px_0_#1E293B] transition-[background-color,opacity] duration-150 hover:bg-[#FDE047] disabled:opacity-60"
+              className="inline-flex items-center gap-1 rounded-lg border border-[#1E293B] bg-[#FACC15] px-2.5 py-1 text-xs font-extrabold text-[#1E293B] shadow-[1.5px_1.5px_0_#1E293B] transition-[background-color,opacity] duration-150 hover:bg-[#FDE047] disabled:opacity-60 dark:border-[#5C5349] dark:shadow-[1.5px_1.5px_0_#070605]"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               Học lại thẻ
@@ -369,7 +383,7 @@ const DesktopCardRow = memo(function DesktopCardRow({
             type="button"
             onClick={() => onOpenEditCard(card)}
             title="Chỉnh sửa thẻ hoặc đổi bộ thẻ"
-            className="inline-flex items-center gap-1 rounded-lg border border-[#1E293B] bg-[#FEF9E7] px-2.5 py-1 text-xs font-bold text-[#1E293B] transition-[background-color] duration-150 hover:bg-[#FACC15]"
+            className="inline-flex items-center gap-1 rounded-lg border border-[#1E293B] bg-[#FEF9E7] px-2.5 py-1 text-xs font-bold text-[#1E293B] transition-[background-color] duration-150 hover:bg-[#FACC15] dark:border-[#5C5349] dark:bg-[#2D2516] dark:text-[#F3EFE6] dark:hover:bg-[#FACC15] dark:hover:text-[#1E293B]"
           >
             <Pencil className="h-3.5 w-3.5" />
             Sửa
@@ -379,16 +393,16 @@ const DesktopCardRow = memo(function DesktopCardRow({
             onClick={() => onToggleSuspend(card)}
             disabled={isMutatingSuspend}
             title={card.isSuspended ? 'Kích hoạt lại thẻ' : 'Tạm dừng thẻ'}
-            className="inline-flex items-center gap-1 rounded-lg border border-[#1E293B] bg-white px-2.5 py-1 text-xs font-bold text-[#1E293B] transition-[background-color,opacity] duration-150 hover:bg-[#FBF2D5]"
+            className="inline-flex items-center gap-1 rounded-lg border border-[#1E293B] bg-white px-2.5 py-1 text-xs font-bold text-[#1E293B] transition-[background-color,opacity] duration-150 hover:bg-[#FBF2D5] dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:hover:bg-[#2F2A24]"
           >
             {card.isSuspended ? (
               <>
-                <PlayCircle className="h-3.5 w-3.5 text-[#059669]" />
+                <PlayCircle className="h-3.5 w-3.5 text-[#059669] dark:text-emerald-400" />
                 Mở lại
               </>
             ) : (
               <>
-                <PauseCircle className="h-3.5 w-3.5 text-[#B45309]" />
+                <PauseCircle className="h-3.5 w-3.5 text-[#B45309] dark:text-[#FBBF24]" />
                 Tạm dừng
               </>
             )}
@@ -399,7 +413,7 @@ const DesktopCardRow = memo(function DesktopCardRow({
             disabled={isMutatingDelete}
             title="Xóa thẻ"
             aria-label={`Xóa thẻ ${card.frontText}`}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[#DC2626]/40 bg-white text-[#DC2626] transition-[background-color,opacity] duration-150 hover:bg-[#FEE2E2]"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[#DC2626]/40 bg-white text-[#DC2626] transition-[background-color,opacity] duration-150 hover:bg-[#FEE2E2] dark:border-red-700/60 dark:bg-[#26221E] dark:text-red-400 dark:hover:bg-red-950/60"
           >
             <Trash2 className="h-3.5 w-3.5" />
           </button>
@@ -509,8 +523,8 @@ export const SrsCardList = memo(function SrsCardList({
       {/* Mobile Responsive Card List (< md) — Zero horizontal page scroll */}
       <div className="md:hidden">
         {cards.length > 0 && (
-          <div className="flex items-center justify-between gap-2 border-b border-[#EFE8D5] bg-[#FCF9F0] px-4 py-2.5">
-            <label className="inline-flex cursor-pointer items-center gap-2.5 text-xs font-extrabold text-[#57534E]">
+          <div className="flex items-center justify-between gap-2 border-b border-[#EFE8D5] bg-[#FCF9F0] px-4 py-2.5 dark:border-[#36302A] dark:bg-[#26221E]">
+            <label className="inline-flex cursor-pointer items-center gap-2.5 text-xs font-extrabold text-[#57534E] dark:text-[#B5AEA4]">
               <input
                 ref={selectAllMobileCheckboxRef}
                 type="checkbox"
@@ -522,7 +536,7 @@ export const SrsCardList = memo(function SrsCardList({
                     ? 'Chọn tất cả thẻ trên trang hiện tại'
                     : 'Chọn tất cả thẻ đang hiển thị'
                 }
-                className="h-4 w-4 cursor-pointer rounded border-[#1E293B] accent-[#1E293B]"
+                className="h-4 w-4 cursor-pointer rounded border-[#1E293B] accent-[#1E293B] dark:border-[#5C5349] dark:accent-[#FACC15]"
               />
               <span>
                 {totalPages > 1
@@ -534,17 +548,17 @@ export const SrsCardList = memo(function SrsCardList({
         )}
 
         {isLoading ? (
-          <div className="px-4 py-10 text-center text-sm font-semibold text-[#57534E]">
+          <div className="px-4 py-10 text-center text-sm font-semibold text-[#57534E] dark:text-[#B5AEA4]">
             Đang tải danh sách thẻ trong bộ...
           </div>
         ) : cards.length === 0 ? (
           <div className="px-4 py-10 text-center">
-            <p className="text-sm font-extrabold text-[#1E293B]">
+            <p className="text-sm font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
               {!hasActiveFilter
                 ? 'Bộ thẻ này chưa có thẻ nào.'
                 : 'Không có thẻ nào khớp bộ lọc hiện tại.'}
             </p>
-            <p className="mt-1 text-xs text-[#57534E]">
+            <p className="mt-1 text-xs text-[#57534E] dark:text-[#B5AEA4]">
               {!hasActiveFilter
                 ? 'Hãy thêm thẻ mới trực tiếp vào bộ này hoặc chuyển thẻ từ bộ khác sang.'
                 : 'Thử chọn bộ lọc khác hoặc xóa từ khóa tìm kiếm.'}
@@ -569,7 +583,7 @@ export const SrsCardList = memo(function SrsCardList({
             )}
           </div>
         ) : (
-          <div className="divide-y divide-[#EFE8D5]">
+          <div className="divide-y divide-[#EFE8D5] dark:divide-[#36302A]">
             {paginatedCards.map((card) => (
               <MobileCardRow
                 key={card.id}
@@ -594,7 +608,7 @@ export const SrsCardList = memo(function SrsCardList({
       {/* Desktop/Tablet Card Table (md+) */}
       <div className="hidden min-w-0 overflow-x-auto md:block">
         <table className="w-full text-left text-sm">
-          <thead className="border-b border-[#EFE8D5] bg-[#FCF9F0] text-xs font-extrabold tracking-wider text-[#57534E] uppercase">
+          <thead className="border-b border-[#EFE8D5] bg-[#FCF9F0] text-xs font-extrabold tracking-wider text-[#57534E] uppercase dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#B5AEA4]">
             <tr>
               <th className="w-11 px-4 py-3 text-center">
                 <input
@@ -613,7 +627,7 @@ export const SrsCardList = memo(function SrsCardList({
                       ? 'Chọn tất cả thẻ trên trang hiện tại'
                       : 'Chọn tất cả thẻ đang hiển thị'
                   }
-                  className="h-4 w-4 cursor-pointer rounded border-[#1E293B] accent-[#1E293B]"
+                  className="h-4 w-4 cursor-pointer rounded border-[#1E293B] accent-[#1E293B] dark:border-[#5C5349] dark:accent-[#FACC15]"
                 />
               </th>
               <th className="px-4 py-3">Thẻ tiếng Nhật</th>
@@ -623,12 +637,12 @@ export const SrsCardList = memo(function SrsCardList({
               <th className="px-4 py-3 text-right">Thao tác</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[#EFE8D5]">
+          <tbody className="divide-y divide-[#EFE8D5] dark:divide-[#36302A]">
             {isLoading ? (
               <tr>
                 <td
                   colSpan={6}
-                  className="px-5 py-10 text-center text-sm font-semibold text-[#57534E]"
+                  className="px-5 py-10 text-center text-sm font-semibold text-[#57534E] dark:text-[#B5AEA4]"
                 >
                   Đang tải danh sách thẻ trong bộ...
                 </td>
@@ -636,12 +650,12 @@ export const SrsCardList = memo(function SrsCardList({
             ) : cards.length === 0 ? (
               <tr>
                 <td colSpan={6} className="px-5 py-10 text-center">
-                  <p className="text-sm font-extrabold text-[#1E293B]">
+                  <p className="text-sm font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
                     {!hasActiveFilter
                       ? 'Bộ thẻ này chưa có thẻ nào.'
                       : 'Không có thẻ nào khớp bộ lọc hiện tại.'}
                   </p>
-                  <p className="mt-1 text-xs text-[#57534E]">
+                  <p className="mt-1 text-xs text-[#57534E] dark:text-[#B5AEA4]">
                     {!hasActiveFilter
                       ? 'Hãy thêm thẻ mới trực tiếp vào bộ này hoặc chuyển thẻ từ bộ khác sang.'
                       : 'Thử chọn bộ lọc khác hoặc xóa từ khóa tìm kiếm.'}
@@ -690,7 +704,7 @@ export const SrsCardList = memo(function SrsCardList({
       </div>
 
       {!isLoading && cards.length > 15 && (
-        <div className="border-t border-[#EFE8D5] bg-[#FFFDF7] p-3 sm:p-4">
+        <div className="border-t border-[#EFE8D5] bg-[#FFFDF7] p-3 sm:p-4 dark:border-[#36302A] dark:bg-[#26221E]">
           <PaginationBar
             currentPage={safePage}
             totalPages={totalPages}

@@ -54,6 +54,8 @@ const LEVEL_RANK: Record<string, number> = {
 const DEFAULT_TIMEZONE = 'Asia/Ho_Chi_Minh';
 const EXAM_XP_PASSED = 50;
 const EXAM_XP_COMPLETED = 25;
+const STRICT_DEADLINE_GRACE_MS = 30_000;
+const MAX_ENRICH_NOTES_PER_CALL = 30;
 const FALLBACK_SRS_MEANING_VI = '(Chưa nhập nghĩa — bấm sửa trong SRS)';
 
 const EXAM_NOTE_INCLUDE = {
@@ -457,27 +459,6 @@ export class ExamsService {
       );
     }
 
-    const attempt = await this.prisma.examAttempt.findFirst({
-      where: { id: attemptId, userId },
-      select: { id: true, examId: true, status: true },
-    });
-
-    if (!attempt) {
-      throw new ApiException(
-        'EXAM_ATTEMPT_NOT_FOUND',
-        'Không tìm thấy lượt thi hoặc lượt thi không thuộc về bạn',
-        HttpStatus.NOT_FOUND,
-      );
-    }
-
-    if (attempt.status !== 'in_progress') {
-      throw new ApiException(
-        'EXAM_ALREADY_SUBMITTED',
-        'Bài thi đã được nộp, không thể chỉnh sửa đáp án',
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-
     // Deduplicate batch (last write wins per questionId)
     const deduped = new Map<
       string,
@@ -501,40 +482,106 @@ export class ExamsService {
     }
 
     const questionIds = Array.from(deduped.keys());
-    if (questionIds.length > 0) {
-      const validQuestions = await this.prisma.examQuestion.findMany({
-        where: {
-          id: { in: questionIds },
-          section: { examId: attempt.examId },
-        },
-        select: { id: true },
-      });
-      const validSet = new Set(validQuestions.map((q) => q.id));
-      const invalidIds = questionIds.filter((id) => !validSet.has(id));
-      if (invalidIds.length > 0) {
+
+    return this.prisma.$transaction(async (tx) => {
+      // Acquire row-level lock on exam_attempts to serialize with submitAttempt
+      const lockedRows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+        SELECT id
+        FROM exam_attempts
+        WHERE id = ${attemptId}::uuid AND user_id = ${userId}::uuid
+        FOR UPDATE
+      `);
+
+      if (lockedRows.length === 0) {
         throw new ApiException(
-          'INVALID_QUESTION_ID',
-          'Danh sách đáp án chứa câu hỏi không thuộc đề thi này',
-          HttpStatus.BAD_REQUEST,
-          { invalidQuestionIds: invalidIds },
+          'EXAM_ATTEMPT_NOT_FOUND',
+          'Không tìm thấy lượt thi hoặc lượt thi không thuộc về bạn',
+          HttpStatus.NOT_FOUND,
         );
       }
 
-      const existingRows = await this.prisma.examAnswer.findMany({
-        where: {
-          attemptId: attempt.id,
-          questionId: { in: questionIds },
+      const attempt = await tx.examAttempt.findUnique({
+        where: { id: attemptId },
+        select: {
+          id: true,
+          examId: true,
+          mode: true,
+          status: true,
+          startedAt: true,
+          exam: {
+            select: {
+              totalDurationMinutes: true,
+            },
+          },
         },
       });
-      const existingByQ = new Map(existingRows.map((r) => [r.questionId, r]));
 
-      await this.prisma.$transaction(
-        questionIds.map((questionId) => {
+      if (!attempt) {
+        throw new ApiException(
+          'EXAM_ATTEMPT_NOT_FOUND',
+          'Không tìm thấy lượt thi hoặc lượt thi không thuộc về bạn',
+          HttpStatus.NOT_FOUND,
+        );
+      }
+
+      if (attempt.status !== 'in_progress') {
+        throw new ApiException(
+          'EXAM_ALREADY_SUBMITTED',
+          'Bài thi đã được nộp, không thể chỉnh sửa đáp án',
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+
+      if (attempt.mode === 'strict') {
+        const deadlineMs =
+          attempt.startedAt.getTime() +
+          attempt.exam.totalDurationMinutes * 60_000 +
+          STRICT_DEADLINE_GRACE_MS;
+        if (Date.now() > deadlineMs) {
+          throw new ApiException(
+            'EXAM_TIME_EXPIRED',
+            'Hết thời gian làm bài ở chế độ Nghiêm túc (Strict). Vui lòng nộp bài.',
+            HttpStatus.BAD_REQUEST,
+          );
+        }
+      }
+
+      if (questionIds.length > 0) {
+        const validQuestions = await tx.examQuestion.findMany({
+          where: {
+            id: { in: questionIds },
+            section: { examId: attempt.examId },
+          },
+          select: { id: true },
+        });
+        const validSet = new Set(validQuestions.map((q) => q.id));
+        const invalidIds = questionIds.filter((id) => !validSet.has(id));
+        if (invalidIds.length > 0) {
+          throw new ApiException(
+            'INVALID_QUESTION_ID',
+            'Danh sách đáp án chứa câu hỏi không thuộc đề thi này',
+            HttpStatus.BAD_REQUEST,
+            { invalidQuestionIds: invalidIds },
+          );
+        }
+
+        const existingRows = await tx.examAnswer.findMany({
+          where: {
+            attemptId: attempt.id,
+            questionId: { in: questionIds },
+          },
+        });
+        const existingByQ = new Map(existingRows.map((r) => [r.questionId, r]));
+
+        for (const questionId of questionIds) {
           const payload = deduped.get(questionId)!;
           const existing = existingByQ.get(questionId);
           const nextAudioCount =
             payload.audioPlayedCount !== undefined
-              ? Math.max(existing?.audioPlayedCount ?? 0, payload.audioPlayedCount)
+              ? Math.max(
+                  existing?.audioPlayedCount ?? 0,
+                  payload.audioPlayedCount,
+                )
               : existing?.audioPlayedCount ?? 0;
 
           const updateData: Prisma.ExamAnswerUpdateInput = {
@@ -544,7 +591,7 @@ export class ExamsService {
               : {}),
           };
 
-          return this.prisma.examAnswer.upsert({
+          await tx.examAnswer.upsert({
             where: {
               attemptId_questionId: {
                 attemptId: attempt.id,
@@ -559,23 +606,23 @@ export class ExamsService {
               audioPlayedCount: nextAudioCount,
             },
           });
-        }),
-      );
-    }
+        }
+      }
 
-    const totalAnsweredCount = await this.prisma.examAnswer.count({
-      where: {
+      const totalAnsweredCount = await tx.examAnswer.count({
+        where: {
+          attemptId: attempt.id,
+          selectedOptionIndex: { not: null },
+        },
+      });
+
+      return {
         attemptId: attempt.id,
-        selectedOptionIndex: { not: null },
-      },
+        savedCount: questionIds.length,
+        totalAnsweredCount,
+        savedAt: new Date().toISOString(),
+      };
     });
-
-    return {
-      attemptId: attempt.id,
-      savedCount: questionIds.length,
-      totalAnsweredCount,
-      savedAt: new Date().toISOString(),
-    };
   }
 
   async submitAttempt(
@@ -591,72 +638,112 @@ export class ExamsService {
       );
     }
 
-    const attempt = await this.prisma.examAttempt.findFirst({
-      where: { id: attemptId, userId },
-      include: {
-        exam: {
-          include: {
-            sections: {
-              orderBy: { sortOrder: 'asc' },
-              include: {
-                questions: {
-                  orderBy: { sortOrder: 'asc' },
+    return this.prisma.$transaction(async (tx) => {
+      // Acquire row-level lock on exam_attempts BEFORE loading answers or grading
+      const lockedRows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+        SELECT id
+        FROM exam_attempts
+        WHERE id = ${attemptId}::uuid AND user_id = ${userId}::uuid
+        FOR UPDATE
+      `);
+
+      if (lockedRows.length === 0) {
+        throw new ApiException(
+          'EXAM_ATTEMPT_NOT_FOUND',
+          'Không tìm thấy lượt thi hoặc lượt thi không thuộc về bạn',
+          HttpStatus.NOT_FOUND,
+        );
+      }
+
+      const attempt = await tx.examAttempt.findFirst({
+        where: { id: attemptId, userId },
+        include: {
+          exam: {
+            include: {
+              sections: {
+                orderBy: { sortOrder: 'asc' },
+                include: {
+                  questions: {
+                    orderBy: { sortOrder: 'asc' },
+                  },
                 },
               },
             },
           },
+          answers: true,
         },
-        answers: true,
-      },
-    });
+      });
 
-    if (!attempt) {
-      throw new ApiException(
-        'EXAM_ATTEMPT_NOT_FOUND',
-        'Không tìm thấy lượt thi hoặc lượt thi không thuộc về bạn',
-        HttpStatus.NOT_FOUND,
-      );
-    }
+      if (!attempt) {
+        throw new ApiException(
+          'EXAM_ATTEMPT_NOT_FOUND',
+          'Không tìm thấy lượt thi hoặc lượt thi không thuộc về bạn',
+          HttpStatus.NOT_FOUND,
+        );
+      }
 
-    if (attempt.status === 'submitted') {
-      return this.buildAlreadySubmittedResponse(attempt, userId);
-    }
+      if (attempt.status === 'submitted') {
+        return this.buildAlreadySubmittedResponse(attempt, userId, tx);
+      }
 
-    const scoring = gradeJlptExam({
-      exam: {
-        jlptLevel: attempt.exam.jlptLevel,
-        passTotalScore: attempt.exam.passTotalScore,
-        passSectionMinScore: attempt.exam.passSectionMinScore,
-      },
-      sections: attempt.exam.sections.map((sec) => ({
-        id: sec.id,
-        sectionType: sec.sectionType,
-        title: sec.title,
-        maxScore: sec.maxScore,
-        sortOrder: sec.sortOrder,
-        questions: sec.questions.map((q) => ({
-          id: q.id,
-          skillTag: q.skillTag,
-          correctOptionIndex: q.correctOptionIndex,
-          weight: q.weight,
+      const scoring = gradeJlptExam({
+        exam: {
+          jlptLevel: attempt.exam.jlptLevel,
+          passTotalScore: attempt.exam.passTotalScore,
+          passSectionMinScore: attempt.exam.passSectionMinScore,
+        },
+        sections: attempt.exam.sections.map((sec) => ({
+          id: sec.id,
+          sectionType: sec.sectionType,
+          title: sec.title,
+          maxScore: sec.maxScore,
+          sortOrder: sec.sortOrder,
+          questions: sec.questions.map((q) => ({
+            id: q.id,
+            skillTag: q.skillTag,
+            correctOptionIndex: q.correctOptionIndex,
+            weight: q.weight,
+          })),
         })),
-      })),
-      answers: attempt.answers.map((a) => ({
-        questionId: a.questionId,
-        selectedOptionIndex: a.selectedOptionIndex,
-      })),
-    });
+        answers: attempt.answers.map((a) => ({
+          questionId: a.questionId,
+          selectedOptionIndex: a.selectedOptionIndex,
+        })),
+      });
 
-    const now = new Date();
-    const xpEarned = scoring.isPassed ? EXAM_XP_PASSED : EXAM_XP_COMPLETED;
-    const rawElapsedSeconds = Math.max(
-      1,
-      Math.round((now.getTime() - attempt.startedAt.getTime()) / 1000),
-    );
-    const maxExamSeconds = Math.max(60, attempt.exam.totalDurationMinutes * 60);
-    const studySeconds = Math.min(rawElapsedSeconds, maxExamSeconds);
+      const now = new Date();
+      const totalQuestions = attempt.exam.sections.reduce(
+        (sum, sec) => sum + sec.questions.length,
+        0,
+      );
+      const answeredCount = attempt.answers.filter(
+        (a) =>
+          a.selectedOptionIndex !== null && a.selectedOptionIndex !== undefined,
+      ).length;
+      const minAnswersForXp = Math.min(3, totalQuestions);
+      const eligibleForCompletionXp =
+        totalQuestions > 0 && answeredCount >= minAnswersForXp;
+      const xpEarned = scoring.isPassed
+        ? EXAM_XP_PASSED
+        : eligibleForCompletionXp
+          ? EXAM_XP_COMPLETED
+          : 0;
 
-    return this.prisma.$transaction(async (tx) => {
+      const rawElapsedSeconds = Math.max(
+        1,
+        Math.round((now.getTime() - attempt.startedAt.getTime()) / 1000),
+      );
+      // Allow expired strict attempts to submit & be graded, but clamp studySeconds strictly to exam duration
+      const strictDurationSeconds = Math.max(
+        0,
+        attempt.exam.totalDurationMinutes * 60,
+      );
+      const maxExamSeconds =
+        attempt.mode === 'strict'
+          ? strictDurationSeconds
+          : Math.max(60, strictDurationSeconds);
+      const studySeconds = Math.min(rawElapsedSeconds, maxExamSeconds);
+
       // Atomic status transition ensures idempotency even under concurrent submits
       const claim = await tx.examAttempt.updateMany({
         where: {
@@ -695,23 +782,19 @@ export class ExamsService {
         return this.buildAlreadySubmittedResponse(fresh, userId, tx);
       }
 
-      // Persist per-answer correctness
-      if (attempt.answers.length > 0) {
-        await Promise.all(
-          attempt.answers.map((ans) =>
-            tx.examAnswer.update({
-              where: {
-                attemptId_questionId: {
-                  attemptId: attempt.id,
-                  questionId: ans.questionId,
-                },
-              },
-              data: {
-                isCorrect: scoring.questionCorrectness.get(ans.questionId) ?? false,
-              },
-            }),
-          ),
-        );
+      // Persist per-answer correctness for the locked snapshot of answers
+      for (const ans of attempt.answers) {
+        await tx.examAnswer.update({
+          where: {
+            attemptId_questionId: {
+              attemptId: attempt.id,
+              questionId: ans.questionId,
+            },
+          },
+          data: {
+            isCorrect: scoring.questionCorrectness.get(ans.questionId) ?? false,
+          },
+        });
       }
 
       const profile =
@@ -724,50 +807,62 @@ export class ExamsService {
           },
         }));
 
-      const todayDate = getLocalDateForDb(profile.timezone, now);
-      const streak = computeNextStreak({
-        lastStudyDate: profile.lastStudyDate,
-        currentStreak: profile.currentStreak,
-        longestStreak: profile.longestStreak,
-        streakFreezeCount: profile.streakFreezeCount,
-        todayDate,
-      });
+      let totalXp = profile.totalXp;
+      let streakUpdated = false;
+      let currentStreak = profile.currentStreak;
+      let longestStreak = profile.longestStreak;
 
-      const updatedProfile = await tx.userProfile.update({
-        where: { userId },
-        data: {
-          totalXp: { increment: xpEarned },
-          currentStreak: streak.currentStreak,
-          longestStreak: streak.longestStreak,
-          streakFreezeCount: streak.streakFreezeCount,
-          lastStudyDate: streak.lastStudyDate,
-        },
-      });
+      if (xpEarned > 0) {
+        const todayDate = getLocalDateForDb(profile.timezone, now);
+        const streak = computeNextStreak({
+          lastStudyDate: profile.lastStudyDate,
+          currentStreak: profile.currentStreak,
+          longestStreak: profile.longestStreak,
+          streakFreezeCount: profile.streakFreezeCount,
+          todayDate,
+        });
 
-      await tx.dailyActivityLog.upsert({
-        where: {
-          userId_activityDate: { userId, activityDate: todayDate },
-        },
-        update: {
-          xpEarned: { increment: xpEarned },
-          studySeconds: { increment: studySeconds },
-        },
-        create: {
-          userId,
-          activityDate: todayDate,
-          xpEarned,
-          studySeconds,
-        },
-      });
+        const updatedProfile = await tx.userProfile.update({
+          where: { userId },
+          data: {
+            totalXp: { increment: xpEarned },
+            currentStreak: streak.currentStreak,
+            longestStreak: streak.longestStreak,
+            streakFreezeCount: streak.streakFreezeCount,
+            lastStudyDate: streak.lastStudyDate,
+          },
+        });
 
-      await tx.xpTransaction.create({
-        data: {
-          userId,
-          sourceType: 'exam',
-          sourceId: attempt.id,
-          xpAmount: xpEarned,
-        },
-      });
+        await tx.dailyActivityLog.upsert({
+          where: {
+            userId_activityDate: { userId, activityDate: todayDate },
+          },
+          update: {
+            xpEarned: { increment: xpEarned },
+            studySeconds: { increment: studySeconds },
+          },
+          create: {
+            userId,
+            activityDate: todayDate,
+            xpEarned,
+            studySeconds,
+          },
+        });
+
+        await tx.xpTransaction.create({
+          data: {
+            userId,
+            sourceType: 'exam',
+            sourceId: attempt.id,
+            xpAmount: xpEarned,
+          },
+        });
+
+        totalXp = updatedProfile.totalXp;
+        streakUpdated = streak.streakUpdated;
+        currentStreak = streak.currentStreak;
+        longestStreak = streak.longestStreak;
+      }
 
       return {
         attemptId: attempt.id,
@@ -783,10 +878,10 @@ export class ExamsService {
         diagnosticJson: scoring.diagnosticJson,
         gamification: {
           xpEarned,
-          totalXp: updatedProfile.totalXp,
-          streakUpdated: streak.streakUpdated,
-          currentStreak: streak.currentStreak,
-          longestStreak: streak.longestStreak,
+          totalXp,
+          streakUpdated,
+          currentStreak,
+          longestStreak,
         },
       };
     });
@@ -978,6 +1073,13 @@ export class ExamsService {
       attempt.scoreSection3 ?? diagnosticJson.sections[2]?.score ?? 0;
     const totalScore = attempt.totalScore ?? diagnosticJson.totalScore;
     const isPassed = attempt.isPassed ?? diagnosticJson.passed;
+    const answeredCount = attempt.answers.filter(
+      (a) =>
+        a.selectedOptionIndex !== null && a.selectedOptionIndex !== undefined,
+    ).length;
+    const minAnswersForXp = Math.min(3, allQuestionIds.length);
+    const eligibleForCompletionXp =
+      allQuestionIds.length > 0 && answeredCount >= minAnswersForXp;
 
     return {
       attempt: {
@@ -993,7 +1095,12 @@ export class ExamsService {
         totalScore,
         isPassed,
         xpEarned:
-          xpTx?.xpAmount ?? (isPassed ? EXAM_XP_PASSED : EXAM_XP_COMPLETED),
+          xpTx?.xpAmount ??
+          (isPassed
+            ? EXAM_XP_PASSED
+            : eligibleForCompletionXp
+              ? EXAM_XP_COMPLETED
+              : 0),
       },
       exam: {
         id: attempt.exam.id,
@@ -1271,6 +1378,21 @@ export class ExamsService {
         attempt.mode === 'strict' && attempt.status === 'in_progress';
     }
 
+    // ALWAYS verify server-side whether the user has ANY active strict attempt on this exam,
+    // regardless of whether dto.attemptId was provided
+    if (!isActiveStrictAttempt) {
+      const activeStrict = await this.prisma.examAttempt.findFirst({
+        where: {
+          userId,
+          examId: exam.id,
+          mode: 'strict',
+          status: 'in_progress',
+        },
+        select: { id: true },
+      });
+      isActiveStrictAttempt = Boolean(activeStrict);
+    }
+
     if (dto.questionId) {
       const question = await this.prisma.examQuestion.findFirst({
         where: { id: dto.questionId, section: { examId: exam.id } },
@@ -1454,18 +1576,12 @@ export class ExamsService {
   ): Promise<EnrichExamNotesResponseDto> {
     const exam = await this.resolveExamOrThrow(examIdOrSlug);
 
-    const [activeStrictAttempt, submittedAttempt] = await Promise.all([
-      this.prisma.examAttempt.findFirst({
-        where: { userId, examId: exam.id, mode: 'strict', status: 'in_progress' },
-        select: { id: true },
-      }),
-      this.prisma.examAttempt.findFirst({
-        where: { userId, examId: exam.id, status: 'submitted' },
-        select: { id: true },
-      }),
-    ]);
+    const activeStrictAttempt = await this.prisma.examAttempt.findFirst({
+      where: { userId, examId: exam.id, mode: 'strict', status: 'in_progress' },
+      select: { id: true },
+    });
 
-    if (activeStrictAttempt && !submittedAttempt) {
+    if (activeStrictAttempt) {
       throw new ApiException(
         'EXAM_STRICT_MODE_ACTIVE',
         'Không thể tự động tra từ khi đang làm bài thi ở chế độ Nghiêm túc (Strict)',
@@ -1483,15 +1599,17 @@ export class ExamsService {
     ]);
 
     let enrichedCount = 0;
+    let processedCount = 0;
     const updatedNotes: ExamNoteWithQuestion[] = [];
 
     for (const note of notes) {
       const needsEnrich = !note.reading?.trim() || !note.lemma?.trim();
-      if (!needsEnrich) {
+      if (!needsEnrich || processedCount >= MAX_ENRICH_NOTES_PER_CALL) {
         updatedNotes.push(note);
         continue;
       }
 
+      processedCount += 1;
       const enriched = await this.dictionaryService.enrichTerm(
         note.surfaceText || note.normalizedText,
       );

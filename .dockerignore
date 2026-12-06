@@ -50,6 +50,10 @@ data/raw
 data/seeds/exams/**/*.json
 data/seeds/courses/**/*.json
 data/seeds/curriculum/**/*.json
+data/seeds/readings/**/*.json
+data/seeds/ai-scenarios/**/*.json
 data/media/exams/**
 data/media/vocab/**
 data/media/reading/**
+data/media/readings/**
+scripts/convert-*.py

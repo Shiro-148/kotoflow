@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { getInternalApiKey } from '../auth/auth-secrets';
 import { ApiException } from '../common/http-exception.filter';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -129,10 +130,6 @@ export class DictionaryService {
       /\/+$/,
       '',
     );
-  }
-
-  private getInternalApiKey(): string {
-    return process.env.INTERNAL_API_KEY || 'dev-internal-shared-secret';
   }
 
   async getStats(): Promise<DictionaryStatsDto> {
@@ -822,7 +819,7 @@ export class DictionaryService {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-internal-api-key': this.getInternalApiKey(),
+          'x-internal-api-key': getInternalApiKey(),
         },
         body: JSON.stringify({ text }),
         signal: AbortSignal.timeout(ENRICH_TIMEOUT_MS),

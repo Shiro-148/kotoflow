@@ -76,7 +76,7 @@ const DynamicSrsCardList = dynamic(
     loading: () => (
       <div className="space-y-2.5 p-4 sm:p-5">
         {[1, 2, 3, 4].map((i) => (
-          <div key={i} className="h-16 animate-pulse rounded-xl bg-[#FCF9F0]" />
+          <div key={i} className="h-16 animate-pulse rounded-xl bg-[#FCF9F0] dark:bg-[#26221E]" />
         ))}
       </div>
     ),
@@ -149,50 +149,59 @@ function formatDeckCategoryBadge(deck: Pick<SrsDeckDto, 'isDefault' | 'sourceTyp
   if (deck.isDefault) {
     return {
       label: 'Mặc định',
-      style: 'bg-[#1E293B] text-[#FACC15] border-[#1E293B]',
+      style:
+        'bg-[#1E293B] text-[#FACC15] border-[#1E293B] dark:bg-[#F3EFE6] dark:text-[#141210] dark:border-[#F3EFE6]',
     };
   }
   if (!deck.sourceType) {
     return {
       label: 'Tự tạo',
-      style: 'bg-[#F3E8FF] text-[#6B21A8] border-[#1E293B]',
+      style:
+        'bg-[#F3E8FF] text-[#6B21A8] border-[#1E293B] dark:bg-violet-950/50 dark:text-violet-300 dark:border-violet-700/60',
     };
   }
   switch (deck.sourceType) {
     case 'exam_notes':
       return {
         label: 'Sổ từ đề thi',
-        style: 'bg-[#FEF3C7] text-[#92400E] border-[#1E293B]',
+        style:
+          'bg-[#FEF3C7] text-[#92400E] border-[#1E293B] dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-700/60',
       };
     case 'exam_wrong':
       return {
         label: 'Câu sai đề thi',
-        style: 'bg-[#FFE4E6] text-[#9F1239] border-[#1E293B]',
+        style:
+          'bg-[#FFE4E6] text-[#9F1239] border-[#1E293B] dark:bg-red-950/50 dark:text-red-300 dark:border-red-700/60',
       };
     case 'lesson_deck':
       return {
         label: 'Bài học',
-        style: 'bg-[#D1FAE5] text-[#065F46] border-[#1E293B]',
+        style:
+          'bg-[#D1FAE5] text-[#065F46] border-[#1E293B] dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-700/60',
       };
     case 'dictionary_deck':
       return {
         label: 'Từ điển',
-        style: 'bg-[#E0F2FE] text-[#075985] border-[#1E293B]',
+        style:
+          'bg-[#E0F2FE] text-[#075985] border-[#1E293B] dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-700/60',
       };
     case 'reading_deck':
       return {
         label: 'Bài đọc',
-        style: 'bg-[#DBEAFE] text-[#1D4ED8] border-[#1E293B]',
+        style:
+          'bg-[#DBEAFE] text-[#1D4ED8] border-[#1E293B] dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-700/60',
       };
     case 'ai_deck':
       return {
         label: 'AI Tutor',
-        style: 'bg-[#FCE7F3] text-[#9D174D] border-[#1E293B]',
+        style:
+          'bg-[#FCE7F3] text-[#9D174D] border-[#1E293B] dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-700/60',
       };
     default:
       return {
         label: deck.sourceType,
-        style: 'bg-[#FBF2D5] text-[#57534E] border-[#1E293B]',
+        style:
+          'bg-[#FBF2D5] text-[#57534E] border-[#1E293B] dark:bg-[#26221E] dark:text-[#B5AEA4] dark:border-[#5C5349]',
       };
   }
 }
@@ -216,7 +225,7 @@ const DeckMiniProgressBar = memo(function DeckMiniProgressBar({
   return (
     <div className="space-y-1.5">
       <div
-        className="flex h-2 w-full overflow-hidden rounded-full border border-[#1E293B]/35 bg-[#FCF9F0]"
+        className="flex h-2 w-full overflow-hidden rounded-full border border-[#1E293B]/35 bg-[#FCF9F0] dark:border-[#5C5349] dark:bg-[#26221E]"
         aria-label={`Phân bổ thẻ: Mới ${newCount}, Đang học ${learningCount}, Thuộc ${reviewCount}`}
       >
         {newCount > 0 && (
@@ -235,23 +244,23 @@ const DeckMiniProgressBar = memo(function DeckMiniProgressBar({
         )}
         {reviewCount > 0 && (
           <div
-            className="h-full bg-[#059669]"
+            className="h-full bg-[#059669] dark:bg-emerald-400"
             style={{ width: `${Math.max(4, reviewPct)}%` }}
             title={`Thuộc: ${reviewCount}`}
           />
         )}
       </div>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-bold text-[#57534E]">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-bold text-[#57534E] dark:text-[#B5AEA4]">
         <span className="inline-flex items-center gap-1">
-          <span className="h-2 w-2 rounded-full border border-[#1E293B]/40 bg-[#38BDF8]" />
+          <span className="h-2 w-2 rounded-full border border-[#1E293B]/40 bg-[#38BDF8] dark:border-[#5C5349]" />
           Mới {newCount}
         </span>
         <span className="inline-flex items-center gap-1">
-          <span className="h-2 w-2 rounded-full border border-[#1E293B]/40 bg-[#FACC15]" />
+          <span className="h-2 w-2 rounded-full border border-[#1E293B]/40 bg-[#FACC15] dark:border-[#5C5349]" />
           Học {learningCount}
         </span>
         <span className="inline-flex items-center gap-1">
-          <span className="h-2 w-2 rounded-full border border-[#1E293B]/40 bg-[#059669]" />
+          <span className="h-2 w-2 rounded-full border border-[#1E293B]/40 bg-[#059669] dark:border-[#5C5349] dark:bg-emerald-400" />
           Thuộc {reviewCount}
         </span>
       </div>
@@ -281,7 +290,7 @@ const DeckGridCard = memo(function DeckGridCard({
   const leechCount = deck.leechCount ?? 0;
 
   return (
-    <article className="kf-card kf-shadow kf-card-interactive flex min-w-0 flex-col justify-between gap-4 bg-white p-4 sm:p-5">
+    <article className="kf-card kf-shadow kf-card-interactive flex min-w-0 flex-col justify-between gap-4 bg-white p-4 sm:p-5 dark:bg-[#1D1A17]">
       <div className="min-w-0 space-y-3">
         {/* Card Header: Category Badge + Subtle Rename/Delete Icon Buttons */}
         <div className="flex items-start justify-between gap-2">
@@ -291,7 +300,7 @@ const DeckGridCard = memo(function DeckGridCard({
             >
               {badge.label}
             </span>
-            <span className="rounded-full border border-[#E7E0CC] bg-[#FCF9F0] px-2 py-0.5 text-[10px] font-bold text-[#57534E]">
+            <span className="rounded-full border border-[#E7E0CC] bg-[#FCF9F0] px-2 py-0.5 text-[10px] font-bold text-[#57534E] dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#B5AEA4]">
               R={Math.round((deck.requestRetention ?? 0.9) * 100)}%
             </span>
           </div>
@@ -302,7 +311,7 @@ const DeckGridCard = memo(function DeckGridCard({
               onClick={() => onRenameDeck(deck)}
               title="Đổi tên & cài đặt bộ thẻ"
               aria-label={`Đổi tên bộ thẻ ${deck.name}`}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#1E293B]/25 bg-[#FCF9F0] text-[#57534E] transition-[background-color,color,border-color] duration-150 hover:border-[#1E293B] hover:bg-[#FEF9E7] hover:text-[#1E293B] sm:h-7 sm:w-7"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#1E293B]/25 bg-[#FCF9F0] text-[#57534E] transition-[background-color,color,border-color] duration-150 hover:border-[#1E293B] hover:bg-[#FEF9E7] hover:text-[#1E293B] sm:h-7 sm:w-7 dark:border-[#4A423A] dark:bg-[#26221E] dark:text-[#B5AEA4] dark:hover:border-[#FACC15] dark:hover:bg-[#2F2A24] dark:hover:text-[#F3EFE6]"
             >
               <Pencil className="h-3.5 w-3.5" />
             </button>
@@ -314,8 +323,8 @@ const DeckGridCard = memo(function DeckGridCard({
               aria-label={`Xóa bộ thẻ ${deck.name}`}
               className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-[background-color,border-color] duration-150 sm:h-7 sm:w-7 ${
                 deck.isDefault
-                  ? 'cursor-not-allowed border-[#E7E0CC] bg-[#FCF9F0] text-[#CBD5E1]'
-                  : 'border-[#DC2626]/30 bg-white text-[#DC2626] hover:border-[#DC2626] hover:bg-[#FEE2E2]'
+                  ? 'cursor-not-allowed border-[#E7E0CC] bg-[#FCF9F0] text-[#CBD5E1] dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#5C5349]'
+                  : 'border-[#DC2626]/30 bg-white text-[#DC2626] hover:border-[#DC2626] hover:bg-[#FEE2E2] dark:border-red-700/50 dark:bg-[#26221E] dark:text-red-400 dark:hover:border-red-500 dark:hover:bg-red-950/60'
               }`}
             >
               <Trash2 className="h-3.5 w-3.5" />
@@ -328,7 +337,7 @@ const DeckGridCard = memo(function DeckGridCard({
           <button
             type="button"
             onClick={() => onOpenDeck(deck.id)}
-            className="line-clamp-2 break-words text-left text-lg font-extrabold tracking-tight text-[#1E293B] hover:underline"
+            className="line-clamp-2 break-words text-left text-lg font-extrabold tracking-tight text-[#1E293B] hover:underline dark:text-[#F3EFE6]"
           >
             {deck.name}
           </button>
@@ -336,20 +345,20 @@ const DeckGridCard = memo(function DeckGridCard({
 
         {/* Stat Pills */}
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="inline-flex items-center rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] px-2.5 py-1 text-xs font-extrabold text-[#1E293B] tabular-nums">
+          <span className="inline-flex items-center rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] px-2.5 py-1 text-xs font-extrabold text-[#1E293B] tabular-nums dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#F3EFE6]">
             Tổng {cardCount} thẻ
           </span>
           <span
             className={`inline-flex items-center rounded-lg border px-2.5 py-1 text-xs font-extrabold tabular-nums ${
               dueCount > 0
-                ? 'border-[#1E293B] bg-[#FACC15] text-[#1E293B] shadow-[1.5px_1.5px_0_#1E293B]'
-                : 'border-[#059669]/35 bg-[#D1FAE5] text-[#065F46]'
+                ? 'border-[#1E293B] bg-[#FACC15] text-[#1E293B] shadow-[1.5px_1.5px_0_#1E293B] dark:border-[#5C5349] dark:shadow-[1.5px_1.5px_0_#070605]'
+                : 'border-[#059669]/35 bg-[#D1FAE5] text-[#065F46] dark:border-emerald-700/60 dark:bg-emerald-950/50 dark:text-emerald-300'
             }`}
           >
             {dueCount} cần ôn
           </span>
           {leechCount > 0 && (
-            <span className="inline-flex items-center gap-1 rounded-lg border border-[#DC2626] bg-[#FEE2E2] px-2 py-1 text-xs font-extrabold text-[#991B1B] tabular-nums">
+            <span className="inline-flex items-center gap-1 rounded-lg border border-[#DC2626] bg-[#FEE2E2] px-2 py-1 text-xs font-extrabold text-[#991B1B] tabular-nums dark:border-red-700/60 dark:bg-red-950/50 dark:text-red-300">
               <AlertTriangle className="h-3 w-3 shrink-0" />
               {leechCount} hay quên
             </span>
@@ -366,10 +375,10 @@ const DeckGridCard = memo(function DeckGridCard({
       </div>
 
       {/* Deck Card Actions */}
-      <div className="grid grid-cols-2 gap-2 border-t border-[#EFE8D5] pt-3.5">
+      <div className="grid grid-cols-2 gap-2 border-t border-[#EFE8D5] pt-3.5 dark:border-[#36302A]">
         <Link
           href={`/srs/review?deckId=${encodeURIComponent(deck.id)}&focus=1`}
-          className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-2.5 py-2 text-center text-xs font-extrabold leading-tight transition-[background-color,transform] duration-150 sm:min-h-[38px] sm:px-3 ${
+          className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-2.5 py-2 text-center text-xs font-extrabold leading-tight transition-[background-color,transform] duration-150 sm:min-h-[38px] sm:px-3 dark:border-[#F3EFE6] dark:bg-[#F3EFE6] dark:text-[#141210] dark:hover:bg-white ${
             dueCount > 0
               ? 'bg-[#1E293B] text-white shadow-[2px_2px_0_#FACC15] hover:bg-[#0F172A]'
               : 'bg-[#1E293B] text-white hover:bg-[#0F172A]'
@@ -384,7 +393,7 @@ const DeckGridCard = memo(function DeckGridCard({
           onClick={() => onOpenDeck(deck.id)}
           className="kf-btn-outline inline-flex min-h-[44px] items-center justify-center gap-1.5 px-2.5 py-2 text-center text-xs font-extrabold leading-tight sm:min-h-[38px] sm:px-3"
         >
-          <FolderOpen className="h-3.5 w-3.5 shrink-0 text-[#92400E]" />
+          <FolderOpen className="h-3.5 w-3.5 shrink-0 text-[#92400E] dark:text-[#FBBF24]" />
           <span>Mở danh sách thẻ</span>
         </button>
       </div>
@@ -414,27 +423,27 @@ const GlobalSearchCardRow = memo(function GlobalSearchCardRow({
 
   return (
     <div
-      className={`kf-cv-row flex flex-col justify-between gap-2.5 rounded-xl border-[1.25px] border-[#1E293B] p-3 sm:flex-row sm:items-center ${
-        isLeechCard ? 'bg-[#FFF1F2]' : 'bg-white'
+      className={`kf-cv-row flex flex-col justify-between gap-2.5 rounded-xl border-[1.25px] border-[#1E293B] p-3 sm:flex-row sm:items-center dark:border-[#5C5349] ${
+        isLeechCard ? 'bg-[#FFF1F2] dark:bg-red-950/35' : 'bg-white dark:bg-[#1D1A17]'
       }`}
     >
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-base font-extrabold text-[#1E293B]">{card.frontText}</span>
+          <span className="text-base font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">{card.frontText}</span>
           {card.reading && (
-            <span className="text-xs font-semibold text-[#92400E]">({card.reading})</span>
+            <span className="text-xs font-semibold text-[#92400E] dark:text-[#FBBF24]">({card.reading})</span>
           )}
           <span className={`rounded-full border px-2 py-0.2 text-[10px] font-extrabold ${st.style}`}>
             {st.label}
           </span>
           {isLeechCard && (
-            <span className="inline-flex items-center gap-0.5 rounded-full border border-[#DC2626] bg-[#FEE2E2] px-2 py-0.2 text-[10px] font-extrabold text-[#991B1B]">
+            <span className="inline-flex items-center gap-0.5 rounded-full border border-[#DC2626] bg-[#FEE2E2] px-2 py-0.2 text-[10px] font-extrabold text-[#991B1B] dark:border-red-700/60 dark:bg-red-950/50 dark:text-red-300">
               <AlertTriangle className="h-2.5 w-2.5" />
               Hay quên ({card.lapses})
             </span>
           )}
         </div>
-        <p className="mt-0.5 text-xs font-semibold text-[#57534E]">{card.meaningVi}</p>
+        <p className="mt-0.5 text-xs font-semibold text-[#57534E] dark:text-[#B5AEA4]">{card.meaningVi}</p>
       </div>
 
       <div className="flex flex-wrap items-center gap-1.5">
@@ -442,9 +451,9 @@ const GlobalSearchCardRow = memo(function GlobalSearchCardRow({
           <button
             type="button"
             onClick={() => onJumpToDeck(parentDeck.id)}
-            className="inline-flex items-center gap-1 rounded-lg border border-[#1E293B] bg-[#FBF2D5] px-2.5 py-1 text-[11px] font-extrabold text-[#1E293B] transition-[background-color] duration-150 hover:bg-[#FACC15]"
+            className="inline-flex items-center gap-1 rounded-lg border border-[#1E293B] bg-[#FBF2D5] px-2.5 py-1 text-[11px] font-extrabold text-[#1E293B] transition-[background-color] duration-150 hover:bg-[#FACC15] dark:border-[#5C5349] dark:bg-[#2D2516] dark:text-[#F3EFE6] dark:hover:bg-[#FACC15] dark:hover:text-[#1E293B]"
           >
-            <Layers className="h-3 w-3 text-[#92400E]" />
+            <Layers className="h-3 w-3 text-[#92400E] dark:text-[#FBBF24]" />
             <span className="max-w-[160px] truncate">{parentDeck.name}</span>
             <ArrowRight className="h-3 w-3" />
           </button>
@@ -454,7 +463,7 @@ const GlobalSearchCardRow = memo(function GlobalSearchCardRow({
             type="button"
             onClick={() => onResetLeech(card)}
             disabled={isResettingLeech}
-            className="inline-flex items-center gap-1 rounded-lg border border-[#1E293B] bg-[#FACC15] px-2.5 py-1 text-[11px] font-extrabold text-[#1E293B] transition-[background-color,opacity] duration-150 hover:bg-[#FDE047] disabled:opacity-60"
+            className="inline-flex items-center gap-1 rounded-lg border border-[#1E293B] bg-[#FACC15] px-2.5 py-1 text-[11px] font-extrabold text-[#1E293B] transition-[background-color,opacity] duration-150 hover:bg-[#FDE047] disabled:opacity-60 dark:border-[#5C5349]"
           >
             <RotateCcw className="h-3 w-3" />
             Học lại
@@ -463,7 +472,7 @@ const GlobalSearchCardRow = memo(function GlobalSearchCardRow({
         <button
           type="button"
           onClick={() => onEditCard(card)}
-          className="inline-flex items-center gap-1 rounded-lg border border-[#1E293B] bg-white px-2.5 py-1 text-[11px] font-bold text-[#1E293B] transition-[background-color] duration-150 hover:bg-[#FEF9E7]"
+          className="inline-flex items-center gap-1 rounded-lg border border-[#1E293B] bg-white px-2.5 py-1 text-[11px] font-bold text-[#1E293B] transition-[background-color] duration-150 hover:bg-[#FEF9E7] dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:hover:bg-[#2F2A24]"
         >
           <Pencil className="h-3 w-3" />
           Sửa
@@ -977,7 +986,7 @@ function SrsDashboardContent() {
   const globalCards = globalCardsQuery.data?.cards ?? EMPTY_CARDS;
 
   return (
-    <div className="min-h-screen overflow-x-clip bg-[#FCF9F0] text-[#1E293B]">
+    <div className="min-h-screen overflow-x-clip bg-[#FCF9F0] text-[#1E293B] dark:bg-[#141210] dark:text-[#F3EFE6]">
       <main
         className={`mx-auto w-full max-w-6xl min-w-0 px-4 py-6 sm:px-6 sm:py-8 ${
           effectiveSelectedCardIds.length > 0 ? 'pb-44 sm:pb-28' : ''
@@ -988,8 +997,8 @@ function SrsDashboardContent() {
           <div
             className={`kf-fade-rise mb-5 flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-xl border-[1.5px] border-[#1E293B] px-4 py-2.5 text-sm font-bold ${
               notice.tone === 'error'
-                ? 'bg-[#FEE2E2] text-[#991B1B]'
-                : 'bg-[#D1FAE5] text-[#065F46]'
+                ? 'bg-[#FEE2E2] text-[#991B1B] dark:border-red-700/60 dark:bg-red-950/50 dark:text-red-300'
+                : 'bg-[#D1FAE5] text-[#065F46] dark:border-emerald-700/60 dark:bg-emerald-950/50 dark:text-emerald-300'
             }`}
           >
             <span className="flex min-w-0 flex-1 items-start gap-2 sm:items-center">
@@ -1016,17 +1025,17 @@ function SrsDashboardContent() {
         {!selectedDeckId ? (
           <>
             {/* Top Header + Concise KPI Strip */}
-            <section className="kf-card kf-shadow mb-6 min-w-0 bg-[#FBF2D5] p-4 sm:p-7">
+            <section className="kf-card kf-shadow mb-6 min-w-0 bg-[#FBF2D5] p-4 sm:p-7 dark:bg-[#2D2516]">
               <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center md:gap-5">
                 <div className="min-w-0">
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#1E293B] bg-[#FACC15] px-3 py-0.5 text-xs font-extrabold">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#1E293B] bg-[#FACC15] px-3 py-0.5 text-xs font-extrabold text-[#1E293B] dark:border-[#5C5349]">
                     <Brain className="h-3.5 w-3.5 shrink-0" />
                     Hệ thống lặp lại ngắt quãng FSRS-5
                   </span>
-                  <h1 className="mt-2.5 break-words text-2xl font-extrabold tracking-tight text-[#1E293B] sm:text-3xl">
+                  <h1 className="mt-2.5 break-words text-2xl font-extrabold tracking-tight text-[#1E293B] sm:text-3xl dark:text-[#F3EFE6]">
                     Kho Bộ thẻ Flashcard
                   </h1>
-                  <p className="mt-1 text-sm text-[#57534E]">
+                  <p className="mt-1 text-sm text-[#57534E] dark:text-[#B5AEA4]">
                     Quản lý từ vựng ngăn nắp theo từng bộ thẻ riêng biệt — ôn tập tập trung với mục tiêu 90% truy hồi ký ức.
                   </p>
                 </div>
@@ -1035,7 +1044,7 @@ function SrsDashboardContent() {
                   <button
                     type="button"
                     onClick={openCreateDeckModal}
-                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border-[1.5px] border-[#1E293B] bg-[#FACC15] px-4 py-2.5 text-sm font-extrabold text-[#1E293B] shadow-[3px_3px_0_#1E293B] transition-[transform,background-color] duration-150 hover:-translate-y-0.5 hover:bg-[#FDE047] active:translate-y-0.5 sm:w-auto"
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border-[1.5px] border-[#1E293B] bg-[#FACC15] px-4 py-2.5 text-sm font-extrabold text-[#1E293B] shadow-[3px_3px_0_#1E293B] transition-[transform,background-color] duration-150 hover:-translate-y-0.5 hover:bg-[#FDE047] active:translate-y-0.5 sm:w-auto dark:border-[#5C5349] dark:shadow-[3px_3px_0_#070605]"
                   >
                     <FolderPlus className="h-4 w-4 shrink-0" />
                     Tạo bộ thẻ mới
@@ -1051,48 +1060,50 @@ function SrsDashboardContent() {
               </div>
 
               {/* Concise 4-Metric KPI Strip */}
-              <div className="mt-5 grid grid-cols-2 gap-2.5 border-t border-[#E7E0CC] pt-4 sm:mt-6 sm:gap-3 sm:pt-5 lg:grid-cols-4">
-                <div className="min-w-0 rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3 py-2.5 shadow-[2px_2px_0_#1E293B] sm:px-4 sm:py-3">
-                  <div className="text-[11px] font-extrabold tracking-wider text-[#57534E] uppercase">
+              <div className="mt-5 grid grid-cols-2 gap-2.5 border-t border-[#E7E0CC] pt-4 sm:mt-6 sm:gap-3 sm:pt-5 lg:grid-cols-4 dark:border-[#5C5349]/40">
+                <div className="min-w-0 rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3 py-2.5 shadow-[2px_2px_0_#1E293B] sm:px-4 sm:py-3 dark:border-[#5C5349] dark:bg-[#26221E] dark:shadow-[2px_2px_0_#070605]">
+                  <div className="text-[11px] font-extrabold tracking-wider text-[#57534E] uppercase dark:text-[#B5AEA4]">
                     Số bộ thẻ
                   </div>
                   <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                    <span className="text-xl font-extrabold text-[#1E293B] tabular-nums sm:text-2xl">
+                    <span className="text-xl font-extrabold text-[#1E293B] tabular-nums sm:text-2xl dark:text-[#F3EFE6]">
                       {decks.length}
                     </span>
-                    <span className="text-xs font-bold text-[#57534E]">
+                    <span className="text-xs font-bold text-[#57534E] dark:text-[#B5AEA4]">
                       ({categoryCounts.mine} của tôi)
                     </span>
                   </div>
                 </div>
 
-                <div className="min-w-0 rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3 py-2.5 shadow-[2px_2px_0_#1E293B] sm:px-4 sm:py-3">
-                  <div className="text-[11px] font-extrabold tracking-wider text-[#57534E] uppercase">
+                <div className="min-w-0 rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3 py-2.5 shadow-[2px_2px_0_#1E293B] sm:px-4 sm:py-3 dark:border-[#5C5349] dark:bg-[#26221E] dark:shadow-[2px_2px_0_#070605]">
+                  <div className="text-[11px] font-extrabold tracking-wider text-[#57534E] uppercase dark:text-[#B5AEA4]">
                     Tổng thẻ
                   </div>
                   <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                    <span className="text-xl font-extrabold text-[#1E293B] tabular-nums sm:text-2xl">
+                    <span className="text-xl font-extrabold text-[#1E293B] tabular-nums sm:text-2xl dark:text-[#F3EFE6]">
                       {totalCardsGlobal}
                     </span>
-                    <span className="text-xs font-bold text-[#57534E]">
+                    <span className="text-xs font-bold text-[#57534E] dark:text-[#B5AEA4]">
                       Đã ôn hôm nay: {reviewedToday}
                     </span>
                   </div>
                 </div>
 
-                <div className="min-w-0 rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3 py-2.5 shadow-[2px_2px_0_#1E293B] sm:px-4 sm:py-3">
-                  <div className="text-[11px] font-extrabold tracking-wider text-[#57534E] uppercase">
+                <div className="min-w-0 rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3 py-2.5 shadow-[2px_2px_0_#1E293B] sm:px-4 sm:py-3 dark:border-[#5C5349] dark:bg-[#26221E] dark:shadow-[2px_2px_0_#070605]">
+                  <div className="text-[11px] font-extrabold tracking-wider text-[#57534E] uppercase dark:text-[#B5AEA4]">
                     Cần ôn hôm nay
                   </div>
                   <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                     <span
                       className={`text-xl font-extrabold tabular-nums sm:text-2xl ${
-                        globalDueNow > 0 ? 'text-[#B45309]' : 'text-[#059669]'
+                        globalDueNow > 0
+                          ? 'text-[#B45309] dark:text-[#FACC15]'
+                          : 'text-[#059669] dark:text-emerald-400'
                       }`}
                     >
                       {globalDueNow}
                     </span>
-                    <span className="text-xs font-bold text-[#57534E]">
+                    <span className="text-xs font-bold text-[#57534E] dark:text-[#B5AEA4]">
                       Ghi nhớ: {retentionLabel}
                     </span>
                   </div>
@@ -1104,25 +1115,27 @@ function SrsDashboardContent() {
                     setShowGlobalSearch(true);
                     setGlobalLeechOnly(true);
                   }}
-                  className={`kf-card-interactive min-w-0 rounded-xl border-[1.5px] border-[#1E293B] px-3 py-2.5 text-left shadow-[2px_2px_0_#1E293B] transition-[transform,background-color] duration-150 sm:px-4 sm:py-3 ${
+                  className={`kf-card-interactive min-w-0 rounded-xl border-[1.5px] border-[#1E293B] px-3 py-2.5 text-left shadow-[2px_2px_0_#1E293B] transition-[transform,background-color] duration-150 sm:px-4 sm:py-3 dark:shadow-[2px_2px_0_#070605] ${
                     totalLeechesGlobal > 0
-                      ? 'bg-[#FEE2E2]/80 hover:bg-[#FEE2E2]'
-                      : 'bg-white hover:bg-[#FEF9E7]'
+                      ? 'bg-[#FEE2E2]/80 hover:bg-[#FEE2E2] dark:border-red-700/60 dark:bg-red-950/50 dark:hover:bg-red-950/70'
+                      : 'bg-white hover:bg-[#FEF9E7] dark:border-[#5C5349] dark:bg-[#26221E] dark:hover:bg-[#2F2A24]'
                   }`}
                 >
-                  <div className="flex items-center gap-1 text-[11px] font-extrabold tracking-wider text-[#991B1B] uppercase">
+                  <div className="flex items-center gap-1 text-[11px] font-extrabold tracking-wider text-[#991B1B] uppercase dark:text-red-300">
                     <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                     <span className="truncate">Thẻ hay quên</span>
                   </div>
                   <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                     <span
                       className={`text-xl font-extrabold tabular-nums sm:text-2xl ${
-                        totalLeechesGlobal > 0 ? 'text-[#DC2626]' : 'text-[#1E293B]'
+                        totalLeechesGlobal > 0
+                          ? 'text-[#DC2626] dark:text-red-300'
+                          : 'text-[#1E293B] dark:text-[#F3EFE6]'
                       }`}
                     >
                       {totalLeechesGlobal}
                     </span>
-                    <span className="text-xs font-bold text-[#991B1B]/80">
+                    <span className="text-xs font-bold text-[#991B1B]/80 dark:text-red-300/85">
                       {totalLeechesGlobal > 0 ? 'Bấm để xem' : 'Rất tốt!'}
                     </span>
                   </div>
@@ -1149,10 +1162,10 @@ function SrsDashboardContent() {
                         role="tab"
                         aria-selected={active}
                         onClick={() => setDeckCategoryTab(tab.id)}
-                        className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-[background-color,color,box-shadow] duration-150 sm:min-h-0 sm:px-3.5 sm:py-2 ${
+                        className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-[background-color,color,box-shadow] duration-150 sm:min-h-0 sm:px-3.5 sm:py-2 dark:border-[#5C5349] ${
                           active
-                            ? 'bg-[#1E293B] text-white shadow-[2px_2px_0_#FACC15]'
-                            : 'bg-white text-[#1E293B] hover:bg-[#FEF9E7]'
+                            ? 'bg-[#1E293B] text-white shadow-[2px_2px_0_#FACC15] dark:border-[#F3EFE6] dark:bg-[#F3EFE6] dark:text-[#141210]'
+                            : 'bg-white text-[#1E293B] hover:bg-[#FEF9E7] dark:bg-[#1D1A17] dark:text-[#F3EFE6] dark:hover:bg-[#2F2A24]'
                         }`}
                       >
                         <span>{tab.label}</span>
@@ -1160,7 +1173,7 @@ function SrsDashboardContent() {
                           className={`rounded-full px-1.5 py-0.2 text-[10px] font-extrabold tabular-nums ${
                             active
                               ? 'bg-[#FACC15] text-[#1E293B]'
-                              : 'bg-[#FBF2D5] text-[#57534E]'
+                              : 'bg-[#FBF2D5] text-[#57534E] dark:bg-[#26221E] dark:text-[#B5AEA4]'
                           }`}
                         >
                           {count}
@@ -1173,7 +1186,7 @@ function SrsDashboardContent() {
                 {/* Deck Search + Optional Cross-Deck Search Button */}
                 <div className="flex w-full min-w-0 flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center lg:w-auto">
                   <div className="relative w-full min-w-0 flex-1 sm:w-60 sm:min-w-[220px] sm:flex-none">
-                    <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#57534E]" />
+                    <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#57534E] dark:text-[#B5AEA4]" />
                     <input
                       type="search"
                       value={deckSearchText}
@@ -1181,7 +1194,7 @@ function SrsDashboardContent() {
                       {...imeProps}
                       placeholder="Tìm bộ thẻ theo tên..."
                       aria-label="Tìm bộ thẻ theo tên"
-                      className="min-h-[44px] w-full rounded-xl border-[1.5px] border-[#1E293B] bg-white py-2 pr-3 pl-9 text-base font-semibold text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:ring-2 focus:ring-[#FACC15] sm:min-h-0 sm:text-xs"
+                      className="min-h-[44px] w-full rounded-xl border-[1.5px] border-[#1E293B] bg-white py-2 pr-3 pl-9 text-base font-semibold text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:ring-2 focus:ring-[#FACC15] sm:min-h-0 sm:text-xs dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:placeholder:text-[#8E867B]"
                     />
                   </div>
 
@@ -1189,10 +1202,10 @@ function SrsDashboardContent() {
                     type="button"
                     onClick={() => setShowGlobalSearch((v) => !v)}
                     aria-expanded={showGlobalSearch}
-                    className={`inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3 py-2 text-xs font-extrabold transition-[background-color,color,box-shadow] duration-150 sm:min-h-0 sm:w-auto ${
+                    className={`inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3 py-2 text-xs font-extrabold transition-[background-color,color,box-shadow] duration-150 sm:min-h-0 sm:w-auto dark:border-[#5C5349] ${
                       showGlobalSearch
-                        ? 'bg-[#FEF3C7] text-[#92400E] shadow-[2px_2px_0_#1E293B]'
-                        : 'bg-white text-[#57534E] hover:bg-[#FEF9E7] hover:text-[#1E293B]'
+                        ? 'bg-[#FEF3C7] text-[#92400E] shadow-[2px_2px_0_#1E293B] dark:border-[#FACC15] dark:bg-[#2D2516] dark:text-amber-300 dark:shadow-[2px_2px_0_#070605]'
+                        : 'bg-white text-[#57534E] hover:bg-[#FEF9E7] hover:text-[#1E293B] dark:bg-[#1D1A17] dark:text-[#B5AEA4] dark:hover:bg-[#2F2A24] dark:hover:text-[#F3EFE6]'
                     }`}
                   >
                     <Search className="h-3.5 w-3.5 shrink-0" />
@@ -1203,18 +1216,18 @@ function SrsDashboardContent() {
 
               {/* Optional Cross-Deck Card Search Drawer (ONLY shown when explicitly opened!) */}
               {showGlobalSearch && (
-                <div className="kf-card kf-shadow kf-fade-rise min-w-0 overflow-hidden bg-[#FFFDF7]">
-                  <div className="flex flex-col justify-between gap-3 border-b-[1.5px] border-[#1E293B] bg-[#FEF9E7] p-4 sm:flex-row sm:items-center">
+                <div className="kf-card kf-shadow kf-fade-rise min-w-0 overflow-hidden bg-[#FFFDF7] dark:bg-[#1D1A17]">
+                  <div className="flex flex-col justify-between gap-3 border-b-[1.5px] border-[#1E293B] bg-[#FEF9E7] p-4 sm:flex-row sm:items-center dark:border-[#5C5349] dark:bg-[#2D2516]">
                     <div className="flex items-center gap-2">
-                      <Search className="h-4 w-4 shrink-0 text-[#92400E]" />
-                      <h2 className="text-sm font-extrabold text-[#1E293B]">
+                      <Search className="h-4 w-4 shrink-0 text-[#92400E] dark:text-[#FBBF24]" />
+                      <h2 className="text-sm font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
                         Tìm thẻ trên tất cả bộ thẻ
                       </h2>
                     </div>
 
                     <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto">
                       <div className="relative w-full min-w-0 flex-1 sm:w-72 sm:min-w-[230px] sm:flex-none">
-                        <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[#57534E]" />
+                        <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[#57534E] dark:text-[#B5AEA4]" />
                         <input
                           type="search"
                           value={globalSearchText}
@@ -1222,7 +1235,7 @@ function SrsDashboardContent() {
                           {...imeProps}
                           placeholder="Nhập Kanji, Hiragana hoặc nghĩa..."
                           aria-label="Tìm thẻ trên tất cả bộ thẻ"
-                          className="min-h-[40px] w-full rounded-xl border-[1.5px] border-[#1E293B] bg-white py-1.5 pr-3 pl-8 text-base font-semibold text-[#1E293B] outline-none focus:ring-2 focus:ring-[#FACC15] sm:min-h-0 sm:text-xs"
+                          className="min-h-[40px] w-full rounded-xl border-[1.5px] border-[#1E293B] bg-white py-1.5 pr-3 pl-8 text-base font-semibold text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:ring-2 focus:ring-[#FACC15] sm:min-h-0 sm:text-xs dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:placeholder:text-[#8E867B]"
                         />
                       </div>
 
@@ -1231,8 +1244,8 @@ function SrsDashboardContent() {
                         onClick={() => setGlobalLeechOnly((v) => !v)}
                         className={`inline-flex min-h-[38px] items-center gap-1 rounded-xl border-[1.25px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-[background-color,color] duration-150 sm:min-h-0 ${
                           globalLeechOnly
-                            ? 'bg-[#DC2626] text-white'
-                            : 'bg-white text-[#991B1B] hover:bg-[#FEE2E2]'
+                            ? 'bg-[#DC2626] text-white dark:border-red-500'
+                            : 'bg-white text-[#991B1B] hover:bg-[#FEE2E2] dark:border-red-700/60 dark:bg-[#26221E] dark:text-red-300 dark:hover:bg-red-950/60'
                         }`}
                       >
                         <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
@@ -1246,7 +1259,7 @@ function SrsDashboardContent() {
                           setGlobalSearchText('');
                           setGlobalLeechOnly(false);
                         }}
-                        className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-[#1E293B]/35 bg-white px-2.5 py-1.5 text-xs font-bold text-[#57534E] transition-[border-color,color] duration-150 hover:border-[#1E293B] hover:text-[#1E293B] sm:min-h-0"
+                        className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-[#1E293B]/35 bg-white px-2.5 py-1.5 text-xs font-bold text-[#57534E] transition-[border-color,color] duration-150 hover:border-[#1E293B] hover:text-[#1E293B] sm:min-h-0 dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#B5AEA4] dark:hover:bg-[#2F2A24] dark:hover:text-[#F3EFE6]"
                       >
                         <X className="h-3.5 w-3.5 shrink-0" />
                         Đóng
@@ -1256,17 +1269,17 @@ function SrsDashboardContent() {
 
                   <div className="p-4">
                     {!shouldRunGlobalSearch ? (
-                      <p className="py-4 text-center text-xs font-semibold text-[#57534E]">
+                      <p className="py-4 text-center text-xs font-semibold text-[#57534E] dark:text-[#B5AEA4]">
                         Nhập từ khóa (Kanji, cách đọc, nghĩa tiếng Việt) hoặc bấm{' '}
-                        <strong className="text-[#991B1B]">&ldquo;Chỉ thẻ hay quên&rdquo;</strong>{' '}
+                        <strong className="text-[#991B1B] dark:text-red-300">&ldquo;Chỉ thẻ hay quên&rdquo;</strong>{' '}
                         để tra cứu nhanh thẻ trên mọi bộ thẻ.
                       </p>
                     ) : globalCardsQuery.isLoading ? (
-                      <p className="py-4 text-center text-xs font-semibold text-[#57534E]">
+                      <p className="py-4 text-center text-xs font-semibold text-[#57534E] dark:text-[#B5AEA4]">
                         Đang tìm kiếm thẻ trên tất cả bộ thẻ...
                       </p>
                     ) : globalCards.length === 0 ? (
-                      <p className="py-4 text-center text-xs font-semibold text-[#57534E]">
+                      <p className="py-4 text-center text-xs font-semibold text-[#57534E] dark:text-[#B5AEA4]">
                         Không tìm thấy thẻ nào khớp điều kiện tìm kiếm.
                       </p>
                     ) : (
@@ -1300,21 +1313,21 @@ function SrsDashboardContent() {
                   {[1, 2, 3].map((i) => (
                     <div
                       key={i}
-                      className="h-[260px] animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white p-5"
+                      className="h-[260px] animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white p-5 dark:border-[#36302A] dark:bg-[#1D1A17]"
                     />
                   ))}
                 </div>
               ) : filteredDecks.length === 0 ? (
-                <div className="kf-card kf-shadow bg-white p-6 text-center sm:p-10">
-                  <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FBF2D5]">
-                    <Layers className="h-6 w-6 text-[#92400E]" />
+                <div className="kf-card kf-shadow bg-white p-6 text-center sm:p-10 dark:bg-[#1D1A17]">
+                  <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FBF2D5] dark:border-[#5C5349] dark:bg-[#2D2516]">
+                    <Layers className="h-6 w-6 text-[#92400E] dark:text-[#FACC15]" />
                   </div>
-                  <h2 className="mt-3 break-words text-lg font-extrabold text-[#1E293B]">
+                  <h2 className="mt-3 break-words text-lg font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
                     {deckSearchText.trim()
                       ? `Không tìm thấy bộ thẻ khớp "${deckSearchText.trim()}"`
                       : 'Chưa có bộ thẻ nào trong nhóm này'}
                   </h2>
-                  <p className="mt-1 text-xs font-medium text-[#57534E]">
+                  <p className="mt-1 text-xs font-medium text-[#57534E] dark:text-[#B5AEA4]">
                     Tạo bộ thẻ riêng theo chủ đề (VD: Từ vựng N2 Công sở, Kanji theo chủ đề) hoặc chuyển sang mục &ldquo;Tất cả&rdquo;.
                   </p>
                   <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
@@ -1383,13 +1396,13 @@ function SrsDashboardContent() {
                   });
                 }}
                 aria-expanded={showAnalytics}
-                className="flex min-h-[48px] w-full flex-wrap items-center justify-between gap-2 rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FBF2D5]/70 px-4 py-3.5 text-left transition-[background-color] duration-150 hover:bg-[#FBF2D5] sm:px-5"
+                className="flex min-h-[48px] w-full flex-wrap items-center justify-between gap-2 rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FBF2D5]/70 px-4 py-3.5 text-left transition-[background-color] duration-150 hover:bg-[#FBF2D5] sm:px-5 dark:border-[#5C5349] dark:bg-[#2D2516]/85 dark:hover:bg-[#382E1C]"
               >
-                <span className="flex min-w-0 items-center gap-2 text-sm font-extrabold text-[#1E293B]">
-                  <BarChart3 className="h-4 w-4 shrink-0 text-[#0369A1]" />
+                <span className="flex min-w-0 items-center gap-2 text-sm font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
+                  <BarChart3 className="h-4 w-4 shrink-0 text-[#0369A1] dark:text-sky-400" />
                   <span>Thống kê phân bổ FSRS-5 &amp; Dự báo 7 ngày tới</span>
                 </span>
-                <span className="inline-flex shrink-0 items-center gap-1 text-xs font-bold text-[#57534E]">
+                <span className="inline-flex shrink-0 items-center gap-1 text-xs font-bold text-[#57534E] dark:text-[#B5AEA4]">
                   {showAnalytics ? 'Thu gọn' : 'Xem biểu đồ'}
                   {showAnalytics ? (
                     <ChevronUp className="h-4 w-4" />
@@ -1405,7 +1418,7 @@ function SrsDashboardContent() {
                     <div className="grid grid-cols-1 gap-4 pt-4 pb-1 sm:gap-6 lg:grid-cols-[1fr_1.35fr]">
                       {/* State Breakdown */}
                       <div className="kf-card kf-shadow min-w-0 p-4 sm:p-6">
-                        <h2 className="text-base font-extrabold text-[#1E293B]">
+                        <h2 className="text-base font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
                           Phân bổ trạng thái FSRS-5
                         </h2>
                         <div className="mt-4 space-y-3">
@@ -1423,7 +1436,7 @@ function SrsDashboardContent() {
                             {
                               label: 'Review (Ôn tập định kỳ)',
                               value: stateBreakdown.review,
-                              color: 'bg-[#059669]',
+                              color: 'bg-[#059669] dark:bg-emerald-400',
                             },
                             {
                               label: 'Relearning (Học lại)',
@@ -1433,7 +1446,7 @@ function SrsDashboardContent() {
                             {
                               label: 'Leech (Hay quên)',
                               value: totalLeechesGlobal,
-                              color: 'bg-[#DC2626]',
+                              color: 'bg-[#DC2626] dark:bg-red-500',
                             },
                           ].map((row) => {
                             const total = Math.max(1, totalCardsGlobal);
@@ -1442,10 +1455,10 @@ function SrsDashboardContent() {
                             return (
                               <div key={row.label}>
                                 <div className="mb-1 flex justify-between gap-2 text-xs font-bold">
-                                  <span className="text-[#1E293B]">{row.label}</span>
-                                  <span className="shrink-0 text-[#57534E]">{row.value} thẻ</span>
+                                  <span className="text-[#1E293B] dark:text-[#F3EFE6]">{row.label}</span>
+                                  <span className="shrink-0 text-[#57534E] dark:text-[#B5AEA4]">{row.value} thẻ</span>
                                 </div>
-                                <div className="h-2.5 w-full overflow-hidden rounded-full border border-[#1E293B] bg-[#FCF9F0]">
+                                <div className="h-2.5 w-full overflow-hidden rounded-full border border-[#1E293B] bg-[#FCF9F0] dark:border-[#5C5349] dark:bg-[#26221E]">
                                   <div
                                     className={`h-full w-full origin-left transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${row.color}`}
                                     style={{ transform: `scaleX(${scaleX})` }}
@@ -1460,15 +1473,15 @@ function SrsDashboardContent() {
                       {/* 7-Day Forecast Bar Chart */}
                       <div className="kf-card kf-shadow min-w-0 p-4 sm:p-6">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <h2 className="flex items-center gap-2 text-base font-extrabold text-[#1E293B]">
-                            <BarChart3 className="h-4.5 w-4.5 shrink-0 text-[#0369A1]" />
+                          <h2 className="flex items-center gap-2 text-base font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
+                            <BarChart3 className="h-4.5 w-4.5 shrink-0 text-[#0369A1] dark:text-sky-400" />
                             <span>Dự báo khối lượng ôn tập 7 ngày tới</span>
                           </h2>
-                          <span className="text-xs font-bold text-[#57534E]">Fuzzing ±5%</span>
+                          <span className="text-xs font-bold text-[#57534E] dark:text-[#B5AEA4]">Fuzzing ±5%</span>
                         </div>
 
                         {forecast.length === 0 ? (
-                          <div className="mt-8 text-center text-sm text-[#57534E]">
+                          <div className="mt-8 text-center text-sm text-[#57534E] dark:text-[#B5AEA4]">
                             Chưa có lịch dự báo 7 ngày tới. Hãy ôn vài thẻ để kích hoạt lịch FSRS-5!
                           </div>
                         ) : (
@@ -1489,18 +1502,18 @@ function SrsDashboardContent() {
                                     key={day.date || idx}
                                     className="flex min-w-0 flex-1 flex-col items-center gap-1.5"
                                   >
-                                    <span className="text-xs font-extrabold text-[#1E293B]">
+                                    <span className="text-xs font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
                                       {val}
                                     </span>
-                                    <div className="flex h-32 w-full items-end rounded-t-lg border border-dashed border-[#E7E0CC] bg-[#FCF9F0] p-1">
+                                    <div className="flex h-32 w-full items-end rounded-t-lg border border-dashed border-[#E7E0CC] bg-[#FCF9F0] p-1 dark:border-[#36302A] dark:bg-[#26221E]">
                                       <div
-                                        className={`h-full w-full origin-bottom rounded-md border-[1.5px] border-[#1E293B] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+                                        className={`h-full w-full origin-bottom rounded-md border-[1.5px] border-[#1E293B] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none dark:border-[#5C5349] ${
                                           idx === 0 ? 'bg-[#FACC15]' : 'bg-[#38BDF8]'
                                         }`}
                                         style={{ transform: `scaleY(${scaleY})` }}
                                       />
                                     </div>
-                                    <span className="whitespace-nowrap text-[10px] font-bold text-[#57534E] sm:text-[11px]">
+                                    <span className="whitespace-nowrap text-[10px] font-bold text-[#57534E] sm:text-[11px] dark:text-[#B5AEA4]">
                                       {shortLabel}
                                     </span>
                                   </div>
@@ -1526,7 +1539,7 @@ function SrsDashboardContent() {
               <button
                 type="button"
                 onClick={() => navigateToDeck('')}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3.5 py-2 text-xs font-extrabold text-[#1E293B] shadow-[2px_2px_0_#1E293B] transition-[transform,background-color] duration-150 hover:-translate-y-0.5 hover:bg-[#FBF2D5] sm:min-h-0"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3.5 py-2 text-xs font-extrabold text-[#1E293B] shadow-[2px_2px_0_#1E293B] transition-[transform,background-color] duration-150 hover:-translate-y-0.5 hover:bg-[#FBF2D5] sm:min-h-0 dark:border-[#5C5349] dark:bg-[#1D1A17] dark:text-[#F3EFE6] dark:shadow-[2px_2px_0_#070605] dark:hover:bg-[#2F2A24]"
               >
                 <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
                 Quay lại danh sách Bộ thẻ
@@ -1534,13 +1547,13 @@ function SrsDashboardContent() {
             </div>
 
             {isDecksLoading ? (
-              <div className="kf-card kf-shadow mb-6 h-44 animate-pulse bg-[#FBF2D5]/70 p-6" />
+              <div className="kf-card kf-shadow mb-6 h-44 animate-pulse bg-[#FBF2D5]/70 p-6 dark:bg-[#2D2516]/75" />
             ) : !activeDeck ? (
-              <section className="kf-card kf-shadow bg-white p-6 text-center sm:p-8">
-                <h1 className="text-xl font-extrabold text-[#1E293B]">
+              <section className="kf-card kf-shadow bg-white p-6 text-center sm:p-8 dark:bg-[#1D1A17]">
+                <h1 className="text-xl font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
                   Không tìm thấy bộ thẻ này
                 </h1>
-                <p className="mt-1.5 text-sm text-[#57534E]">
+                <p className="mt-1.5 text-sm text-[#57534E] dark:text-[#B5AEA4]">
                   Bộ thẻ có thể đã được xóa hoặc đường dẫn không còn hợp lệ.
                 </p>
                 <button
@@ -1555,7 +1568,7 @@ function SrsDashboardContent() {
             ) : (
               <>
                 {/* Focused Deck Header Card */}
-                <section className="kf-card kf-shadow mb-6 min-w-0 bg-[#FBF2D5] p-4 sm:p-6">
+                <section className="kf-card kf-shadow mb-6 min-w-0 bg-[#FBF2D5] p-4 sm:p-6 dark:bg-[#2D2516]">
                   <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-start">
                     <div className="min-w-0 flex-1 space-y-3">
                       <div className="flex flex-wrap items-center gap-2">
@@ -1566,41 +1579,41 @@ function SrsDashboardContent() {
                         >
                           {formatDeckCategoryBadge(activeDeck).label}
                         </span>
-                        <span className="rounded-full border border-[#1E293B]/30 bg-white px-2.5 py-0.5 text-xs font-bold text-[#57534E]">
+                        <span className="rounded-full border border-[#1E293B]/30 bg-white px-2.5 py-0.5 text-xs font-bold text-[#57534E] dark:border-[#5C5349] dark:bg-[#1D1A17] dark:text-[#B5AEA4]">
                           Mục tiêu ghi nhớ: {Math.round((activeDeck.requestRetention ?? 0.9) * 100)}%
                         </span>
                         {(activeDeck.leechCount ?? 0) > 0 && (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-[#DC2626] bg-[#FEE2E2] px-2.5 py-0.5 text-xs font-extrabold text-[#991B1B]">
+                          <span className="inline-flex items-center gap-1 rounded-full border border-[#DC2626] bg-[#FEE2E2] px-2.5 py-0.5 text-xs font-extrabold text-[#991B1B] dark:border-red-700/60 dark:bg-red-950/50 dark:text-red-300">
                             <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                             {activeDeck.leechCount} thẻ hay quên
                           </span>
                         )}
                       </div>
 
-                      <h1 className="break-words text-xl font-extrabold tracking-tight text-[#1E293B] sm:text-3xl">
+                      <h1 className="break-words text-xl font-extrabold tracking-tight text-[#1E293B] sm:text-3xl dark:text-[#F3EFE6]">
                         {activeDeck.name}
                       </h1>
 
                       <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                        <span className="rounded-lg border border-[#1E293B]/30 bg-white px-2.5 py-1 text-xs font-extrabold text-[#1E293B] sm:px-3">
+                        <span className="rounded-lg border border-[#1E293B]/30 bg-white px-2.5 py-1 text-xs font-extrabold text-[#1E293B] sm:px-3 dark:border-[#5C5349] dark:bg-[#1D1A17] dark:text-[#F3EFE6]">
                           Tổng {activeDeck.cardCount ?? 0} thẻ
                         </span>
                         <span
                           className={`rounded-lg border px-2.5 py-1 text-xs font-extrabold sm:px-3 ${
                             (activeDeck.dueCount ?? 0) > 0
-                              ? 'border-[#1E293B] bg-[#FACC15] text-[#1E293B]'
-                              : 'border-[#059669]/40 bg-[#D1FAE5] text-[#065F46]'
+                              ? 'border-[#1E293B] bg-[#FACC15] text-[#1E293B] dark:border-[#5C5349]'
+                              : 'border-[#059669]/40 bg-[#D1FAE5] text-[#065F46] dark:border-emerald-700/60 dark:bg-emerald-950/50 dark:text-emerald-300'
                           }`}
                         >
                           {activeDeck.dueCount ?? 0} cần ôn
                         </span>
-                        <span className="rounded-lg border border-[#1E293B]/20 bg-[#E0F2FE] px-2.5 py-1 text-xs font-bold text-[#075985]">
+                        <span className="rounded-lg border border-[#1E293B]/20 bg-[#E0F2FE] px-2.5 py-1 text-xs font-bold text-[#075985] dark:border-sky-700/60 dark:bg-sky-950/50 dark:text-sky-300">
                           Mới: {activeDeck.newCount ?? 0}
                         </span>
-                        <span className="rounded-lg border border-[#1E293B]/20 bg-[#FEF3C7] px-2.5 py-1 text-xs font-bold text-[#92400E]">
+                        <span className="rounded-lg border border-[#1E293B]/20 bg-[#FEF3C7] px-2.5 py-1 text-xs font-bold text-[#92400E] dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-300">
                           Đang học: {activeDeck.learningCount ?? 0}
                         </span>
-                        <span className="rounded-lg border border-[#1E293B]/20 bg-[#D1FAE5] px-2.5 py-1 text-xs font-bold text-[#065F46]">
+                        <span className="rounded-lg border border-[#1E293B]/20 bg-[#D1FAE5] px-2.5 py-1 text-xs font-bold text-[#065F46] dark:border-emerald-700/60 dark:bg-emerald-950/50 dark:text-emerald-300">
                           Ôn tập: {activeDeck.reviewCount ?? 0}
                         </span>
                       </div>
@@ -1625,7 +1638,7 @@ function SrsDashboardContent() {
                       <button
                         type="button"
                         onClick={() => openRenameDeckModal(activeDeck)}
-                        className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border-[1.25px] border-[#1E293B] bg-white px-3 py-2.5 text-xs font-extrabold text-[#1E293B] transition-[background-color] duration-150 hover:bg-[#FEF9E7] sm:min-h-[40px] sm:flex-none"
+                        className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border-[1.25px] border-[#1E293B] bg-white px-3 py-2.5 text-xs font-extrabold text-[#1E293B] transition-[background-color] duration-150 hover:bg-[#FEF9E7] sm:min-h-[40px] sm:flex-none dark:border-[#5C5349] dark:bg-[#1D1A17] dark:text-[#F3EFE6] dark:hover:bg-[#2F2A24]"
                       >
                         <Pencil className="h-3.5 w-3.5 shrink-0" />
                         Đổi tên
@@ -1641,8 +1654,8 @@ function SrsDashboardContent() {
                         }
                         className={`inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border-[1.25px] px-3 py-2.5 text-xs font-extrabold transition-[background-color] duration-150 sm:min-h-[40px] sm:flex-none ${
                           activeDeck.isDefault
-                            ? 'cursor-not-allowed border-[#E7E0CC] bg-white/60 text-[#A8A29E]'
-                            : 'border-[#DC2626] bg-white text-[#DC2626] hover:bg-[#FEE2E2]'
+                            ? 'cursor-not-allowed border-[#E7E0CC] bg-white/60 text-[#A8A29E] dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#5C5349]'
+                            : 'border-[#DC2626] bg-white text-[#DC2626] hover:bg-[#FEE2E2] dark:border-red-700/60 dark:bg-[#1D1A17] dark:text-red-400 dark:hover:bg-red-950/60'
                         }`}
                       >
                         <Trash2 className="h-3.5 w-3.5 shrink-0" />
@@ -1654,7 +1667,7 @@ function SrsDashboardContent() {
 
                 {/* Deck Cards Table/List Section (ONLY cards in THIS deck!) */}
                 <section className="kf-card kf-shadow min-w-0 overflow-hidden">
-                  <div className="space-y-3 border-b-[1.5px] border-[#1E293B] bg-[#FEF9E7] p-4 sm:p-5">
+                  <div className="space-y-3 border-b-[1.5px] border-[#1E293B] bg-[#FEF9E7] p-4 sm:p-5 dark:border-[#5C5349] dark:bg-[#2D2516]">
                     <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center">
                       {/* Inside-deck filter pills */}
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -1676,14 +1689,14 @@ function SrsDashboardContent() {
                               key={tabId}
                               type="button"
                               onClick={() => setDeckCardFilter(tabId)}
-                              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-[background-color,color,box-shadow] duration-150 sm:min-h-0 ${
+                              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-[background-color,color,box-shadow] duration-150 sm:min-h-0 dark:border-[#5C5349] ${
                                 active
                                   ? isLeechTab
-                                    ? 'bg-[#DC2626] text-white shadow-[2px_2px_0_#1E293B]'
-                                    : 'bg-[#1E293B] text-white shadow-[2px_2px_0_#FACC15]'
+                                    ? 'bg-[#DC2626] text-white shadow-[2px_2px_0_#1E293B] dark:border-red-500 dark:shadow-[2px_2px_0_#070605]'
+                                    : 'bg-[#1E293B] text-white shadow-[2px_2px_0_#FACC15] dark:border-[#F3EFE6] dark:bg-[#F3EFE6] dark:text-[#141210]'
                                   : isLeechTab && (count ?? 0) > 0
-                                    ? 'bg-[#FEE2E2] text-[#991B1B] hover:bg-[#FECACA]'
-                                    : 'bg-white text-[#1E293B] hover:bg-[#FBF2D5]'
+                                    ? 'bg-[#FEE2E2] text-[#991B1B] hover:bg-[#FECACA] dark:border-red-700/60 dark:bg-red-950/50 dark:text-red-300 dark:hover:bg-red-950/70'
+                                    : 'bg-white text-[#1E293B] hover:bg-[#FBF2D5] dark:bg-[#1D1A17] dark:text-[#F3EFE6] dark:hover:bg-[#2F2A24]'
                               }`}
                             >
                               {isLeechTab && <AlertTriangle className="h-3.5 w-3.5 shrink-0" />}
@@ -1697,7 +1710,7 @@ function SrsDashboardContent() {
                                         : 'bg-[#FACC15] text-[#1E293B]'
                                       : isLeechTab && count > 0
                                         ? 'bg-[#DC2626] text-white'
-                                        : 'bg-[#FBF2D5] text-[#57534E]'
+                                        : 'bg-[#FBF2D5] text-[#57534E] dark:bg-[#26221E] dark:text-[#B5AEA4]'
                                   }`}
                                 >
                                   {count}
@@ -1710,7 +1723,7 @@ function SrsDashboardContent() {
 
                       {/* IME-safe search bar inside deck */}
                       <div className="relative w-full min-w-0 lg:w-72">
-                        <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#57534E]" />
+                        <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#57534E] dark:text-[#B5AEA4]" />
                         <input
                           type="search"
                           value={deckCardSearch}
@@ -1718,20 +1731,20 @@ function SrsDashboardContent() {
                           {...imeProps}
                           placeholder="Tìm thẻ trong bộ này..."
                           aria-label="Tìm thẻ trong bộ thẻ này"
-                          className="min-h-[44px] w-full rounded-xl border-[1.5px] border-[#1E293B] bg-white py-2 pr-3 pl-9 text-base font-semibold text-[#1E293B] outline-none focus:ring-2 focus:ring-[#FACC15] sm:min-h-0 sm:text-xs"
+                          className="min-h-[44px] w-full rounded-xl border-[1.5px] border-[#1E293B] bg-white py-2 pr-3 pl-9 text-base font-semibold text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:ring-2 focus:ring-[#FACC15] sm:min-h-0 sm:text-xs dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:placeholder:text-[#8E867B]"
                         />
                       </div>
                     </div>
 
                     {selectedTag && (
-                      <div className="flex flex-wrap items-center gap-2 border-t border-[#E7E0CC] pt-2.5">
-                        <span className="text-[11px] font-bold text-[#57534E]">
+                      <div className="flex flex-wrap items-center gap-2 border-t border-[#E7E0CC] pt-2.5 dark:border-[#5C5349]/40">
+                        <span className="text-[11px] font-bold text-[#57534E] dark:text-[#B5AEA4]">
                           Đang lọc theo nhãn:
                         </span>
                         <button
                           type="button"
                           onClick={() => setSelectedTag('')}
-                          className="inline-flex items-center gap-1 rounded-full border border-[#1E293B] bg-[#E0F2FE] px-2.5 py-0.5 text-[11px] font-extrabold text-[#075985] transition-[background-color] duration-150 hover:bg-[#BAE6FD]"
+                          className="inline-flex items-center gap-1 rounded-full border border-[#1E293B] bg-[#E0F2FE] px-2.5 py-0.5 text-[11px] font-extrabold text-[#075985] transition-[background-color] duration-150 hover:bg-[#BAE6FD] dark:border-sky-700/60 dark:bg-sky-950/50 dark:text-sky-300 dark:hover:bg-sky-900/60"
                         >
                           <Tag className="h-3 w-3 shrink-0" />
                           <span>#{selectedTag}</span>
@@ -1741,8 +1754,8 @@ function SrsDashboardContent() {
                     )}
 
                     {deckCardFilter === 'leech' && (
-                      <div className="flex items-start gap-2 rounded-xl border border-[#DC2626]/40 bg-[#FEE2E2]/65 px-3.5 py-2.5 text-xs font-semibold text-[#991B1B] sm:items-center">
-                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#DC2626] sm:mt-0" />
+                      <div className="flex items-start gap-2 rounded-xl border border-[#DC2626]/40 bg-[#FEE2E2]/65 px-3.5 py-2.5 text-xs font-semibold text-[#991B1B] sm:items-center dark:border-red-700/60 dark:bg-red-950/50 dark:text-red-300">
+                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#DC2626] sm:mt-0 dark:text-red-400" />
                         <span>
                           Các thẻ quên từ <strong>8 lần trở lên (Leech)</strong> dễ gây mệt khi ôn.
                           Hãy bổ sung câu ví dụ hoặc bấm{' '}
@@ -1813,17 +1826,17 @@ function SrsDashboardContent() {
 
 function SrsPageFallback() {
   return (
-    <div className="min-h-screen overflow-x-clip bg-[#FCF9F0] text-[#1E293B]">
+    <div className="min-h-screen overflow-x-clip bg-[#FCF9F0] text-[#1E293B] dark:bg-[#141210] dark:text-[#F3EFE6]">
       <main className="mx-auto w-full max-w-6xl min-w-0 px-4 py-6 sm:px-6 sm:py-8">
-        <div className="kf-card kf-shadow mb-6 min-h-[280px] bg-[#FBF2D5] p-4 sm:p-7">
-          <div className="h-6 w-52 rounded-full bg-[#FACC15]/50" />
-          <div className="mt-3 h-8 w-64 rounded-xl bg-white/70" />
-          <div className="mt-2 h-4 w-96 max-w-full rounded-lg bg-white/60" />
-          <div className="mt-6 grid grid-cols-2 gap-3 border-t border-[#E7E0CC] pt-5 lg:grid-cols-4">
+        <div className="kf-card kf-shadow mb-6 min-h-[280px] bg-[#FBF2D5] p-4 sm:p-7 dark:bg-[#2D2516]">
+          <div className="h-6 w-52 rounded-full bg-[#FACC15]/50 dark:bg-[#FACC15]/35" />
+          <div className="mt-3 h-8 w-64 rounded-xl bg-white/70 dark:bg-[#2F2A24]" />
+          <div className="mt-2 h-4 w-96 max-w-full rounded-lg bg-white/60 dark:bg-[#26221E]" />
+          <div className="mt-6 grid grid-cols-2 gap-3 border-t border-[#E7E0CC] pt-5 lg:grid-cols-4 dark:border-[#5C5349]/40">
             {[1, 2, 3, 4].map((i) => (
               <div
                 key={i}
-                className="h-[72px] rounded-xl border-[1.5px] border-[#1E293B]/20 bg-white/85"
+                className="h-[72px] rounded-xl border-[1.5px] border-[#1E293B]/20 bg-white/85 dark:border-[#36302A] dark:bg-[#1D1A17]"
               />
             ))}
           </div>
@@ -1833,17 +1846,17 @@ function SrsPageFallback() {
             {[1, 2, 3, 4, 5].map((i) => (
               <div
                 key={i}
-                className="h-9 w-24 rounded-xl border-[1.5px] border-[#1E293B]/15 bg-white"
+                className="h-9 w-24 rounded-xl border-[1.5px] border-[#1E293B]/15 bg-white dark:border-[#36302A] dark:bg-[#1D1A17]"
               />
             ))}
           </div>
-          <div className="h-9 w-60 rounded-xl border-[1.5px] border-[#1E293B]/15 bg-white" />
+          <div className="h-9 w-60 rounded-xl border-[1.5px] border-[#1E293B]/15 bg-white dark:border-[#36302A] dark:bg-[#1D1A17]" />
         </div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {[1, 2, 3].map((i) => (
             <div
               key={i}
-              className="h-[260px] rounded-2xl border-[1.5px] border-[#1E293B]/15 bg-white p-5"
+              className="h-[260px] rounded-2xl border-[1.5px] border-[#1E293B]/15 bg-white p-5 dark:border-[#36302A] dark:bg-[#1D1A17]"
             />
           ))}
         </div>

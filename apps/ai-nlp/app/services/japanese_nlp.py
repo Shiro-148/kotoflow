@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import threading
 from typing import Any
 
 import jaconv
@@ -102,9 +103,23 @@ POS_MAP = {
 
 class JapaneseNlpService:
     def __init__(self) -> None:
-        dict_obj = dictionary.Dictionary(dict="core")
-        self._tokenizer = dict_obj.tokenizer() if hasattr(dict_obj, "tokenizer") else dict_obj.create()
+        self._dictionary = dictionary.Dictionary(dict="core")
+        self._local = threading.local()
         self._mode_c = tokenizer.Tokenizer.SplitMode.C
+        # Warm up a tokenizer on the initializing thread so dictionary errors fail fast.
+        self._get_tokenizer()
+
+    def _get_tokenizer(self) -> Any:
+        """Return a thread-local SudachiPy Tokenizer backed by the shared read-only dictionary."""
+        tok = getattr(self._local, "tokenizer", None)
+        if tok is None:
+            tok = (
+                self._dictionary.tokenizer()
+                if hasattr(self._dictionary, "tokenizer")
+                else self._dictionary.create()
+            )
+            self._local.tokenizer = tok
+        return tok
 
     @staticmethod
     def _has_kanji(text: str) -> bool:
@@ -294,8 +309,9 @@ class JapaneseNlpService:
         sentences_out: list[dict[str, Any]] = []
         total_words = 0
 
+        tok = self._get_tokenizer()
         for idx, (speaker, sentence) in enumerate(segmented):
-            morphemes = self._tokenizer.tokenize(sentence, self._mode_c)
+            morphemes = tok.tokenize(sentence, self._mode_c)
             tokens_out: list[dict[str, Any]] = []
             for m in morphemes:
                 surface = m.surface()
@@ -488,7 +504,8 @@ class JapaneseNlpService:
             }
 
         # Pass 1: Analyze normalized surface
-        raw_morphemes = list(self._tokenizer.tokenize(surface, self._mode_c))
+        tok = self._get_tokenizer()
+        raw_morphemes = list(tok.tokenize(surface, self._mode_c))
         morphemes = [
             m
             for m in raw_morphemes
@@ -523,7 +540,7 @@ class JapaneseNlpService:
             lemma_reading = JUKUJIKUN_READINGS[lemma]
             ruby_segments = self.align_furigana(lemma, lemma_reading)
         else:
-            lemma_morphemes = list(self._tokenizer.tokenize(lemma, self._mode_c))
+            lemma_morphemes = list(tok.tokenize(lemma, self._mode_c))
             lemma_reading_parts: list[str] = []
             ruby_segments = []
             for lm in lemma_morphemes:

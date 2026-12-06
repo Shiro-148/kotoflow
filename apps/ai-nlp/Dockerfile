@@ -44,8 +44,8 @@ RUN groupadd --system --gid 1001 appuser \
 
 WORKDIR /app
 
-COPY --from=builder --chown=appuser:appuser /opt/venv /opt/venv
-COPY --chown=appuser:appuser app ./app
+COPY --from=builder /opt/venv /opt/venv
+COPY app ./app
 
 USER appuser
 

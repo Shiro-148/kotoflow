@@ -74,6 +74,7 @@ model UserProfile {
   longestStreak     Int       @default(0) @map("longest_streak")
   streakFreezeCount Int       @default(1) @map("streak_freeze_count") @db.SmallInt
   lastStudyDate     DateTime? @map("last_study_date") @db.Date
+  assistantConfig   Json?     @map("assistant_config")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 

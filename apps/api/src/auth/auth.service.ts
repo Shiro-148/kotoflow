@@ -1,16 +1,22 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import type { AssistantConfig } from '@kotoflow/shared-types';
 import * as bcrypt from 'bcryptjs';
 import { createHash, randomBytes, randomUUID } from 'crypto';
 import { ApiException } from '../common/http-exception.filter';
 import { PrismaService } from '../prisma/prisma.service';
+import { normalizeStoredAssistantConfig } from '../users/users.service';
 import { getJwtAccessSecret } from './auth-secrets';
 import type { JwtPayload } from './auth.types';
 import type { LoginDto, RegisterDto } from './dto/auth.dto';
 
 const REFRESH_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 const MAX_FAILED_ATTEMPTS = 5;
-const LOCK_DURATION_MS = 15 * 60 * 1000; // 15 minutes
+const LOCK_DURATION_SECONDS = 15 * 60; // 15 minutes
+const INVALID_CREDENTIALS_MESSAGE = 'Email hoặc mật khẩu không đúng';
+// Valid cost-10 bcrypt hash used for constant-time comparison when account is absent
+const DUMMY_BCRYPT_HASH =
+  '$2b$10$ADsl24aUsa0ze1kP.6CXVeH53ahh9L15yqcajQElneLiyUPIqQ5gO';
 
 export interface AuthUserSummary {
   id: string;
@@ -24,6 +30,7 @@ export interface AuthUserSummary {
   dailyXpGoal: number;
   furiganaMode: string;
   timezone: string;
+  assistantConfig: AssistantConfig | null;
   totalXp: number;
   currentStreak: number;
   longestStreak: number;
@@ -99,17 +106,19 @@ export class AuthService {
     });
 
     if (!user || !user.passwordHash) {
+      await bcrypt.compare(dto.password, DUMMY_BCRYPT_HASH);
       throw new ApiException(
         'AUTH_001',
-        'Email hoặc mật khẩu không chính xác',
+        INVALID_CREDENTIALS_MESSAGE,
         HttpStatus.UNAUTHORIZED,
       );
     }
 
     if (!user.isActive) {
+      await bcrypt.compare(dto.password, user.passwordHash);
       throw new ApiException(
         'AUTH_001',
-        'Tài khoản đã bị vô hiệu hóa',
+        INVALID_CREDENTIALS_MESSAGE,
         HttpStatus.UNAUTHORIZED,
       );
     }
@@ -126,40 +135,70 @@ export class AuthService {
 
     const valid = await bcrypt.compare(dto.password, user.passwordHash);
     if (!valid) {
-      const nextAttempts = user.failedLoginAttempts + 1;
-      const shouldLock = nextAttempts >= MAX_FAILED_ATTEMPTS;
-      const lockedUntil = shouldLock ? new Date(now.getTime() + LOCK_DURATION_MS) : null;
+      const updatedRows = await this.prisma.$queryRaw<
+        Array<{ locked_until: Date | null }>
+      >`
+        UPDATE users
+        SET
+          failed_login_attempts = CASE
+            WHEN locked_until IS NOT NULL AND locked_until > NOW() THEN failed_login_attempts
+            WHEN (CASE WHEN locked_until IS NOT NULL AND locked_until <= NOW() THEN 1 ELSE failed_login_attempts + 1 END) >= ${MAX_FAILED_ATTEMPTS}::int THEN 0
+            ELSE (CASE WHEN locked_until IS NOT NULL AND locked_until <= NOW() THEN 1 ELSE failed_login_attempts + 1 END)
+          END,
+          locked_until = CASE
+            WHEN locked_until IS NOT NULL AND locked_until > NOW() THEN locked_until
+            WHEN (CASE WHEN locked_until IS NOT NULL AND locked_until <= NOW() THEN 1 ELSE failed_login_attempts + 1 END) >= ${MAX_FAILED_ATTEMPTS}::int
+              THEN NOW() + (${LOCK_DURATION_SECONDS}::int * INTERVAL '1 second')
+            ELSE NULL
+          END,
+          updated_at = NOW()
+        WHERE id = ${user.id}::uuid
+        RETURNING locked_until
+      `;
 
-      await this.prisma.user.update({
-        where: { id: user.id },
-        data: {
-          failedLoginAttempts: shouldLock ? 0 : nextAttempts,
-          lockedUntil,
-        },
-      });
-
-      if (shouldLock) {
+      const updatedLockedUntil = updatedRows[0]?.locked_until ?? null;
+      if (updatedLockedUntil && updatedLockedUntil > new Date()) {
         throw new ApiException(
           'AUTH_004',
           'Tài khoản tạm khóa do đăng nhập sai nhiều lần. Vui lòng thử lại sau 15 phút.',
           HttpStatus.LOCKED,
-          { lockedUntil: lockedUntil!.toISOString() },
+          { lockedUntil: updatedLockedUntil.toISOString() },
         );
       }
 
       throw new ApiException(
         'AUTH_001',
-        'Email hoặc mật khẩu không chính xác',
+        INVALID_CREDENTIALS_MESSAGE,
         HttpStatus.UNAUTHORIZED,
-        { remainingAttempts: MAX_FAILED_ATTEMPTS - nextAttempts },
       );
     }
 
-    if (user.failedLoginAttempts > 0 || user.lockedUntil) {
-      await this.prisma.user.update({
+    const clearedCount = await this.prisma.$executeRaw`
+      UPDATE users
+      SET failed_login_attempts = 0, locked_until = NULL, updated_at = NOW()
+      WHERE id = ${user.id}::uuid
+        AND is_active = true
+        AND (locked_until IS NULL OR locked_until <= NOW())
+    `;
+
+    if (clearedCount === 0) {
+      const rechecked = await this.prisma.user.findUnique({
         where: { id: user.id },
-        data: { failedLoginAttempts: 0, lockedUntil: null },
+        select: { isActive: true, lockedUntil: true },
       });
+      if (rechecked?.isActive && rechecked.lockedUntil && rechecked.lockedUntil > new Date()) {
+        throw new ApiException(
+          'AUTH_004',
+          'Tài khoản tạm khóa do đăng nhập sai nhiều lần. Vui lòng thử lại sau 15 phút.',
+          HttpStatus.LOCKED,
+          { lockedUntil: rechecked.lockedUntil.toISOString() },
+        );
+      }
+      throw new ApiException(
+        'AUTH_001',
+        INVALID_CREDENTIALS_MESSAGE,
+        HttpStatus.UNAUTHORIZED,
+      );
     }
 
     // Ensure profile & default deck exist (defensive for seeded accounts)
@@ -333,6 +372,7 @@ export class AuthService {
     return this.jwtService.signAsync(payload, {
       secret: getJwtAccessSecret(),
       expiresIn: '15m',
+      algorithm: 'HS256',
     });
   }
 
@@ -357,6 +397,7 @@ export class AuthService {
       dailyXpGoal: number;
       furiganaMode: string;
       timezone: string;
+      assistantConfig?: unknown;
       totalXp: number;
       currentStreak: number;
       longestStreak: number;
@@ -376,6 +417,7 @@ export class AuthService {
       dailyXpGoal: p?.dailyXpGoal ?? 50,
       furiganaMode: p?.furiganaMode ?? 'above_level',
       timezone: p?.timezone ?? 'Asia/Ho_Chi_Minh',
+      assistantConfig: normalizeStoredAssistantConfig(p?.assistantConfig),
       totalXp: p?.totalXp ?? 0,
       currentStreak: p?.currentStreak ?? 0,
       longestStreak: p?.longestStreak ?? 0,

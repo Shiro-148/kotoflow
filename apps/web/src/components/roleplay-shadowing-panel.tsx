@@ -198,12 +198,24 @@ function getSuggestionToneMeta(item: AiSuggestedReplyDto): { label: string; styl
     (tone === 'basic' ? 'Cơ bản' : tone === 'polite' ? 'Lịch sự' : 'Mở rộng');
 
   if (tone === 'basic') {
-    return { label, style: 'bg-[#E0F2FE] text-[#075985] border-[#1E293B]' };
+    return {
+      label,
+      style:
+        'bg-[#E0F2FE] text-[#075985] border-[#1E293B] dark:border-sky-700/60 dark:bg-sky-950/50 dark:text-sky-300',
+    };
   }
   if (tone === 'polite') {
-    return { label, style: 'bg-[#FEF3C7] text-[#92400E] border-[#1E293B]' };
+    return {
+      label,
+      style:
+        'bg-[#FEF3C7] text-[#92400E] border-[#1E293B] dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-300',
+    };
   }
-  return { label, style: 'bg-[#FFE4E6] text-[#9F1239] border-[#1E293B]' };
+  return {
+    label,
+    style:
+      'bg-[#FFE4E6] text-[#9F1239] border-[#1E293B] dark:border-red-700/60 dark:bg-red-950/50 dark:text-red-300',
+  };
 }
 
 function getSessionDisplayTitle(session: AiSessionDto, scenarios: AiScenarioDto[]): string {
@@ -253,21 +265,25 @@ const RoleplayScenarioCard = memo(function RoleplayScenarioCard({
   const previewKey = `starter-${sc.code}`;
 
   return (
-    <article className="kf-cv-card kf-card-interactive flex min-w-0 flex-col justify-between rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] p-4 hover:bg-white hover:shadow-[3px_3px_0_#1E293B]">
+    <article className="kf-cv-card kf-card-interactive flex min-w-0 flex-col justify-between rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] p-4 hover:bg-white hover:shadow-[3px_3px_0_#1E293B] dark:border-[#5C5349] dark:bg-[#26221E] dark:hover:bg-[#2F2A24] dark:hover:shadow-[3px_3px_0_#070605]">
       <div className="min-w-0">
         <div className="flex items-center justify-between gap-2">
           <JlptBadge level={sc.jlptLevel} prefix="JLPT " className="shrink-0" />
-          <span className="min-w-0 truncate text-[11px] font-bold text-[#92400E]">
+          <span className="min-w-0 truncate text-[11px] font-bold text-[#92400E] dark:text-amber-300">
             {sc.persona}
           </span>
         </div>
-        <h3 className="mt-2.5 break-words text-base font-extrabold text-[#1E293B]">{sc.title}</h3>
-        <p className="mt-1 break-words text-xs leading-relaxed text-[#57534E]">
+        <h3 className="mt-2.5 break-words text-base font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
+          {sc.title}
+        </h3>
+        <p className="mt-1 break-words text-xs leading-relaxed text-[#57534E] dark:text-[#B5AEA4]">
           {sc.descriptionVi}
         </p>
-        <div className="mt-3 rounded-xl border border-[#E7E0CC] bg-white px-3 py-2 text-xs">
+        <div className="mt-3 rounded-xl border border-[#E7E0CC] bg-white px-3 py-2 text-xs dark:border-[#36302A] dark:bg-[#1D1A17]">
           <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0 break-words font-bold text-[#1E293B]">{sc.starterJp}</div>
+            <div className="min-w-0 break-words font-bold text-[#1E293B] dark:text-[#F3EFE6]">
+              {sc.starterJp}
+            </div>
             {ttsSupported && (
               <button
                 type="button"
@@ -276,8 +292,8 @@ const RoleplayScenarioCard = memo(function RoleplayScenarioCard({
                 aria-label="Nghe thử câu mở đầu"
                 className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition-colors duration-150 ${
                   isSpeakingPreview
-                    ? 'border-[#1E293B] bg-[#FACC15] text-[#1E293B]'
-                    : 'border-[#1E293B]/25 bg-[#FCF9F0] text-[#57534E] hover:border-[#1E293B] hover:bg-[#FEF3C7] hover:text-[#1E293B]'
+                    ? 'border-[#1E293B] bg-[#FACC15] text-[#1E293B] dark:border-[#5C5349]'
+                    : 'border-[#1E293B]/25 bg-[#FCF9F0] text-[#57534E] hover:border-[#1E293B] hover:bg-[#FEF3C7] hover:text-[#1E293B] dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#B5AEA4] dark:hover:border-[#FACC15] dark:hover:bg-[#2D2516] dark:hover:text-[#FACC15]'
                 }`}
               >
                 <Volume2 className="h-3.5 w-3.5" />
@@ -285,7 +301,9 @@ const RoleplayScenarioCard = memo(function RoleplayScenarioCard({
             )}
           </div>
           {sc.starterVi && (
-            <div className="mt-0.5 break-words text-[11px] text-[#57534E]">{sc.starterVi}</div>
+            <div className="mt-0.5 break-words text-[11px] text-[#57534E] dark:text-[#B5AEA4]">
+              {sc.starterVi}
+            </div>
           )}
         </div>
       </div>
@@ -379,8 +397,10 @@ const RoleplayMessageBubble = memo(function RoleplayMessageBubble({
   return (
     <div className={`flex gap-2 sm:gap-3 ${isUser ? 'flex-row-reverse' : 'flex-row'}`}>
       <div
-        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-xl border-[1.5px] border-[#1E293B] sm:h-8 sm:w-8 ${
-          isUser ? 'bg-[#1E293B] text-white' : 'bg-[#FACC15] text-[#1E293B]'
+        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-xl border-[1.5px] border-[#1E293B] sm:h-8 sm:w-8 dark:border-[#5C5349] ${
+          isUser
+            ? 'bg-[#1E293B] text-white dark:bg-[#F3EFE6] dark:text-[#141210]'
+            : 'bg-[#FACC15] text-[#1E293B]'
         }`}
       >
         {isUser ? (
@@ -393,8 +413,8 @@ const RoleplayMessageBubble = memo(function RoleplayMessageBubble({
       <div
         className={`min-w-0 max-w-[92%] break-words rounded-2xl border-[1.5px] border-[#1E293B] px-3 py-2.5 sm:max-w-[82%] sm:px-4 sm:py-3 ${
           isUser
-            ? 'bg-[#1E293B] text-white'
-            : 'bg-white text-[#1E293B] shadow-[2px_2px_0_#1E293B]'
+            ? 'bg-[#1E293B] text-white dark:border-[#FACC15]/60 dark:bg-[#2D2516] dark:text-[#F3EFE6]'
+            : 'bg-white text-[#1E293B] shadow-[2px_2px_0_#1E293B] dark:border-[#5C5349] dark:bg-[#1D1A17] dark:text-[#F3EFE6] dark:shadow-[2px_2px_0_#070605]'
         }`}
       >
         <div className="break-words text-[15px] font-semibold leading-relaxed">
@@ -419,13 +439,13 @@ const RoleplayMessageBubble = memo(function RoleplayMessageBubble({
         </div>
 
         {!isUser && showTranslations && textVi && (
-          <p className="mt-2 break-words border-t border-[#EFE8D5] pt-2 text-xs font-medium text-[#57534E]">
+          <p className="mt-2 break-words border-t border-[#EFE8D5] pt-2 text-xs font-medium text-[#57534E] dark:border-[#36302A] dark:text-[#B5AEA4]">
             {textVi}
           </p>
         )}
 
         {!isUser && textJp && (
-          <div className="mt-2.5 space-y-2 border-t border-[#EFE8D5]/70 pt-2">
+          <div className="mt-2.5 space-y-2 border-t border-[#EFE8D5]/70 pt-2 dark:border-[#36302A]">
             <div className="flex flex-wrap items-center gap-1.5">
               {/* 1. Nghe mẫu (TTS) */}
               <button
@@ -439,8 +459,8 @@ const RoleplayMessageBubble = memo(function RoleplayMessageBubble({
                 }
                 className={`inline-flex min-h-[34px] items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-extrabold transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-0 sm:py-1 ${
                   isSpeakingThis
-                    ? 'border-[#1E293B] bg-[#FACC15] text-[#1E293B]'
-                    : 'border-[#1E293B]/35 bg-[#E0F2FE] text-[#075985] hover:border-[#1E293B] hover:bg-[#BAE6FD]'
+                    ? 'border-[#1E293B] bg-[#FACC15] text-[#1E293B] dark:border-[#5C5349]'
+                    : 'border-[#1E293B]/35 bg-[#E0F2FE] text-[#075985] hover:border-[#1E293B] hover:bg-[#BAE6FD] dark:border-sky-700/60 dark:bg-sky-950/50 dark:text-sky-300 dark:hover:border-sky-500 dark:hover:bg-sky-900/60'
                 }`}
               >
                 {isSpeakingThis ? (
@@ -470,13 +490,13 @@ const RoleplayMessageBubble = memo(function RoleplayMessageBubble({
                 }
                 className={`inline-flex min-h-[34px] items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-extrabold transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-0 sm:py-1 ${
                   isRecordingThis
-                    ? 'border-[#1E293B] bg-[#DC2626] text-white'
-                    : 'border-[#1E293B]/35 bg-white text-[#1E293B] hover:border-[#1E293B] hover:bg-[#FEE2E2]'
+                    ? 'border-[#1E293B] bg-[#DC2626] text-white dark:border-red-500'
+                    : 'border-[#1E293B]/35 bg-white text-[#1E293B] hover:border-[#1E293B] hover:bg-[#FEE2E2] dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:hover:border-red-700/60 dark:hover:bg-red-950/50 dark:hover:text-red-300'
                 }`}
               >
                 {micDisabled ? (
                   <>
-                    <MicOff className="h-3 w-3 text-[#57534E]" />
+                    <MicOff className="h-3 w-3 text-[#57534E] dark:text-[#8E867B]" />
                     Nhại giọng
                   </>
                 ) : isRecordingThis ? (
@@ -486,7 +506,7 @@ const RoleplayMessageBubble = memo(function RoleplayMessageBubble({
                   </>
                 ) : (
                   <>
-                    <Mic className="h-3 w-3 text-[#DC2626]" />
+                    <Mic className="h-3 w-3 text-[#DC2626] dark:text-red-400" />
                     {recording ? 'Ghi lại' : 'Nhại giọng'}
                   </>
                 )}
@@ -495,7 +515,7 @@ const RoleplayMessageBubble = memo(function RoleplayMessageBubble({
               {/* Mini Live Waveform while recording this message (DOM-ref scaleY in rAF — 0 renders/sec) */}
               {isRecordingThis && (
                 <div
-                  className="inline-flex h-6 items-end gap-[2px] overflow-hidden rounded-md border border-[#DC2626]/40 bg-[#FEE2E2] px-1.5 py-0.5"
+                  className="inline-flex h-6 items-end gap-[2px] overflow-hidden rounded-md border border-[#DC2626]/40 bg-[#FEE2E2] px-1.5 py-0.5 dark:border-red-700/60 dark:bg-red-950/60"
                   aria-label="Đang thu âm nhại giọng"
                 >
                   {DEFAULT_WAVEFORM.map((baseHeight, idx) => (
@@ -504,7 +524,7 @@ const RoleplayMessageBubble = memo(function RoleplayMessageBubble({
                       ref={(el) => {
                         waveformBarRefs.current[idx] = el;
                       }}
-                      className="h-full w-[2.5px] origin-bottom rounded-full bg-[#DC2626] will-change-transform"
+                      className="h-full w-[2.5px] origin-bottom rounded-full bg-[#DC2626] will-change-transform dark:bg-red-400"
                       style={{ transform: `scaleY(${(baseHeight / 100).toFixed(3)})` }}
                     />
                   ))}
@@ -519,8 +539,8 @@ const RoleplayMessageBubble = memo(function RoleplayMessageBubble({
                   title="Phát lại bản ghi âm nhại giọng của bạn"
                   className={`inline-flex min-h-[34px] items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-extrabold transition-colors duration-150 sm:min-h-0 sm:py-1 ${
                     isPlayingThisVoice
-                      ? 'border-[#1E293B] bg-[#059669] text-white'
-                      : 'border-[#065F46]/50 bg-[#D1FAE5] text-[#065F46] hover:border-[#1E293B] hover:bg-[#A7F3D0]'
+                      ? 'border-[#1E293B] bg-[#059669] text-white dark:border-emerald-500'
+                      : 'border-[#065F46]/50 bg-[#D1FAE5] text-[#065F46] hover:border-[#1E293B] hover:bg-[#A7F3D0] dark:border-emerald-700/60 dark:bg-emerald-950/50 dark:text-emerald-300 dark:hover:border-emerald-500 dark:hover:bg-emerald-900/60'
                   }`}
                 >
                   {isPlayingThisVoice ? (
@@ -552,8 +572,8 @@ const RoleplayMessageBubble = memo(function RoleplayMessageBubble({
                 disabled={isSavingThisSrs}
                 className={`inline-flex min-h-[34px] items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition-colors duration-150 sm:min-h-0 sm:px-2 sm:py-1 ${
                   savedStatus
-                    ? 'border-[#059669] bg-[#D1FAE5] text-[#065F46]'
-                    : 'border-[#1E293B]/30 bg-[#FEF9E7] text-[#92400E] hover:border-[#1E293B] hover:bg-[#FACC15] hover:text-[#1E293B]'
+                    ? 'border-[#059669] bg-[#D1FAE5] text-[#065F46] dark:border-emerald-700/60 dark:bg-emerald-950/50 dark:text-emerald-300'
+                    : 'border-[#1E293B]/30 bg-[#FEF9E7] text-[#92400E] hover:border-[#1E293B] hover:bg-[#FACC15] hover:text-[#1E293B] dark:border-amber-700/50 dark:bg-[#2D2516] dark:text-amber-300 dark:hover:border-[#FACC15] dark:hover:bg-[#FACC15] dark:hover:text-[#1E293B]'
                 }`}
               >
                 {savedStatus ? <Check className="h-3 w-3" /> : <BookMarked className="h-3 w-3" />}
@@ -563,19 +583,20 @@ const RoleplayMessageBubble = memo(function RoleplayMessageBubble({
 
             {/* Live transcript or recorded shadowing feedback pill */}
             {((isRecordingThis && liveTranscriptForThis) || (!isRecordingThis && recording)) && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] px-2.5 py-1.5 text-[11px]">
-                <span className="min-w-0 break-words font-medium text-[#57534E]">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] px-2.5 py-1.5 text-[11px] dark:border-[#36302A] dark:bg-[#26221E]">
+                <span className="min-w-0 break-words font-medium text-[#57534E] dark:text-[#B5AEA4]">
                   {isRecordingThis ? (
                     <>
-                      <strong className="text-[#DC2626]">Đang nhận diện:</strong>{' '}
+                      <strong className="text-[#DC2626] dark:text-red-400">Đang nhận diện:</strong>{' '}
                       {liveTranscriptForThis}
                     </>
                   ) : recording?.transcript ? (
                     <>
-                      <strong className="text-[#1E293B]">Giọng bạn:</strong> {recording.transcript}
+                      <strong className="text-[#1E293B] dark:text-[#F3EFE6]">Giọng bạn:</strong>{' '}
+                      {recording.transcript}
                     </>
                   ) : (
-                    <span className="font-semibold text-[#065F46]">
+                    <span className="font-semibold text-[#065F46] dark:text-emerald-300">
                       Đã lưu bản ghi âm nhại giọng — bấm Nghe mẫu &amp; Nghe lại để so sánh A/B.
                     </span>
                   )}
@@ -584,10 +605,10 @@ const RoleplayMessageBubble = memo(function RoleplayMessageBubble({
                   <span
                     className={`shrink-0 rounded-full border border-[#1E293B] px-2 py-0.5 text-[10px] font-extrabold ${
                       recording.similarity >= 75
-                        ? 'bg-[#D1FAE5] text-[#065F46]'
+                        ? 'bg-[#D1FAE5] text-[#065F46] dark:border-emerald-700/60 dark:bg-emerald-950/50 dark:text-emerald-300'
                         : recording.similarity >= 45
-                          ? 'bg-[#FEF3C7] text-[#92400E]'
-                          : 'bg-[#FEE2E2] text-[#991B1B]'
+                          ? 'bg-[#FEF3C7] text-[#92400E] dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-300'
+                          : 'bg-[#FEE2E2] text-[#991B1B] dark:border-red-700/60 dark:bg-red-950/50 dark:text-red-300'
                     }`}
                   >
                     Độ khớp: {recording.similarity}%
@@ -699,6 +720,9 @@ export function RoleplayShadowingPanel() {
   const myVoiceAudioRef = useRef<HTMLAudioElement | null>(null);
   const voicePlaybackTokenRef = useRef(0);
   const recordedUrlsRef = useRef<Map<string, string>>(new Map());
+  const unmountedRef = useRef(false);
+  const micStartingRef = useRef(false);
+  const sessionSelectRequestIdRef = useRef(0);
 
   // Fresh refs for referentially stable callbacks passed into React.memo children
   const speakingKeyRef = useRef(speakingKey);
@@ -753,9 +777,10 @@ export function RoleplayShadowingPanel() {
       return;
     }
 
+    let active = true;
     let permStatus: PermissionStatus | null = null;
     const handlePermChange = () => {
-      if (!permStatus) return;
+      if (!active || !permStatus) return;
       if (permStatus.state === 'denied') {
         setMicPermissionDenied(true);
         setMicHint(
@@ -771,6 +796,7 @@ export function RoleplayShadowingPanel() {
       navigator.permissions
         .query({ name: 'microphone' as PermissionName })
         .then((status) => {
+          if (!active) return;
           permStatus = status;
           handlePermChange();
           status.addEventListener?.('change', handlePermChange);
@@ -781,6 +807,7 @@ export function RoleplayShadowingPanel() {
     }
 
     return () => {
+      active = false;
       permStatus?.removeEventListener?.('change', handlePermChange);
     };
   }, []);
@@ -843,8 +870,10 @@ export function RoleplayShadowingPanel() {
       audioCtxRef.current = null;
     }
 
-    setRecordingMsgId(null);
-    setLiveTranscript('');
+    if (!unmountedRef.current) {
+      setRecordingMsgId(null);
+      setLiveTranscript('');
+    }
     const bars = waveformBarRefs.current;
     for (let i = 0; i < DEFAULT_WAVEFORM.length; i += 1) {
       const el = bars[i];
@@ -865,7 +894,10 @@ export function RoleplayShadowingPanel() {
 
   // Clean up SSE stream, TTS, mic capture, and blob URLs on unmount
   useEffect(() => {
+    unmountedRef.current = false;
     return () => {
+      unmountedRef.current = true;
+      sessionSelectRequestIdRef.current += 1;
       streamAbortRef.current?.abort();
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         try {
@@ -876,12 +908,14 @@ export function RoleplayShadowingPanel() {
       }
       if (waveformRafRef.current !== null) {
         cancelAnimationFrame(waveformRafRef.current);
+        waveformRafRef.current = null;
       }
       try {
         speechRecRef.current?.stop();
       } catch {
         // ignore
       }
+      speechRecRef.current = null;
       if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
         try {
           mediaRecorderRef.current.stop();
@@ -889,9 +923,12 @@ export function RoleplayShadowingPanel() {
           // ignore
         }
       }
+      mediaRecorderRef.current = null;
       mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
+      mediaStreamRef.current = null;
       if (audioCtxRef.current) {
         void audioCtxRef.current.close().catch(() => undefined);
+        audioCtxRef.current = null;
       }
       if (myVoiceAudioRef.current) {
         myVoiceAudioRef.current.onended = null;
@@ -980,6 +1017,9 @@ export function RoleplayShadowingPanel() {
         stopMicCapture();
         return;
       }
+      if (micStartingRef.current) {
+        return;
+      }
 
       if (recordingMsgIdRef.current && recordingMsgIdRef.current !== msgId) {
         stopMicCapture();
@@ -1005,8 +1045,13 @@ export function RoleplayShadowingPanel() {
       stopVoicePlayback();
       setMicHint(null);
 
+      micStartingRef.current = true;
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        if (unmountedRef.current) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
         mediaStreamRef.current = stream;
         let sessionTranscript = '';
         setLiveTranscript('');
@@ -1025,6 +1070,10 @@ export function RoleplayShadowingPanel() {
           const dataArray = new Uint8Array(analyser.frequencyBinCount);
 
           const updateWave = () => {
+            if (unmountedRef.current) {
+              waveformRafRef.current = null;
+              return;
+            }
             analyser.getByteFrequencyData(dataArray);
             const bars = waveformBarRefs.current;
             for (let i = 0; i < 8; i += 1) {
@@ -1049,6 +1098,7 @@ export function RoleplayShadowingPanel() {
             rec.continuous = true;
             rec.interimResults = true;
             rec.onresult = (event) => {
+              if (unmountedRef.current) return;
               let combined = '';
               for (let i = 0; i < event.results.length; i += 1) {
                 combined += event.results[i]?.[0]?.transcript || '';
@@ -1077,7 +1127,7 @@ export function RoleplayShadowingPanel() {
         };
 
         recorder.onstop = () => {
-          if (chunks.length === 0) return;
+          if (unmountedRef.current || chunks.length === 0) return;
           const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
           const url = URL.createObjectURL(blob);
 
@@ -1105,18 +1155,22 @@ export function RoleplayShadowingPanel() {
         recorder.start();
         setRecordingMsgId(msgId);
       } catch (err) {
-        const name = err instanceof Error ? err.name : '';
-        if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-          setMicPermissionDenied(true);
-          setMicHint(
-            'Bạn chưa cấp quyền Micro. Tính năng Nhại giọng tạm thời bị tắt — hãy bật quyền Micro trên thanh địa chỉ trình duyệt rồi tải lại trang để ghi âm so sánh giọng.',
-          );
-        } else {
-          setMicHint(
-            'Không tìm thấy thiết bị Micro khả dụng. Bạn vẫn có thể nghe mẫu TTS và luyện hội thoại bình thường.',
-          );
+        if (!unmountedRef.current) {
+          const name = err instanceof Error ? err.name : '';
+          if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+            setMicPermissionDenied(true);
+            setMicHint(
+              'Bạn chưa cấp quyền Micro. Tính năng Nhại giọng tạm thời bị tắt — hãy bật quyền Micro trên thanh địa chỉ trình duyệt rồi tải lại trang để ghi âm so sánh giọng.',
+            );
+          } else {
+            setMicHint(
+              'Không tìm thấy thiết bị Micro khả dụng. Bạn vẫn có thể nghe mẫu TTS và luyện hội thoại bình thường.',
+            );
+          }
         }
         stopMicCapture();
+      } finally {
+        micStartingRef.current = false;
       }
     },
     [stopMicCapture, stopTtsPlayback, stopVoicePlayback],
@@ -1182,6 +1236,7 @@ export function RoleplayShadowingPanel() {
         jlptLevel: (scenario.jlptLevel as JlptLevel) || undefined,
       }),
     onSuccess: (detail) => {
+      sessionSelectRequestIdRef.current += 1;
       clearSessionRecordings();
       setRoleplayError(null);
       setActiveSession(detail.session);
@@ -1202,6 +1257,7 @@ export function RoleplayShadowingPanel() {
     mutationFn: (id: string) => aiApi.deleteSession(id),
     onSuccess: (_res, deletedId) => {
       if (activeSession?.id === deletedId) {
+        sessionSelectRequestIdRef.current += 1;
         clearSessionRecordings();
         setActiveSession(null);
         setMessages([]);
@@ -1216,6 +1272,8 @@ export function RoleplayShadowingPanel() {
   });
 
   async function handleSelectSession(sessionId: string) {
+    const requestId = sessionSelectRequestIdRef.current + 1;
+    sessionSelectRequestIdRef.current = requestId;
     if (isStreaming) {
       streamAbortRef.current?.abort();
       setIsStreaming(false);
@@ -1226,14 +1284,22 @@ export function RoleplayShadowingPanel() {
     setLoadingSessionId(sessionId);
     try {
       const detail = await aiApi.getSession(sessionId);
+      if (unmountedRef.current || sessionSelectRequestIdRef.current !== requestId) {
+        return;
+      }
       setActiveSession(detail.session);
       setMessages(detail.messages ?? []);
       setShowHistoryMobile(false);
       setSelectedWord(null);
     } catch (err) {
+      if (unmountedRef.current || sessionSelectRequestIdRef.current !== requestId) {
+        return;
+      }
       setRoleplayError(err instanceof ApiError ? err.message : 'Không thể tải phiên hội thoại.');
     } finally {
-      setLoadingSessionId(null);
+      if (!unmountedRef.current && sessionSelectRequestIdRef.current === requestId) {
+        setLoadingSessionId(null);
+      }
     }
   }
 
@@ -1458,10 +1524,10 @@ export function RoleplayShadowingPanel() {
   if (authLoading) {
     return (
       <div className="space-y-4">
-        <div className="h-24 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-[#FBF2D5]" />
+        <div className="h-24 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-[#FBF2D5] dark:border-[#36302A] dark:bg-[#26221E]" />
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[290px_1fr]">
-          <div className="h-64 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white" />
-          <div className="h-96 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white" />
+          <div className="h-64 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white dark:border-[#36302A] dark:bg-[#2F2A24]" />
+          <div className="h-96 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white dark:border-[#36302A] dark:bg-[#2F2A24]" />
         </div>
       </div>
     );
@@ -1469,19 +1535,22 @@ export function RoleplayShadowingPanel() {
 
   if (!isAuthenticated) {
     return (
-      <section className="kf-card kf-shadow bg-white p-5 sm:p-8">
+      <section className="kf-card kf-shadow bg-white p-5 sm:p-8 dark:bg-[#1D1A17]">
         <div className="mx-auto max-w-2xl text-center">
-          <span className="inline-flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-full border-[1.25px] border-[#1E293B] bg-[#FACC15] px-3 py-1 text-xs font-extrabold text-[#1E293B]">
+          <span className="inline-flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-full border-[1.25px] border-[#1E293B] bg-[#FACC15] px-3 py-1 text-xs font-extrabold text-[#1E293B] dark:border-[#5C5349]">
             <MessageSquareText className="h-3.5 w-3.5 shrink-0" />
             <span>Hội thoại nhập vai (Roleplay Shadowing)</span>
           </span>
-          <h2 className="mt-3 text-xl font-extrabold text-[#1E293B] sm:text-2xl">
+          <h2 className="mt-3 text-xl font-extrabold text-[#1E293B] sm:text-2xl dark:text-[#F3EFE6]">
             Đăng nhập để bắt đầu luyện hội thoại &amp; nhại giọng cùng AI
           </h2>
-          <p className="mt-2 text-sm leading-relaxed text-[#57534E]">
+          <p className="mt-2 text-sm leading-relaxed text-[#57534E] dark:text-[#B5AEA4]">
             Trải nghiệm hàng chục kịch bản giao tiếp đời sống &amp; công sở JLPT N5–N2 thực tế kèm Furigana SudachiPy, nút{' '}
-            <strong className="text-[#1E293B]">Nghe mẫu (TTS)</strong> tốc độ 0.75x / 1.0x,{' '}
-            <strong className="text-[#1E293B]">Nhại giọng (Ghi âm &amp; Nghe lại)</strong> trực tiếp từng câu và lưu mẫu câu vào bộ thẻ FSRS-5.
+            <strong className="text-[#1E293B] dark:text-[#F3EFE6]">Nghe mẫu (TTS)</strong> tốc độ 0.75x / 1.0x,{' '}
+            <strong className="text-[#1E293B] dark:text-[#F3EFE6]">
+              Nhại giọng (Ghi âm &amp; Nghe lại)
+            </strong>{' '}
+            trực tiếp từng câu và lưu mẫu câu vào bộ thẻ FSRS-5.
           </p>
           <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
             <Link
@@ -1511,36 +1580,37 @@ export function RoleplayShadowingPanel() {
   return (
     <div className="space-y-4 sm:space-y-5">
       {/* Roleplay Shadowing Controls & Quota Strip */}
-      <section className="kf-card kf-shadow bg-[#FEF9E7] p-3.5 sm:p-5">
+      <section className="kf-card kf-shadow bg-[#FEF9E7] p-3.5 sm:p-5 dark:bg-[#2D2516]">
         <div className="flex flex-col justify-between gap-3.5 lg:flex-row lg:items-center lg:gap-4">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border-[1.25px] border-[#1E293B] bg-[#FACC15] px-3 py-0.5 text-xs font-extrabold text-[#1E293B]">
+              <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border-[1.25px] border-[#1E293B] bg-[#FACC15] px-3 py-0.5 text-xs font-extrabold text-[#1E293B] dark:border-[#5C5349]">
                 <Headphones className="h-3.5 w-3.5 shrink-0" />
                 <span>Roleplay Shadowing Studio</span>
               </span>
               {quota?.aiMode === 'live' ? (
-                <span className="inline-flex items-center gap-1 rounded-full border border-[#059669] bg-[#D1FAE5] px-2.5 py-0.5 text-[11px] font-extrabold text-[#065F46]">
+                <span className="inline-flex items-center gap-1 rounded-full border border-[#059669] bg-[#D1FAE5] px-2.5 py-0.5 text-[11px] font-extrabold text-[#065F46] dark:border-emerald-700/60 dark:bg-emerald-950/50 dark:text-emerald-300">
                   <Sparkles className="h-3 w-3 shrink-0" />
                   AI Live
                 </span>
               ) : (
-                <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-[#1E293B] bg-white px-2.5 py-0.5 text-[11px] font-extrabold text-[#92400E]">
+                <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-[#1E293B] bg-white px-2.5 py-0.5 text-[11px] font-extrabold text-[#92400E] dark:border-[#5C5349] dark:bg-[#1D1A17] dark:text-amber-300">
                   <Sparkles className="h-3 w-3 shrink-0" />
                   <span>Chế độ Demo (SudachiPy nội bộ)</span>
                 </span>
               )}
             </div>
-            <p className="mt-1.5 text-xs font-semibold text-[#57534E]">
-              Nghe mẫu từng câu thoại tiếng Nhật (0.75x / 1.0x), bấm <strong className="text-[#1E293B]">Nhại giọng</strong> để ghi âm đối chiếu và nhấn vào bất kỳ từ nào để tra từ điển &amp; lưu SRS.
+            <p className="mt-1.5 text-xs font-semibold text-[#57534E] dark:text-[#B5AEA4]">
+              Nghe mẫu từng câu thoại tiếng Nhật (0.75x / 1.0x), bấm{' '}
+              <strong className="text-[#1E293B] dark:text-[#F3EFE6]">Nhại giọng</strong> để ghi âm đối chiếu và nhấn vào bất kỳ từ nào để tra từ điển &amp; lưu SRS.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
             {/* TTS Speed Selector (0.75x / 1.0x) */}
-            <div className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-xl border-[1.5px] border-[#1E293B] bg-white p-1">
-              <span className="inline-flex items-center gap-1 px-2 text-[11px] font-extrabold text-[#57534E]">
-                <Volume2 className="h-3.5 w-3.5 shrink-0 text-[#92400E]" />
+            <div className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-xl border-[1.5px] border-[#1E293B] bg-white p-1 dark:border-[#5C5349] dark:bg-[#1D1A17]">
+              <span className="inline-flex items-center gap-1 px-2 text-[11px] font-extrabold text-[#57534E] dark:text-[#B5AEA4]">
+                <Volume2 className="h-3.5 w-3.5 shrink-0 text-[#92400E] dark:text-amber-400" />
                 Tốc độ
               </span>
               {TTS_SPEED_OPTIONS.map((spd) => (
@@ -1550,8 +1620,8 @@ export function RoleplayShadowingPanel() {
                   onClick={() => setTtsSpeed(spd)}
                   className={`min-h-[34px] rounded-lg px-2.5 py-1 text-[11px] font-extrabold transition-colors duration-150 sm:min-h-0 ${
                     ttsSpeed === spd
-                      ? 'bg-[#1E293B] text-[#FACC15]'
-                      : 'text-[#57534E] hover:bg-[#FBF2D5] hover:text-[#1E293B]'
+                      ? 'bg-[#1E293B] text-[#FACC15] dark:bg-[#FACC15] dark:text-[#1E293B]'
+                      : 'text-[#57534E] hover:bg-[#FBF2D5] hover:text-[#1E293B] dark:text-[#B5AEA4] dark:hover:bg-[#2F2A24] dark:hover:text-[#F3EFE6]'
                   }`}
                 >
                   {spd === 1 ? '1.0x' : `${spd}x`}
@@ -1560,8 +1630,10 @@ export function RoleplayShadowingPanel() {
             </div>
 
             {/* Furigana Quick Toggle */}
-            <div className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-xl border-[1.5px] border-[#1E293B] bg-white p-1">
-              <span className="px-2 text-[11px] font-extrabold text-[#57534E]">Furigana</span>
+            <div className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-xl border-[1.5px] border-[#1E293B] bg-white p-1 dark:border-[#5C5349] dark:bg-[#1D1A17]">
+              <span className="px-2 text-[11px] font-extrabold text-[#57534E] dark:text-[#B5AEA4]">
+                Furigana
+              </span>
               {FURIGANA_OPTIONS.map((opt) => (
                 <button
                   key={opt.value}
@@ -1569,8 +1641,8 @@ export function RoleplayShadowingPanel() {
                   onClick={() => setFuriganaMode(opt.value)}
                   className={`min-h-[34px] rounded-lg px-2 py-1 text-[11px] font-extrabold transition-colors duration-150 sm:min-h-0 ${
                     furiganaMode === opt.value
-                      ? 'bg-[#1E293B] text-white'
-                      : 'text-[#57534E] hover:bg-[#FBF2D5] hover:text-[#1E293B]'
+                      ? 'bg-[#1E293B] text-white dark:bg-[#F3EFE6] dark:text-[#141210]'
+                      : 'text-[#57534E] hover:bg-[#FBF2D5] hover:text-[#1E293B] dark:text-[#B5AEA4] dark:hover:bg-[#2F2A24] dark:hover:text-[#F3EFE6]'
                   }`}
                 >
                   {opt.label}
@@ -1579,15 +1651,19 @@ export function RoleplayShadowingPanel() {
             </div>
 
             {/* Daily Quota Pill */}
-            <div className="inline-flex max-w-full items-center gap-2 rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3 py-2 text-xs font-extrabold text-[#1E293B] shadow-[2px_2px_0_#1E293B] sm:px-3.5">
-              <Sparkles className="h-4 w-4 shrink-0 text-[#B45309]" />
+            <div className="inline-flex max-w-full items-center gap-2 rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3 py-2 text-xs font-extrabold text-[#1E293B] shadow-[2px_2px_0_#1E293B] sm:px-3.5 dark:border-[#5C5349] dark:bg-[#1D1A17] dark:text-[#F3EFE6] dark:shadow-[2px_2px_0_#070605]">
+              <Sparkles className="h-4 w-4 shrink-0 text-[#B45309] dark:text-amber-400" />
               {quotaQuery.isLoading ? (
                 <span>Đang kiểm tra lượt...</span>
               ) : (
                 <span>
                   Còn{' '}
                   <strong
-                    className={(quota?.remaining ?? 0) <= 3 ? 'text-[#DC2626]' : 'text-[#065F46]'}
+                    className={
+                      (quota?.remaining ?? 0) <= 3
+                        ? 'text-[#DC2626] dark:text-red-400'
+                        : 'text-[#065F46] dark:text-emerald-400'
+                    }
                   >
                     {quota?.remaining ?? 0}/{quota?.dailyLimit ?? 20}
                   </strong>{' '}
@@ -1600,19 +1676,19 @@ export function RoleplayShadowingPanel() {
 
         {/* Calm Butter-Cream Demo Mode Notice */}
         {quota?.aiMode === 'demo_mock' && (
-          <div className="mt-3.5 flex items-start gap-2.5 rounded-xl border-[1.5px] border-[#D97706]/50 bg-[#FBF2D5] px-3.5 py-2.5 text-xs font-semibold leading-relaxed text-[#78350F] sm:px-4">
-            <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#B45309]" />
+          <div className="mt-3.5 flex items-start gap-2.5 rounded-xl border-[1.5px] border-[#D97706]/50 bg-[#FBF2D5] px-3.5 py-2.5 text-xs font-semibold leading-relaxed text-[#78350F] sm:px-4 dark:border-amber-700/60 dark:bg-[#26221E] dark:text-amber-200">
+            <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#B45309] dark:text-amber-400" />
             <span className="min-w-0 break-words">
               Đang chạy chế độ Demo (SudachiPy nội bộ) — khi bạn thêm{' '}
-              <code className="break-all rounded border border-[#D97706]/30 bg-white px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#1E293B]">
+              <code className="break-all rounded border border-[#D97706]/30 bg-white px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#1E293B] dark:border-amber-700/50 dark:bg-[#1D1A17] dark:text-[#F3EFE6]">
                 DEEPSEEK_API_KEY
               </code>{' '}
               hoặc{' '}
-              <code className="break-all rounded border border-[#D97706]/30 bg-white px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#1E293B]">
+              <code className="break-all rounded border border-[#D97706]/30 bg-white px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#1E293B] dark:border-amber-700/50 dark:bg-[#1D1A17] dark:text-[#F3EFE6]">
                 GEMINI_API_KEY
               </code>{' '}
               vào{' '}
-              <code className="break-all rounded border border-[#D97706]/30 bg-white px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#1E293B]">
+              <code className="break-all rounded border border-[#D97706]/30 bg-white px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#1E293B] dark:border-amber-700/50 dark:bg-[#1D1A17] dark:text-[#F3EFE6]">
                 apps/ai-nlp/.env
               </code>{' '}
               — AI thật sẽ tự kích hoạt.
@@ -1623,7 +1699,7 @@ export function RoleplayShadowingPanel() {
 
       {/* Global Toast Notice */}
       {globalNotice && (
-        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border-[1.5px] border-[#1E293B] bg-[#D1FAE5] px-3.5 py-2.5 text-sm font-bold text-[#065F46] sm:px-4">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border-[1.5px] border-[#1E293B] bg-[#D1FAE5] px-3.5 py-2.5 text-sm font-bold text-[#065F46] sm:px-4 dark:border-emerald-700/60 dark:bg-emerald-950/50 dark:text-emerald-300">
           <span className="flex min-w-0 flex-1 items-center gap-2 break-words">
             <Check className="h-4 w-4 shrink-0" />
             <span>{globalNotice}</span>
@@ -1649,12 +1725,12 @@ export function RoleplayShadowingPanel() {
                 onClick={() => setShowHistoryMobile((v) => !v)}
                 aria-expanded={showHistoryMobile}
                 aria-label="Mở hoặc thu gọn danh sách phiên hội thoại"
-                className="flex min-h-[40px] min-w-0 flex-1 items-center gap-1.5 text-left text-sm font-extrabold text-[#1E293B] lg:pointer-events-none lg:min-h-0"
+                className="flex min-h-[40px] min-w-0 flex-1 items-center gap-1.5 text-left text-sm font-extrabold text-[#1E293B] lg:pointer-events-none lg:min-h-0 dark:text-[#F3EFE6]"
               >
-                <History className="h-4 w-4 shrink-0 text-[#92400E]" />
+                <History className="h-4 w-4 shrink-0 text-[#92400E] dark:text-amber-400" />
                 <span className="truncate">Phiên hội thoại ({sessions.length})</span>
                 <ChevronDown
-                  className={`h-4 w-4 shrink-0 text-[#57534E] transition-transform lg:hidden ${
+                  className={`h-4 w-4 shrink-0 text-[#57534E] transition-transform lg:hidden dark:text-[#B5AEA4] ${
                     showHistoryMobile ? 'rotate-180' : ''
                   }`}
                 />
@@ -1669,7 +1745,7 @@ export function RoleplayShadowingPanel() {
                     setSelectedWord(null);
                     setShowHistoryMobile(false);
                   }}
-                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg border border-[#1E293B] bg-[#FACC15] px-2.5 py-1 text-[11px] font-extrabold text-[#1E293B] hover:bg-[#FDE047] sm:min-h-0"
+                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg border border-[#1E293B] bg-[#FACC15] px-2.5 py-1 text-[11px] font-extrabold text-[#1E293B] hover:bg-[#FDE047] sm:min-h-0 dark:border-[#5C5349]"
                 >
                   <Plus className="h-3 w-3 shrink-0" />
                   <span>Kịch bản mới</span>
@@ -1686,11 +1762,11 @@ export function RoleplayShadowingPanel() {
                 <div className="space-y-2 pt-3">
                   {sessionsQuery.isLoading ? (
                     <div className="space-y-2">
-                      <div className="h-14 animate-pulse rounded-xl bg-[#FCF9F0]" />
-                      <div className="h-14 animate-pulse rounded-xl bg-[#FCF9F0]" />
+                      <div className="h-14 animate-pulse rounded-xl bg-[#FCF9F0] dark:bg-[#2F2A24]" />
+                      <div className="h-14 animate-pulse rounded-xl bg-[#FCF9F0] dark:bg-[#2F2A24]" />
                     </div>
                   ) : sessions.length === 0 ? (
-                    <p className="rounded-xl border border-dashed border-[#E7E0CC] bg-[#FCF9F0] px-3 py-4 text-center text-xs font-medium text-[#57534E]">
+                    <p className="rounded-xl border border-dashed border-[#E7E0CC] bg-[#FCF9F0] px-3 py-4 text-center text-xs font-medium text-[#57534E] dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#B5AEA4]">
                       Chưa có phiên hội thoại nào. Hãy chọn một kịch bản để bắt đầu!
                     </p>
                   ) : (
@@ -1703,8 +1779,8 @@ export function RoleplayShadowingPanel() {
                             key={s.id}
                             className={`kf-cv-row flex items-start justify-between gap-2 rounded-xl border-[1.25px] p-2.5 transition-[background-color,border-color,box-shadow] duration-150 ${
                               isSelected
-                                ? 'border-[#1E293B] bg-[#FBF2D5] shadow-[2px_2px_0_#1E293B]'
-                                : 'border-[#E7E0CC] bg-[#FCF9F0] hover:border-[#1E293B] hover:bg-white'
+                                ? 'border-[#1E293B] bg-[#FBF2D5] shadow-[2px_2px_0_#1E293B] dark:border-[#FACC15] dark:bg-[#2D2516] dark:shadow-[2px_2px_0_#070605]'
+                                : 'border-[#E7E0CC] bg-[#FCF9F0] hover:border-[#1E293B] hover:bg-white dark:border-[#36302A] dark:bg-[#26221E] dark:hover:border-[#5C5349] dark:hover:bg-[#2F2A24]'
                             }`}
                           >
                             <button
@@ -1715,11 +1791,11 @@ export function RoleplayShadowingPanel() {
                             >
                               <div className="flex items-center gap-1.5">
                                 <JlptBadge level={s.jlptLevel} className="shrink-0 px-1.5 py-0 text-[10px]" />
-                                <span className="truncate text-xs font-extrabold text-[#1E293B]">
+                                <span className="truncate text-xs font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
                                   {title}
                                 </span>
                               </div>
-                              <div className="mt-1 flex items-center gap-2 text-[11px] font-semibold text-[#57534E]">
+                              <div className="mt-1 flex items-center gap-2 text-[11px] font-semibold text-[#57534E] dark:text-[#B5AEA4]">
                                 <span>{s.turnCount} lượt</span>
                                 <span>·</span>
                                 <span>
@@ -1739,7 +1815,7 @@ export function RoleplayShadowingPanel() {
                               disabled={deleteSessionMutation.isPending}
                               title="Xóa phiên này"
                               aria-label="Xóa phiên hội thoại"
-                              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#A8A29E] transition-colors duration-150 hover:bg-[#FEE2E2] hover:text-[#DC2626] sm:h-7 sm:w-7"
+                              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#A8A29E] transition-colors duration-150 hover:bg-[#FEE2E2] hover:text-[#DC2626] sm:h-7 sm:w-7 dark:text-[#8E867B] dark:hover:bg-red-950/50 dark:hover:text-red-300"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
@@ -1772,7 +1848,7 @@ export function RoleplayShadowingPanel() {
           {roleplayError && (
             <div
               role="alert"
-              className="flex items-start gap-2 rounded-xl border-[1.5px] border-[#DC2626] bg-[#FEE2E2] px-4 py-3 text-sm font-semibold text-[#991B1B]"
+              className="flex items-start gap-2 rounded-xl border-[1.5px] border-[#DC2626] bg-[#FEE2E2] px-4 py-3 text-sm font-semibold text-[#991B1B] dark:border-red-700/60 dark:bg-red-950/50 dark:text-red-300"
             >
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
               <span className="min-w-0 break-words">{roleplayError}</span>
@@ -1786,7 +1862,7 @@ export function RoleplayShadowingPanel() {
               className="kf-card kf-shadow min-w-0 scroll-mt-24 p-4 sm:p-6"
             >
               {/* Compact JLPT Level Chips + Topic/Keyword Search Bar */}
-              <div className="mb-4 flex flex-col gap-3 rounded-xl border-[1.25px] border-[#1E293B]/20 bg-[#FCF9F0] p-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="mb-4 flex flex-col gap-3 rounded-xl border-[1.25px] border-[#1E293B]/20 bg-[#FCF9F0] p-3 sm:flex-row sm:items-center sm:justify-between dark:border-[#36302A] dark:bg-[#26221E]">
                 <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Lọc kịch bản theo cấp JLPT">
                   {SCENARIO_LEVEL_FILTERS.map((lvl) => {
                     const active = scenarioLevelFilter === lvl;
@@ -1796,16 +1872,18 @@ export function RoleplayShadowingPanel() {
                         key={lvl}
                         type="button"
                         onClick={() => setScenarioLevelFilter(lvl)}
-                        className={`inline-flex min-h-[36px] items-center gap-1 rounded-xl border-[1.25px] border-[#1E293B] px-2.5 py-1 text-xs font-extrabold transition-[background-color,color,box-shadow] duration-150 sm:min-h-0 ${
+                        className={`inline-flex min-h-[36px] items-center gap-1 rounded-xl border-[1.25px] border-[#1E293B] px-2.5 py-1 text-xs font-extrabold transition-[background-color,color,box-shadow] duration-150 sm:min-h-0 dark:border-[#5C5349] ${
                           active
-                            ? 'bg-[#1E293B] text-white shadow-[2px_2px_0_#FACC15]'
-                            : 'bg-white text-[#1E293B] hover:bg-[#FBF2D5]'
+                            ? 'bg-[#1E293B] text-white shadow-[2px_2px_0_#FACC15] dark:border-[#F3EFE6] dark:bg-[#F3EFE6] dark:text-[#141210]'
+                            : 'bg-white text-[#1E293B] hover:bg-[#FBF2D5] dark:bg-[#1D1A17] dark:text-[#F3EFE6] dark:hover:bg-[#2F2A24]'
                         }`}
                       >
                         <span>{lvl === 'ALL' ? 'Tất cả' : lvl}</span>
                         <span
                           className={`min-w-[20px] rounded-md px-1 text-center text-[10px] font-bold tabular-nums ${
-                            active ? 'bg-white/20 text-[#FACC15]' : 'bg-[#FCF9F0] text-[#57534E]'
+                            active
+                              ? 'bg-white/20 text-[#FACC15] dark:bg-[#141210]/15 dark:text-[#92400E]'
+                              : 'bg-[#FCF9F0] text-[#57534E] dark:bg-white/10 dark:text-[#B5AEA4]'
                           }`}
                         >
                           {scenariosQuery.isLoading ? '…' : count}
@@ -1816,21 +1894,21 @@ export function RoleplayShadowingPanel() {
                 </div>
 
                 <div className="relative w-full min-w-0 sm:w-64">
-                  <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#78716C] sm:h-3.5 sm:w-3.5" />
+                  <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#78716C] sm:h-3.5 sm:w-3.5 dark:text-[#8E867B]" />
                   <input
                     type="text"
                     value={scenarioSearch}
                     onChange={(e) => setScenarioSearch(e.target.value)}
                     placeholder="Tìm chủ đề, vai trò, từ khóa..."
                     aria-label="Tìm kiếm kịch bản nhập vai"
-                    className="min-h-[42px] w-full rounded-xl border-[1.25px] border-[#1E293B] bg-white py-1.5 pr-9 pl-9 text-base font-semibold text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:ring-2 focus:ring-[#FACC15] sm:min-h-[36px] sm:pl-8 sm:text-sm"
+                    className="min-h-[42px] w-full rounded-xl border-[1.25px] border-[#1E293B] bg-white py-1.5 pr-9 pl-9 text-base font-semibold text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:ring-2 focus:ring-[#FACC15] sm:min-h-[36px] sm:pl-8 sm:text-sm dark:border-[#5C5349] dark:bg-[#1D1A17] dark:text-[#F3EFE6] dark:placeholder:text-[#8E867B]"
                   />
                   {scenarioSearch && (
                     <button
                       type="button"
                       onClick={() => setScenarioSearch('')}
                       aria-label="Xóa từ khóa tìm kiếm"
-                      className="absolute top-1/2 right-1.5 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-[#78716C] hover:bg-[#FBF2D5] hover:text-[#1E293B]"
+                      className="absolute top-1/2 right-1.5 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-[#78716C] hover:bg-[#FBF2D5] hover:text-[#1E293B] dark:text-[#B5AEA4] dark:hover:bg-[#2F2A24] dark:hover:text-[#F3EFE6]"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
@@ -1840,15 +1918,15 @@ export function RoleplayShadowingPanel() {
 
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <h2 className="text-base font-extrabold text-[#1E293B] sm:text-lg">
+                  <h2 className="text-base font-extrabold text-[#1E293B] sm:text-lg dark:text-[#F3EFE6]">
                     Chọn kịch bản nhập vai (JLPT N5–N2)
                   </h2>
-                  <p className="text-xs font-medium text-[#57534E]">
+                  <p className="text-xs font-medium text-[#57534E] dark:text-[#B5AEA4]">
                     Mỗi lượt hội thoại nhận +5 XP, hiển thị Furigana chuẩn SudachiPy, hỗ trợ Nghe mẫu (TTS) + Nhại giọng và 3 gợi ý trả lời theo ngữ điệu.
                   </p>
                 </div>
                 {!scenariosQuery.isLoading && scenarios.length > 0 && (
-                  <span className="rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] px-2.5 py-1 text-[11px] font-extrabold text-[#57534E] tabular-nums">
+                  <span className="rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] px-2.5 py-1 text-[11px] font-extrabold text-[#57534E] tabular-nums dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#B5AEA4]">
                     {scenarioTotalPages > 1
                       ? `Trang ${safeScenarioPage} / ${scenarioTotalPages} · ${
                           filteredScenarios.length === scenarios.length
@@ -1865,16 +1943,19 @@ export function RoleplayShadowingPanel() {
               {scenariosQuery.isLoading ? (
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                   {[1, 2, 3, 4].map((i) => (
-                    <div key={i} className="h-44 animate-pulse rounded-2xl bg-[#FCF9F0]" />
+                    <div
+                      key={i}
+                      className="h-44 animate-pulse rounded-2xl bg-[#FCF9F0] dark:bg-[#2F2A24]"
+                    />
                   ))}
                 </div>
               ) : scenarios.length === 0 ? (
-                <div className="rounded-xl border border-[#E7E0CC] bg-[#FCF9F0] p-6 text-center text-sm font-semibold text-[#57534E]">
+                <div className="rounded-xl border border-[#E7E0CC] bg-[#FCF9F0] p-6 text-center text-sm font-semibold text-[#57534E] dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#B5AEA4]">
                   Chưa tải được danh sách kịch bản Roleplay. Vui lòng kiểm tra kết nối máy chủ API.
                 </div>
               ) : filteredScenarios.length === 0 ? (
-                <div className="rounded-xl border border-[#E7E0CC] bg-[#FCF9F0] p-6 text-center">
-                  <p className="text-sm font-extrabold text-[#1E293B]">
+                <div className="rounded-xl border border-[#E7E0CC] bg-[#FCF9F0] p-6 text-center dark:border-[#36302A] dark:bg-[#26221E]">
+                  <p className="text-sm font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
                     Không tìm thấy kịch bản phù hợp với bộ lọc hiện tại
                   </p>
                   <button
@@ -1930,15 +2011,15 @@ export function RoleplayShadowingPanel() {
             /* Active SSE Roleplay + Shadowing Workspace */
             <div className="kf-card kf-shadow flex min-w-0 flex-col overflow-hidden">
               {/* Chat Header */}
-              <div className="flex flex-wrap items-center justify-between gap-2.5 border-b-[1.5px] border-[#1E293B] bg-[#FEF9E7] px-3.5 py-3 sm:gap-3 sm:px-5 sm:py-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2.5 border-b-[1.5px] border-[#1E293B] bg-[#FEF9E7] px-3.5 py-3 sm:gap-3 sm:px-5 sm:py-3.5 dark:border-[#5C5349] dark:bg-[#2D2516]">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <JlptBadge level={activeSession.jlptLevel} prefix="JLPT " className="shrink-0" />
-                    <h2 className="break-words text-sm font-extrabold text-[#1E293B] sm:truncate sm:text-base">
+                    <h2 className="break-words text-sm font-extrabold text-[#1E293B] sm:truncate sm:text-base dark:text-[#F3EFE6]">
                       {getSessionDisplayTitle(activeSession, scenarios)}
                     </h2>
                   </div>
-                  <p className="mt-0.5 break-words text-xs font-semibold text-[#57534E]">
+                  <p className="mt-0.5 break-words text-xs font-semibold text-[#57534E] dark:text-[#B5AEA4]">
                     {activeSession.persona ||
                       activeScenarioObj?.persona ||
                       'Nhấn vào từng từ tiếng Nhật trong tin nhắn AI để tra từ & lưu vào SRS.'}
@@ -1947,7 +2028,7 @@ export function RoleplayShadowingPanel() {
 
                 <div className="flex flex-wrap items-center gap-2">
                   {/* Inline TTS speed pill in chat header */}
-                  <div className="inline-flex items-center gap-0.5 rounded-xl border-[1.25px] border-[#1E293B] bg-white p-0.5">
+                  <div className="inline-flex items-center gap-0.5 rounded-xl border-[1.25px] border-[#1E293B] bg-white p-0.5 dark:border-[#5C5349] dark:bg-[#1D1A17]">
                     {TTS_SPEED_OPTIONS.map((spd) => (
                       <button
                         key={spd}
@@ -1956,8 +2037,8 @@ export function RoleplayShadowingPanel() {
                         title={`Tốc độ nghe mẫu ${spd === 1 ? '1.0x' : `${spd}x`}`}
                         className={`min-h-[34px] rounded-lg px-2 py-1 text-[11px] font-extrabold transition-colors duration-150 sm:min-h-0 ${
                           ttsSpeed === spd
-                            ? 'bg-[#1E293B] text-[#FACC15]'
-                            : 'text-[#57534E] hover:text-[#1E293B]'
+                            ? 'bg-[#1E293B] text-[#FACC15] dark:bg-[#FACC15] dark:text-[#1E293B]'
+                            : 'text-[#57534E] hover:text-[#1E293B] dark:text-[#B5AEA4] dark:hover:text-[#F3EFE6]'
                         }`}
                       >
                         {spd === 1 ? '1.0x' : `${spd}x`}
@@ -1968,12 +2049,12 @@ export function RoleplayShadowingPanel() {
                   <button
                     type="button"
                     onClick={() => setShowTranslations((v) => !v)}
-                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border-[1.25px] border-[#1E293B] bg-white px-3 py-1.5 text-xs font-extrabold text-[#1E293B] hover:bg-[#FBF2D5] sm:min-h-0"
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border-[1.25px] border-[#1E293B] bg-white px-3 py-1.5 text-xs font-extrabold text-[#1E293B] hover:bg-[#FBF2D5] sm:min-h-0 dark:border-[#5C5349] dark:bg-[#1D1A17] dark:text-[#F3EFE6] dark:hover:bg-[#2F2A24]"
                   >
                     {showTranslations ? (
-                      <Eye className="h-3.5 w-3.5 shrink-0 text-[#059669]" />
+                      <Eye className="h-3.5 w-3.5 shrink-0 text-[#059669] dark:text-emerald-400" />
                     ) : (
-                      <EyeOff className="h-3.5 w-3.5 shrink-0 text-[#57534E]" />
+                      <EyeOff className="h-3.5 w-3.5 shrink-0 text-[#57534E] dark:text-[#B5AEA4]" />
                     )}
                     <span>{showTranslations ? 'Đang hiện dịch VI' : 'Đang ẩn dịch VI'}</span>
                   </button>
@@ -1982,14 +2063,14 @@ export function RoleplayShadowingPanel() {
 
               {/* Graceful Mic / TTS Environment Hint Bar */}
               {(micHint || ttsNotice) && (
-                <div className="flex items-start gap-2 border-b border-[#EFE8D5] bg-[#FFFBEB] px-3.5 py-2.5 text-xs font-semibold text-[#92400E] sm:px-5">
-                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#D97706]" />
+                <div className="flex items-start gap-2 border-b border-[#EFE8D5] bg-[#FFFBEB] px-3.5 py-2.5 text-xs font-semibold text-[#92400E] sm:px-5 dark:border-[#36302A] dark:bg-[#2D2516]/80 dark:text-amber-300">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#D97706] dark:text-amber-400" />
                   <span className="min-w-0 break-words">{micHint || ttsNotice}</span>
                 </div>
               )}
 
               {/* Message Thread (Memoized bubbles prevent re-renders while typing or streaming SSE) */}
-              <div className="h-[56dvh] min-h-[320px] space-y-3.5 overflow-y-auto bg-[#FCF9F0]/60 p-3 sm:h-[520px] sm:space-y-4 sm:p-5">
+              <div className="h-[56dvh] min-h-[320px] space-y-3.5 overflow-y-auto bg-[#FCF9F0]/60 p-3 sm:h-[520px] sm:space-y-4 sm:p-5 dark:bg-[#141210]/80">
                 {messages.map((msg) => {
                   const textJp = getMessageJp(msg);
                   const saveKey = `msg-${msg.id}`;
@@ -2036,18 +2117,18 @@ export function RoleplayShadowingPanel() {
                 {/* Live SSE Streaming Bubble */}
                 {isStreaming && (
                   <div className="flex gap-2 sm:gap-3">
-                    <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl border-[1.5px] border-[#1E293B] bg-[#FACC15] text-[#1E293B] sm:h-8 sm:w-8">
+                    <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl border-[1.5px] border-[#1E293B] bg-[#FACC15] text-[#1E293B] sm:h-8 sm:w-8 dark:border-[#5C5349]">
                       <Bot className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                     </div>
-                    <div className="min-w-0 max-w-[92%] break-words rounded-2xl border-[1.5px] border-[#1E293B] bg-white px-3 py-2.5 shadow-[2px_2px_0_#1E293B] sm:max-w-[82%] sm:px-4 sm:py-3">
+                    <div className="min-w-0 max-w-[92%] break-words rounded-2xl border-[1.5px] border-[#1E293B] bg-white px-3 py-2.5 shadow-[2px_2px_0_#1E293B] sm:max-w-[82%] sm:px-4 sm:py-3 dark:border-[#5C5349] dark:bg-[#1D1A17] dark:shadow-[2px_2px_0_#070605]">
                       {streamingDraft ? (
-                        <p className="break-words text-[15px] font-semibold leading-relaxed text-[#1E293B]">
+                        <p className="break-words text-[15px] font-semibold leading-relaxed text-[#1E293B] dark:text-[#F3EFE6]">
                           {streamingDraft}
                           <span className="ml-0.5 inline-block h-4 w-2 animate-pulse bg-[#FACC15] align-middle" />
                         </p>
                       ) : (
-                        <div className="flex items-center gap-2 text-xs font-bold text-[#57534E]">
-                          <Loader2 className="h-3.5 w-3.5 animate-spin text-[#92400E]" />
+                        <div className="flex items-center gap-2 text-xs font-bold text-[#57534E] dark:text-[#B5AEA4]">
+                          <Loader2 className="h-3.5 w-3.5 animate-spin text-[#92400E] dark:text-amber-400" />
                           AI đang suy nghĩ câu trả lời...
                         </div>
                       )}
@@ -2060,22 +2141,22 @@ export function RoleplayShadowingPanel() {
 
               {/* Collapsible 3 Suggested Replies Strip */}
               {latestSuggestions.length > 0 && (
-                <div className="border-t-[1.5px] border-[#1E293B] bg-[#FBF2D5]/70 px-3.5 py-3 sm:px-5">
+                <div className="border-t-[1.5px] border-[#1E293B] bg-[#FBF2D5]/70 px-3.5 py-3 sm:px-5 dark:border-[#5C5349] dark:bg-[#26221E]">
                   <button
                     type="button"
                     onClick={() => setSuggestionsExpanded((v) => !v)}
                     className="flex min-h-[38px] w-full items-center justify-between gap-2 text-left sm:min-h-0"
                   >
-                    <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#92400E]">
+                    <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#92400E] dark:text-amber-300">
                       <Lightbulb className="h-4 w-4 shrink-0" />
                       <span className="break-words">
                         3 phương án trả lời đề xuất (bấm để điền nhanh)
                       </span>
                     </span>
                     {suggestionsExpanded ? (
-                      <ChevronDown className="h-4 w-4 shrink-0 text-[#1E293B]" />
+                      <ChevronDown className="h-4 w-4 shrink-0 text-[#1E293B] dark:text-[#F3EFE6]" />
                     ) : (
-                      <ChevronUp className="h-4 w-4 shrink-0 text-[#1E293B]" />
+                      <ChevronUp className="h-4 w-4 shrink-0 text-[#1E293B] dark:text-[#F3EFE6]" />
                     )}
                   </button>
 
@@ -2092,7 +2173,7 @@ export function RoleplayShadowingPanel() {
                           return (
                             <div
                               key={`${sug.tone}-${idx}`}
-                              className="kf-card-interactive flex min-w-0 flex-col justify-between rounded-xl border-[1.25px] border-[#1E293B] bg-white p-3 text-left hover:bg-[#FEF9E7] hover:shadow-[2px_2px_0_#1E293B]"
+                              className="kf-card-interactive flex min-w-0 flex-col justify-between rounded-xl border-[1.25px] border-[#1E293B] bg-white p-3 text-left hover:bg-[#FEF9E7] hover:shadow-[2px_2px_0_#1E293B] dark:border-[#5C5349] dark:bg-[#1D1A17] dark:hover:bg-[#2F2A24] dark:hover:shadow-[2px_2px_0_#070605]"
                             >
                               <div className="min-w-0">
                                 <div className="flex items-center justify-between gap-2">
@@ -2109,8 +2190,8 @@ export function RoleplayShadowingPanel() {
                                       aria-label="Nghe mẫu câu gợi ý"
                                       className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md border transition-colors duration-150 sm:h-6 sm:w-6 ${
                                         isSpeakingSug
-                                          ? 'border-[#1E293B] bg-[#FACC15] text-[#1E293B]'
-                                          : 'border-[#1E293B]/25 bg-[#FCF9F0] text-[#57534E] hover:border-[#1E293B] hover:bg-[#FEF3C7] hover:text-[#1E293B]'
+                                          ? 'border-[#1E293B] bg-[#FACC15] text-[#1E293B] dark:border-[#5C5349]'
+                                          : 'border-[#1E293B]/25 bg-[#FCF9F0] text-[#57534E] hover:border-[#1E293B] hover:bg-[#FEF3C7] hover:text-[#1E293B] dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#B5AEA4] dark:hover:border-[#FACC15] dark:hover:bg-[#2D2516] dark:hover:text-[#FACC15]'
                                       }`}
                                     >
                                       <Volume2 className="h-3 w-3" />
@@ -2124,11 +2205,11 @@ export function RoleplayShadowingPanel() {
                                   disabled={isStreaming}
                                   className="mt-1.5 block w-full text-left disabled:opacity-60"
                                 >
-                                  <p className="break-words text-xs font-extrabold leading-snug text-[#1E293B]">
+                                  <p className="break-words text-xs font-extrabold leading-snug text-[#1E293B] dark:text-[#F3EFE6]">
                                     {sug.jp}
                                   </p>
                                   {sug.reading && (
-                                    <p className="mt-0.5 break-words text-[11px] font-semibold text-[#92400E]">
+                                    <p className="mt-0.5 break-words text-[11px] font-semibold text-[#92400E] dark:text-amber-300">
                                       {sug.reading}
                                     </p>
                                   )}
@@ -2139,7 +2220,7 @@ export function RoleplayShadowingPanel() {
                                 type="button"
                                 onClick={() => handleApplySuggestion(sug)}
                                 disabled={isStreaming}
-                                className="mt-1.5 block w-full break-words border-t border-[#EFE8D5] pt-1.5 text-left text-[11px] font-medium text-[#57534E] disabled:opacity-60"
+                                className="mt-1.5 block w-full break-words border-t border-[#EFE8D5] pt-1.5 text-left text-[11px] font-medium text-[#57534E] disabled:opacity-60 dark:border-[#36302A] dark:text-[#B5AEA4]"
                               >
                                 {sug.vi}
                               </button>
@@ -2153,7 +2234,7 @@ export function RoleplayShadowingPanel() {
               )}
 
               {/* IME-Safe Chat Composer */}
-              <div className="border-t-[1.5px] border-[#1E293B] bg-white p-3 sm:p-4">
+              <div className="border-t-[1.5px] border-[#1E293B] bg-white p-3 sm:p-4 dark:border-[#5C5349] dark:bg-[#1D1A17]">
                 <div className="flex items-end gap-2 sm:gap-2.5">
                   <textarea
                     ref={chatInputRef}
@@ -2167,14 +2248,14 @@ export function RoleplayShadowingPanel() {
                     disabled={isStreaming}
                     maxLength={1000}
                     placeholder="Nhập câu trả lời bằng tiếng Nhật... (Enter để gửi, Shift+Enter xuống dòng — an toàn với bộ gõ IME)"
-                    className="min-h-[48px] min-w-0 flex-1 resize-none rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] px-3 py-2.5 text-base font-medium text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:bg-white focus:ring-2 focus:ring-[#FACC15] disabled:opacity-60 sm:px-3.5 sm:text-sm"
+                    className="min-h-[48px] min-w-0 flex-1 resize-none rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] px-3 py-2.5 text-base font-medium text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:bg-white focus:ring-2 focus:ring-[#FACC15] disabled:opacity-60 sm:px-3.5 sm:text-sm dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:placeholder:text-[#8E867B] dark:focus:bg-[#1D1A17]"
                   />
 
                   {isStreaming ? (
                     <button
                       type="button"
                       onClick={() => streamAbortRef.current?.abort()}
-                      className="inline-flex h-12 min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-[#DC2626] bg-[#FEE2E2] px-3.5 text-xs font-extrabold text-[#991B1B] hover:bg-[#FECACA] sm:px-4"
+                      className="inline-flex h-12 min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-[#DC2626] bg-[#FEE2E2] px-3.5 text-xs font-extrabold text-[#991B1B] hover:bg-[#FECACA] sm:px-4 dark:border-red-700/60 dark:bg-red-950/60 dark:text-red-300 dark:hover:bg-red-900/60"
                     >
                       <Square className="h-3.5 w-3.5 fill-current" />
                       Dừng
@@ -2199,7 +2280,7 @@ export function RoleplayShadowingPanel() {
 
       {/* Mobile / Tablet Dismissible Bottom Sheet for Word Lookup (GPU translateY + backdrop opacity) */}
       <div
-        className={`fixed inset-0 z-30 bg-[#1E293B]/35 backdrop-blur-[1px] transition-[opacity,visibility] duration-200 ease-out motion-reduce:transition-none lg:hidden ${
+        className={`fixed inset-0 z-30 bg-[#1E293B]/35 backdrop-blur-[1px] transition-[opacity,visibility] duration-200 ease-out motion-reduce:transition-none lg:hidden dark:bg-black/70 ${
           selectedWord
             ? 'pointer-events-auto visible opacity-100'
             : 'pointer-events-none invisible opacity-0'
@@ -2212,13 +2293,13 @@ export function RoleplayShadowingPanel() {
         aria-modal={selectedWord ? true : undefined}
         aria-hidden={!selectedWord}
         aria-label="Tra từ điển nhanh"
-        className={`fixed inset-x-0 bottom-0 z-40 max-h-[75dvh] overflow-y-auto overscroll-contain rounded-t-3xl border-t-2 border-[#1E293B] bg-[#FCF9F0] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-8px_24px_rgba(30,41,59,0.2)] transition-[transform,opacity,visibility] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform motion-reduce:transition-none lg:hidden ${
+        className={`fixed inset-x-0 bottom-0 z-40 max-h-[75dvh] overflow-y-auto overscroll-contain rounded-t-3xl border-t-2 border-[#1E293B] bg-[#FCF9F0] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-8px_24px_rgba(30,41,59,0.2)] transition-[transform,opacity,visibility] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform motion-reduce:transition-none lg:hidden dark:border-[#5C5349] dark:bg-[#141210] dark:shadow-[0_-8px_24px_rgba(0,0,0,0.55)] ${
           selectedWord
             ? 'pointer-events-auto visible translate-y-0 opacity-100'
             : 'pointer-events-none invisible translate-y-full opacity-0'
         }`}
       >
-        <div className="mx-auto mb-3 h-1.5 w-12 rounded-full bg-[#1E293B]/25" />
+        <div className="mx-auto mb-3 h-1.5 w-12 rounded-full bg-[#1E293B]/25 dark:bg-[#5C5349]" />
         {displayedSheetWord && (
           <ReadingWordLookupPanel
             selected={displayedSheetWord}

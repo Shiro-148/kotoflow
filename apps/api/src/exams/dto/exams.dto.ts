@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   IsArray,
   IsBoolean,
   IsIn,
@@ -87,8 +88,9 @@ export class ExamAnswerItemDto {
 }
 
 export class SaveExamAnswersDto {
-  @ApiProperty({ type: [ExamAnswerItemDto] })
+  @ApiProperty({ type: [ExamAnswerItemDto], maxItems: 200 })
   @IsArray()
+  @ArrayMaxSize(200)
   @ValidateNested({ each: true })
   @Type(() => ExamAnswerItemDto)
   answers!: ExamAnswerItemDto[];
@@ -97,11 +99,13 @@ export class SaveExamAnswersDto {
 export class ExportExamSrsDto {
   @ApiPropertyOptional({
     type: [String],
+    maxItems: 200,
     description:
       'Danh sách questionId cụ thể muốn đưa vào SRS (nếu bỏ trống sẽ lấy toàn bộ câu làm sai)',
   })
   @IsOptional()
   @IsArray()
+  @ArrayMaxSize(200)
   @IsUUID(undefined, { each: true })
   questionIds?: string[];
 
@@ -261,10 +265,12 @@ export class ExportExamNoteItemOverrideDto {
 export class ExportExamNotesSrsDto {
   @ApiPropertyOptional({
     type: [String],
+    maxItems: 200,
     description: 'Danh sách noteId muốn xuất (bỏ trống sẽ xuất toàn bộ sổ từ của đề)',
   })
   @IsOptional()
   @IsArray()
+  @ArrayMaxSize(200)
   @IsUUID(undefined, { each: true })
   noteIds?: string[];
 
@@ -290,9 +296,10 @@ export class ExportExamNotesSrsDto {
   @IsBoolean()
   allowEmptyMeaning?: boolean;
 
-  @ApiPropertyOptional({ type: [ExportExamNoteItemOverrideDto] })
+  @ApiPropertyOptional({ type: [ExportExamNoteItemOverrideDto], maxItems: 200 })
   @IsOptional()
   @IsArray()
+  @ArrayMaxSize(200)
   @ValidateNested({ each: true })
   @Type(() => ExportExamNoteItemOverrideDto)
   items?: ExportExamNoteItemOverrideDto[];

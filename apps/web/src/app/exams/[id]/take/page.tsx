@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import {
+  memo,
   Suspense,
   useCallback,
   useEffect,
@@ -28,6 +29,11 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
+import {
+  useAssistant,
+  useRegisterAssistantContext,
+} from '@/components/assistant/assistant-provider';
+import { MascotAvatar } from '@/components/assistant/mascot-art';
 import { RequireAuth } from '@/components/auth-provider';
 import { ExamNotesDrawer, type DrawerFocusRequest } from '@/components/exam-notes-drawer';
 import {
@@ -48,9 +54,11 @@ import { useExamNotes } from '@/hooks/use-exam-notes';
 import { useTextSelection } from '@/hooks/use-text-selection';
 import { ApiError, examsApi, generateUuid, resolveMediaUrl } from '@/lib/api';
 import type {
+  AssistantContextPayload,
   ExamMode,
   ExamQuestionDto,
   ExamStartResponseDto,
+  JlptLevel,
 } from '@/lib/types';
 
 type ExamViewMode = 'single' | 'scroll';
@@ -58,6 +66,58 @@ type ExamViewMode = 'single' | 'scroll';
 const VIEW_MODE_STORAGE_KEY = 'kotoflow.examViewMode';
 const DEFAULT_SCROLL_PAGE_SIZE = 10;
 const SCROLL_PAGE_SIZE_OPTIONS = [10, 20];
+const OPTION_KEYS = ['A', 'B', 'C', 'D', 'E', 'F'] as const;
+
+function toJlptLevel(raw?: string | null): JlptLevel | undefined {
+  if (raw === 'N5' || raw === 'N4' || raw === 'N3' || raw === 'N2') return raw;
+  return undefined;
+}
+
+function optionIndexToKey(index: number | null | undefined): string | null {
+  if (typeof index !== 'number' || index < 0) return null;
+  return OPTION_KEYS[index] ?? String(index + 1);
+}
+
+/**
+ * Isolated memoized AI Buddy summon button so chat message updates never
+ * cause the full ExamRunnerInner workspace to re-render.
+ */
+const ExamAssistantTriggerButton = memo(function ExamAssistantTriggerButton() {
+  const { config, isOpen, updateConfig, openChat, toggleChat } = useAssistant();
+
+  const handleClick = useCallback(() => {
+    if (!config.enabled) {
+      void updateConfig({ enabled: true }, { syncServer: true });
+      openChat();
+    } else {
+      toggleChat();
+    }
+  }, [config.enabled, updateConfig, openChat, toggleChat]);
+
+  return (
+    <button
+      type="button"
+      data-assistant-trigger="true"
+      onClick={handleClick}
+      aria-expanded={isOpen}
+      title={config.enabled ? 'Mở hoặc đóng Trợ lý AI cho câu hiện tại' : 'Bật và mở Trợ lý AI'}
+      className={`inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-2.5 py-1 text-xs font-extrabold transition-[background-color,border-color,color,box-shadow] duration-150 ${
+        isOpen
+          ? 'border-[#1E293B] bg-[#FACC15] text-[#1E293B] shadow-[2px_2px_0_#1E293B] dark:border-[#5C5349] dark:shadow-[2px_2px_0_#070605]'
+          : 'border-[#1E293B] bg-[#FBF2D5] text-[#1E293B] shadow-[2px_2px_0_#1E293B] hover:bg-[#FACC15] dark:border-[#5C5349] dark:bg-[#2D2516] dark:text-[#F3EFE6] dark:shadow-[2px_2px_0_#070605] dark:hover:bg-[#FACC15] dark:hover:text-[#1E293B]'
+      }`}
+    >
+      <span className="flex h-5 w-5 shrink-0 items-center justify-center overflow-hidden rounded-md border border-[#1E293B]/30 bg-white dark:border-[#5C5349] dark:bg-[#1D1A17]">
+        <MascotAvatar
+          mascot={config.mascot}
+          customAvatarDataUrl={config.customAvatarDataUrl}
+          size="xs"
+        />
+      </span>
+      <span>Hỏi AI</span>
+    </button>
+  );
+});
 
 declare module 'react' {
   interface DialogHTMLAttributes<T> {
@@ -104,8 +164,9 @@ function ExamRunnerInner() {
   const [audioPlayedMap, setAudioPlayedMap] = useState<Record<string, number>>({});
 
   const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'dirty' | 'error'>('saved');
-  // Isolated countdown initial seed + live ref (ticks inside ExamCountdownTimer with 0 page re-renders)
+  // Isolated countdown initial seed + wall-clock deadline + live ref (ticks inside ExamCountdownTimer with 0 page re-renders)
   const [initialRemainingSeconds, setInitialRemainingSeconds] = useState<number | null>(null);
+  const [examDeadlineMs, setExamDeadlineMs] = useState<number | null>(null);
   const remainingSecondsRef = useRef<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -142,15 +203,17 @@ function ExamRunnerInner() {
     promise: Promise<ExamStartResponseDto>;
   } | null>(null);
   const dirtyQuestionIdsRef = useRef<Set<string>>(new Set());
-  const answersMapRef = useRef(answersMap);
-  const audioPlayedMapRef = useRef(audioPlayedMap);
+  const editVersionsRef = useRef<Map<string, number>>(new Map());
+  const answersMapRef = useRef<Record<string, number | null>>(answersMap);
+  const audioPlayedMapRef = useRef<Record<string, number>>(audioPlayedMap);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flushInFlightRef = useRef<Promise<boolean> | null>(null);
+  const flushSaveAnswersRef = useRef<() => Promise<boolean>>(async () => true);
+  const lastSaveErrorRef = useRef<{ code?: string; message?: string } | null>(null);
   const submitDialogRef = useRef<HTMLDialogElement | null>(null);
   const submitIdempotencyRef = useRef<string>(generateUuid());
+  const submittingRef = useRef(false);
   const autoSubmittedRef = useRef(false);
-
-  answersMapRef.current = answersMap;
-  audioPlayedMapRef.current = audioPlayedMap;
 
   const sections = useMemo(
     () =>
@@ -185,6 +248,57 @@ function ExamRunnerInner() {
   const currentQuestionLabel = currentQuestion
     ? `P${activeSectionIdx + 1} · Câu ${activeQuestionIdx + 1}`
     : '';
+  const currentSelectedOptionIndex = currentQuestion
+    ? (answersMap[currentQuestion.id] ?? null)
+    : null;
+
+  const assistantContext = useMemo<AssistantContextPayload | null>(() => {
+    if (!session?.exam) return null;
+    if (!currentQuestion) {
+      return {
+        pageType: 'exam_taking',
+        title: session.exam.title,
+        level: toJlptLevel(session.exam.jlptLevel),
+        sectionName: activeSection?.title || undefined,
+        spoilerSafe: true,
+      };
+    }
+    const rawOptions = Array.isArray(currentQuestion.optionsJson)
+      ? currentQuestion.optionsJson
+      : currentQuestion.options ?? [];
+    const promptParts = [
+      currentQuestion.mondai ? `[${currentQuestion.mondai}]` : '',
+      currentQuestion.mondaiInstruction || '',
+      currentQuestion.promptText || '',
+    ]
+      .filter(Boolean)
+      .join('\n')
+      .trim();
+
+    return {
+      pageType: 'exam_taking',
+      title: session.exam.title,
+      level: toJlptLevel(session.exam.jlptLevel),
+      sectionName: activeSection?.title || undefined,
+      questionNumber: activeQuestionIdx + 1,
+      questionPrompt: promptParts || currentQuestion.promptText,
+      passage: currentQuestion.passageText?.trim() || undefined,
+      options: rawOptions.map((text, idx) => ({
+        key: OPTION_KEYS[idx] ?? String(idx + 1),
+        text,
+      })),
+      userAnswer: optionIndexToKey(currentSelectedOptionIndex),
+      spoilerSafe: true,
+    };
+  }, [
+    session?.exam,
+    activeSection?.title,
+    activeQuestionIdx,
+    currentQuestion,
+    currentSelectedOptionIndex,
+  ]);
+
+  useRegisterAssistantContext(assistantContext);
 
   // Smart pagination math for Scrollable Exam Mode ('scroll')
   const scrollTotalPages = Math.max(1, Math.ceil(activeQuestions.length / scrollPageSize));
@@ -658,22 +772,27 @@ function ExamRunnerInner() {
           }
         }
 
+        answersMapRef.current = initialAnswers;
+        audioPlayedMapRef.current = initialAudio;
+        dirtyQuestionIdsRef.current.clear();
+        editVersionsRef.current.clear();
+        lastSaveErrorRef.current = null;
+        submittingRef.current = false;
+        autoSubmittedRef.current = false;
         setAnswersMap(initialAnswers);
         setAudioPlayedMap(initialAudio);
         setInitialStrictAudioEnded(data.attempt?.mode === 'strict' && alreadyPlayedStrict);
 
         const totalSecs = Math.max(60, (data.exam?.totalDurationMinutes || 120) * 60);
-        const startedAtMs = data.attempt?.startedAt
+        const parsedStartedAtMs = data.attempt?.startedAt
           ? new Date(data.attempt.startedAt).getTime()
           : Date.now();
-        const elapsedSecs = Number.isNaN(startedAtMs)
-          ? 0
-          : Math.max(0, Math.floor((Date.now() - startedAtMs) / 1000));
-
-        // If resuming a fresh attempt, continue remaining countdown; if started very long ago, give remaining or 0
-        const computedRemaining = Math.max(0, totalSecs - elapsedSecs);
-        const seededRemaining = computedRemaining > 0 ? computedRemaining : totalSecs;
+        const startedAtMs = Number.isNaN(parsedStartedAtMs) ? Date.now() : parsedStartedAtMs;
+        const deadlineMs = startedAtMs + totalSecs * 1000;
+        const computedRemaining = Math.max(0, Math.ceil((deadlineMs - Date.now()) / 1000));
+        const seededRemaining = Math.max(0, computedRemaining);
         remainingSecondsRef.current = seededRemaining;
+        setExamDeadlineMs(deadlineMs);
         setInitialRemainingSeconds(seededRemaining);
         setLoading(false);
       })
@@ -695,14 +814,22 @@ function ExamRunnerInner() {
     };
   }, [examId, requestedMode, requestedRestart, queryClient]);
 
-  // Flush dirty answers to server
-  const flushSaveAnswers = useCallback(async () => {
+  // Flush dirty answers to server with per-question version snapshots to prevent mid-flight data loss
+  const runSingleFlush = useCallback(async (): Promise<boolean> => {
     const attemptId = session?.attempt?.id;
-    if (!attemptId) return;
+    if (!attemptId) return true;
     const dirtyIds = Array.from(dirtyQuestionIdsRef.current);
-    if (dirtyIds.length === 0) return;
+    if (dirtyIds.length === 0) {
+      lastSaveErrorRef.current = null;
+      return true;
+    }
 
-    const payloadAnswers = dirtyIds.map((qId) => ({
+    const sentEntries = dirtyIds.map((qId) => ({
+      questionId: qId,
+      version: editVersionsRef.current.get(qId) ?? 0,
+    }));
+
+    const payloadAnswers = sentEntries.map(({ questionId: qId }) => ({
       questionId: qId,
       selectedOptionIndex:
         answersMapRef.current[qId] === undefined ? null : answersMapRef.current[qId],
@@ -711,17 +838,59 @@ function ExamRunnerInner() {
         : {}),
     }));
 
+    lastSaveErrorRef.current = null;
     setSaveStatus('saving');
     try {
       await examsApi.saveAnswers(attemptId, { answers: payloadAnswers });
-      for (const id of dirtyIds) {
-        dirtyQuestionIdsRef.current.delete(id);
+      for (const { questionId, version } of sentEntries) {
+        if ((editVersionsRef.current.get(questionId) ?? 0) === version) {
+          dirtyQuestionIdsRef.current.delete(questionId);
+        }
       }
-      setSaveStatus(dirtyQuestionIdsRef.current.size > 0 ? 'dirty' : 'saved');
-    } catch {
+      if (dirtyQuestionIdsRef.current.size > 0) {
+        setSaveStatus('saving');
+        if (debounceTimerRef.current) {
+          clearTimeout(debounceTimerRef.current);
+        }
+        debounceTimerRef.current = setTimeout(() => {
+          debounceTimerRef.current = null;
+          void flushSaveAnswersRef.current();
+        }, 250);
+      } else {
+        setSaveStatus('saved');
+      }
+      return true;
+    } catch (err) {
+      lastSaveErrorRef.current =
+        err instanceof ApiError
+          ? { code: err.code, message: err.message }
+          : {
+              message:
+                err instanceof Error ? err.message : 'Không thể lưu đáp án nháp lên máy chủ.',
+            };
       setSaveStatus('error');
+      return false;
     }
   }, [session?.attempt?.id]);
+
+  const flushSaveAnswers = useCallback(async (): Promise<boolean> => {
+    if (flushInFlightRef.current) {
+      const prevOk = await flushInFlightRef.current;
+      if (!prevOk) return false;
+      if (dirtyQuestionIdsRef.current.size === 0) return true;
+    }
+    const promise = runSingleFlush();
+    flushInFlightRef.current = promise;
+    try {
+      return await promise;
+    } finally {
+      if (flushInFlightRef.current === promise) {
+        flushInFlightRef.current = null;
+      }
+    }
+  }, [runSingleFlush]);
+
+  flushSaveAnswersRef.current = flushSaveAnswers;
 
   // Schedule debounced save when answers change
   const scheduleDebouncedSave = useCallback(() => {
@@ -729,6 +898,7 @@ function ExamRunnerInner() {
       clearTimeout(debounceTimerRef.current);
     }
     debounceTimerRef.current = setTimeout(() => {
+      debounceTimerRef.current = null;
       void flushSaveAnswers();
     }, 1500);
   }, [flushSaveAnswers]);
@@ -746,6 +916,7 @@ function ExamRunnerInner() {
       clearInterval(interval);
       if (debounceTimerRef.current) {
         clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
       }
     };
   }, [session?.attempt?.id, flushSaveAnswers]);
@@ -753,29 +924,54 @@ function ExamRunnerInner() {
   // Submit attempt handler
   const handleConfirmSubmit = useCallback(async () => {
     const attemptId = session?.attempt?.id;
-    if (!attemptId || submitting) return;
+    if (!attemptId || submittingRef.current) return;
 
+    submittingRef.current = true;
     setSubmitting(true);
     setSubmitError(null);
 
     try {
       if (debounceTimerRef.current) {
         clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
       }
-      if (dirtyQuestionIdsRef.current.size > 0) {
-        await flushSaveAnswers();
+
+      let flushPasses = 0;
+      while (
+        (dirtyQuestionIdsRef.current.size > 0 || flushInFlightRef.current) &&
+        flushPasses < 5
+      ) {
+        flushPasses += 1;
+        const flushed = await flushSaveAnswers();
+        if (!flushed) {
+          if (lastSaveErrorRef.current?.code === 'EXAM_TIME_EXPIRED') {
+            break;
+          }
+          throw new Error(
+            lastSaveErrorRef.current?.message
+              ? `Không thể lưu các đáp án chưa đồng bộ (${lastSaveErrorRef.current.message}). Bài thi chưa được nộp — vui lòng thử lại.`
+              : 'Không thể lưu các đáp án chưa đồng bộ lên máy chủ. Bài thi chưa được nộp — vui lòng kiểm tra mạng và thử lại.',
+          );
+        }
       }
+
       await examsApi.submitAttempt(attemptId, submitIdempotencyRef.current);
       void queryClient.invalidateQueries({ queryKey: ['exams'] });
       submitDialogRef.current?.close();
       router.push(`/exams/attempts/${encodeURIComponent(attemptId)}`);
     } catch (err) {
       const msg =
-        err instanceof ApiError ? err.message : 'Không thể nộp bài lúc này. Vui lòng thử lại.';
+        err instanceof ApiError
+          ? err.message
+          : err instanceof Error && err.message
+            ? err.message
+            : 'Không thể nộp bài lúc này. Vui lòng thử lại.';
       setSubmitError(msg);
+      autoSubmittedRef.current = false;
+      submittingRef.current = false;
       setSubmitting(false);
     }
-  }, [session?.attempt?.id, submitting, flushSaveAnswers, queryClient, router]);
+  }, [session?.attempt?.id, flushSaveAnswers, queryClient, router]);
 
   // Auto-submit callback passed to isolated ExamCountdownTimer
   const handleTimeUp = useCallback(() => {
@@ -787,7 +983,13 @@ function ExamRunnerInner() {
 
   const handleSelectOption = useCallback(
     (questionId: string, optionIndex: number, questionIdx: number) => {
-      setAnswersMap((prev) => ({ ...prev, [questionId]: optionIndex }));
+      const nextAnswers = { ...answersMapRef.current, [questionId]: optionIndex };
+      answersMapRef.current = nextAnswers;
+      setAnswersMap(nextAnswers);
+      editVersionsRef.current.set(
+        questionId,
+        (editVersionsRef.current.get(questionId) ?? 0) + 1,
+      );
       dirtyQuestionIdsRef.current.add(questionId);
       setSaveStatus('dirty');
       scheduleDebouncedSave();
@@ -831,10 +1033,16 @@ function ExamRunnerInner() {
 
   const handleStrictAudioEnded = useCallback(() => {
     if (!firstListeningQuestionId) return;
-    setAudioPlayedMap((prev) => ({
-      ...prev,
-      [firstListeningQuestionId]: (prev[firstListeningQuestionId] ?? 0) + 1,
-    }));
+    const nextAudioMap = {
+      ...audioPlayedMapRef.current,
+      [firstListeningQuestionId]: (audioPlayedMapRef.current[firstListeningQuestionId] ?? 0) + 1,
+    };
+    audioPlayedMapRef.current = nextAudioMap;
+    setAudioPlayedMap(nextAudioMap);
+    editVersionsRef.current.set(
+      firstListeningQuestionId,
+      (editVersionsRef.current.get(firstListeningQuestionId) ?? 0) + 1,
+    );
     dirtyQuestionIdsRef.current.add(firstListeningQuestionId);
     setSaveStatus('dirty');
     scheduleDebouncedSave();
@@ -903,12 +1111,12 @@ function ExamRunnerInner() {
 
   const singleModeFooter = useMemo(
     () => (
-      <div className="mt-6 flex flex-wrap items-center justify-between gap-2.5 border-t border-[#EFE8D5] pt-5 pb-[env(safe-area-inset-bottom)]">
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-2.5 border-t border-[#EFE8D5] pt-5 pb-[env(safe-area-inset-bottom)] dark:border-[#36302A]">
         <button
           type="button"
           onClick={handlePrevQuestion}
           disabled={isFirstOverall}
-          className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#D6CEB8] bg-white px-3.5 py-2.5 text-sm font-bold text-[#1E293B] transition-[border-color,background-color] duration-150 hover:border-[#1E293B] disabled:cursor-not-allowed disabled:opacity-40 sm:flex-none sm:px-4 sm:py-2"
+          className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#D6CEB8] bg-white px-3.5 py-2.5 text-sm font-bold text-[#1E293B] transition-[border-color,background-color] duration-150 hover:border-[#1E293B] disabled:cursor-not-allowed disabled:opacity-40 sm:flex-none sm:px-4 sm:py-2 dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:hover:border-[#5C5349] dark:hover:bg-[#2F2A24]"
         >
           <ChevronLeft className="h-4 w-4 shrink-0" />
           <span>Câu trước</span>
@@ -918,7 +1126,7 @@ function ExamRunnerInner() {
           <button
             type="button"
             onClick={openSubmitDialog}
-            className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#1E293B] bg-[#FACC15] px-4 py-2.5 text-sm font-extrabold text-[#1E293B] transition-[background-color] duration-150 hover:bg-[#FDE047] sm:flex-none sm:px-5 sm:py-2"
+            className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#1E293B] bg-[#FACC15] px-4 py-2.5 text-sm font-extrabold text-[#1E293B] transition-[background-color] duration-150 hover:bg-[#FDE047] sm:flex-none sm:px-5 sm:py-2 dark:border-[#5C5349]"
           >
             <Send className="h-4 w-4 shrink-0" />
             <span>Hoàn tất &amp; Nộp bài</span>
@@ -927,7 +1135,7 @@ function ExamRunnerInner() {
           <button
             type="button"
             onClick={handleNextQuestion}
-            className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#1E293B] bg-[#1E293B] px-4 py-2.5 text-sm font-extrabold text-white transition-[background-color] duration-150 hover:bg-[#0F172A] sm:flex-none sm:px-5 sm:py-2"
+            className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#1E293B] bg-[#1E293B] px-4 py-2.5 text-sm font-extrabold text-white transition-[background-color] duration-150 hover:bg-[#0F172A] sm:flex-none sm:px-5 sm:py-2 dark:border-[#F3EFE6] dark:bg-[#F3EFE6] dark:text-[#141210] dark:hover:bg-white"
           >
             <span className="truncate">
               {activeQuestionIdx >= activeQuestions.length - 1
@@ -952,9 +1160,9 @@ function ExamRunnerInner() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-[#FCF9F0] px-4 text-[#1E293B]">
-        <Loader2 className="h-8 w-8 animate-spin text-[#1E293B]" />
-        <p className="mt-3 text-sm font-bold text-[#57534E]">
+      <div className="flex min-h-screen flex-col items-center justify-center bg-[#FCF9F0] px-4 text-[#1E293B] dark:bg-[#141210] dark:text-[#F3EFE6]">
+        <Loader2 className="h-8 w-8 animate-spin text-[#1E293B] dark:text-[#FACC15]" />
+        <p className="mt-3 text-sm font-bold text-[#57534E] dark:text-[#B5AEA4]">
           Đang chuẩn bị đề thi và đồng bộ đáp án nháp...
         </p>
       </div>
@@ -963,11 +1171,15 @@ function ExamRunnerInner() {
 
   if (loadError || !session) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-[#FCF9F0] px-4 text-[#1E293B]">
-        <div className="max-w-md rounded-2xl border border-[#DC2626] bg-white p-6 text-center">
-          <AlertTriangle className="mx-auto h-9 w-9 text-[#DC2626]" />
-          <h1 className="mt-3 text-lg font-extrabold text-[#1E293B]">Không thể mở phòng thi</h1>
-          <p className="mt-1.5 text-sm text-[#57534E]">{loadError || 'Không tìm thấy đề thi.'}</p>
+      <div className="flex min-h-screen flex-col items-center justify-center bg-[#FCF9F0] px-4 text-[#1E293B] dark:bg-[#141210] dark:text-[#F3EFE6]">
+        <div className="max-w-md rounded-2xl border border-[#DC2626] bg-white p-6 text-center dark:border-red-700/60 dark:bg-[#1D1A17]">
+          <AlertTriangle className="mx-auto h-9 w-9 text-[#DC2626] dark:text-red-400" />
+          <h1 className="mt-3 text-lg font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
+            Không thể mở phòng thi
+          </h1>
+          <p className="mt-1.5 text-sm text-[#57534E] dark:text-[#B5AEA4]">
+            {loadError || 'Không tìm thấy đề thi.'}
+          </p>
           <div className="mt-5 flex items-center justify-center gap-3">
             <Link href="/exams" className="kf-btn-outline px-4 py-2 text-xs font-extrabold">
               Quay lại danh sách đề
@@ -986,11 +1198,11 @@ function ExamRunnerInner() {
   }
 
   return (
-    <div className="min-h-screen bg-[#FCF9F0] text-[#1E293B]">
+    <div className="min-h-screen bg-[#FCF9F0] text-[#1E293B] dark:bg-[#141210] dark:text-[#F3EFE6]">
       {/* Sticky Calm Exam Header */}
       <header
         ref={headerRef}
-        className="sticky top-0 z-30 border-b border-[#D6CEB8] bg-[#FCF9F0]/95 backdrop-blur"
+        className="sticky top-0 z-30 border-b border-[#D6CEB8] bg-[#FCF9F0]/95 backdrop-blur dark:border-[#36302A] dark:bg-[#141210]/95"
       >
         <div className="mx-auto max-w-6xl px-3 py-2.5 sm:px-6">
           {/* Top Row: Title + Timer + Save Pill + Submit CTA */}
@@ -998,7 +1210,7 @@ function ExamRunnerInner() {
             <div className="flex w-full min-w-0 items-center gap-2 sm:gap-2.5 lg:w-auto lg:flex-1">
               <Link
                 href="/exams"
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#D6CEB8] bg-white text-[#57534E] hover:border-[#1E293B] hover:text-[#1E293B]"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#D6CEB8] bg-white text-[#57534E] hover:border-[#1E293B] hover:text-[#1E293B] dark:border-[#36302A] dark:bg-[#1D1A17] dark:text-[#B5AEA4] dark:hover:border-[#5C5349] dark:hover:bg-[#2F2A24] dark:hover:text-[#F3EFE6]"
                 title="Quay lại danh sách đề thi"
               >
                 <ArrowLeft className="h-4 w-4" />
@@ -1006,14 +1218,14 @@ function ExamRunnerInner() {
               <div className="min-w-0 flex-1">
                 <div className="flex min-w-0 items-center gap-2">
                   <JlptBadge level={session.exam.jlptLevel} className="shrink-0" />
-                  <h1 className="min-w-0 flex-1 truncate text-sm font-extrabold text-[#1E293B] sm:text-base">
+                  <h1 className="min-w-0 flex-1 truncate text-sm font-extrabold text-[#1E293B] sm:text-base dark:text-[#F3EFE6]">
                     {session.exam.title}
                   </h1>
                   <span
                     className={`hidden shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-extrabold sm:inline-flex ${
                       attemptMode === 'strict'
-                        ? 'border-[#1E293B] bg-[#1E293B] text-white'
-                        : 'border-[#B45309] bg-[#FEF3C7] text-[#92400E]'
+                        ? 'border-[#1E293B] bg-[#1E293B] text-white dark:border-[#F3EFE6] dark:bg-[#F3EFE6] dark:text-[#141210]'
+                        : 'border-[#B45309] bg-[#FEF3C7] text-[#92400E] dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-300'
                     }`}
                   >
                     {attemptMode === 'strict' ? 'Strict' : 'Practice'}
@@ -1029,7 +1241,7 @@ function ExamRunnerInner() {
                   <button
                     type="button"
                     onClick={() => void listeningControllerRef.current?.togglePlay()}
-                    className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#0284C7] bg-[#E0F2FE] px-2.5 py-1 text-[11px] font-extrabold text-[#075985] transition-[background-color] duration-150 hover:bg-[#BAE6FD]"
+                    className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#0284C7] bg-[#E0F2FE] px-2.5 py-1 text-[11px] font-extrabold text-[#075985] transition-[background-color] duration-150 hover:bg-[#BAE6FD] dark:border-sky-700/60 dark:bg-sky-950/60 dark:text-sky-300 dark:hover:bg-sky-900/60"
                     title="Tạm dừng băng nghe đang phát"
                   >
                     <Volume2 className="h-3 w-3 shrink-0 animate-pulse" />
@@ -1042,10 +1254,10 @@ function ExamRunnerInner() {
                 <div
                   className={`inline-flex min-h-[34px] shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2 py-1 text-[11px] font-bold sm:gap-1.5 sm:px-2.5 ${
                     saveStatus === 'error'
-                      ? 'border-[#DC2626] bg-[#FEE2E2] text-[#991B1B]'
+                      ? 'border-[#DC2626] bg-[#FEE2E2] text-[#991B1B] dark:border-red-700/60 dark:bg-red-950/50 dark:text-red-300'
                       : saveStatus === 'saving' || saveStatus === 'dirty'
-                        ? 'border-[#D97706] bg-[#FEF3C7] text-[#92400E]'
-                        : 'border-[#D6CEB8] bg-white text-[#065F46]'
+                        ? 'border-[#D97706] bg-[#FEF3C7] text-[#92400E] dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-300'
+                        : 'border-[#D6CEB8] bg-white text-[#065F46] dark:border-[#36302A] dark:bg-[#1D1A17] dark:text-emerald-300'
                   }`}
                 >
                   {saveStatus === 'saving' ? (
@@ -1082,6 +1294,7 @@ function ExamRunnerInner() {
                 <ExamCountdownTimer
                   key={session.attempt.id}
                   initialRemainingSeconds={initialRemainingSeconds}
+                  deadlineMs={examDeadlineMs}
                   isPaused={submitting || loading || !session?.attempt?.id}
                   onTimeUp={handleTimeUp}
                   remainingSecondsRef={remainingSecondsRef}
@@ -1096,12 +1309,16 @@ function ExamRunnerInner() {
                   aria-expanded={notesDrawerOpen}
                   className={`inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border px-2 py-1.5 text-xs font-extrabold transition-[background-color,border-color,color] duration-150 sm:gap-1.5 sm:px-2.5 ${
                     notesDrawerOpen
-                      ? 'border-[#1E293B] bg-[#FACC15] text-[#1E293B]'
-                      : 'border-[#D6CEB8] bg-white text-[#1E293B] hover:border-[#1E293B] hover:bg-[#FBF2D5]'
+                      ? 'border-[#1E293B] bg-[#FACC15] text-[#1E293B] dark:border-[#5C5349]'
+                      : 'border-[#D6CEB8] bg-white text-[#1E293B] hover:border-[#1E293B] hover:bg-[#FBF2D5] dark:border-[#36302A] dark:bg-[#1D1A17] dark:text-[#F3EFE6] dark:hover:border-[#5C5349] dark:hover:bg-[#2F2A24]'
                   }`}
                   title="Mở Sổ từ đề này"
                 >
-                  <Bookmark className="h-3.5 w-3.5 shrink-0 text-[#92400E]" />
+                  <Bookmark
+                    className={`h-3.5 w-3.5 shrink-0 ${
+                      notesDrawerOpen ? 'text-[#92400E]' : 'text-[#92400E] dark:text-amber-400'
+                    }`}
+                  />
                   <span>Sổ từ ({examNotes.notes.length})</span>
                 </button>
 
@@ -1111,7 +1328,7 @@ function ExamRunnerInner() {
                   onClick={() => setMobileNavOpen(true)}
                   aria-expanded={mobileNavOpen}
                   aria-label={`Mở phiếu câu hỏi (${totalAnswered}/${totalQuestions})`}
-                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-[#1E293B] bg-[#FBF2D5] px-2 py-1.5 text-xs font-extrabold text-[#1E293B] transition-[background-color] duration-150 hover:bg-[#FACC15] sm:gap-1.5 sm:px-2.5 lg:hidden"
+                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-[#1E293B] bg-[#FBF2D5] px-2 py-1.5 text-xs font-extrabold text-[#1E293B] transition-[background-color,color] duration-150 hover:bg-[#FACC15] sm:gap-1.5 sm:px-2.5 lg:hidden dark:border-[#5C5349] dark:bg-[#2D2516] dark:text-[#F3EFE6] dark:hover:bg-[#FACC15] dark:hover:text-[#1E293B]"
                 >
                   <Grid2x2 className="h-3.5 w-3.5 shrink-0" />
                   <span>
@@ -1124,7 +1341,7 @@ function ExamRunnerInner() {
                   type="button"
                   onClick={openSubmitDialog}
                   disabled={submitting}
-                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-[#1E293B] bg-[#1E293B] px-2.5 py-1.5 text-xs font-extrabold text-white transition-[background-color,opacity] duration-150 hover:bg-[#0F172A] disabled:opacity-60 sm:gap-1.5 sm:px-3.5 sm:text-sm"
+                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-[#1E293B] bg-[#1E293B] px-2.5 py-1.5 text-xs font-extrabold text-white transition-[background-color,opacity] duration-150 hover:bg-[#0F172A] disabled:opacity-60 sm:gap-1.5 sm:px-3.5 sm:text-sm dark:border-[#F3EFE6] dark:bg-[#F3EFE6] dark:text-[#141210] dark:hover:bg-white"
                 >
                   <Send className="h-3.5 w-3.5 shrink-0" />
                   <span>Nộp bài</span>
@@ -1146,16 +1363,16 @@ function ExamRunnerInner() {
                     onClick={() => handleSelectSection(idx)}
                     className={`inline-flex min-h-[36px] shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-extrabold transition-[background-color,border-color,color] duration-150 ${
                       active
-                        ? 'border-[#1E293B] bg-[#FBF2D5] text-[#1E293B]'
-                        : 'border-[#E7E0CC] bg-white text-[#57534E] hover:border-[#D6CEB8] hover:text-[#1E293B]'
+                        ? 'border-[#1E293B] bg-[#FBF2D5] text-[#1E293B] dark:border-[#FACC15] dark:bg-[#2D2516] dark:text-[#F3EFE6]'
+                        : 'border-[#E7E0CC] bg-white text-[#57534E] hover:border-[#D6CEB8] hover:text-[#1E293B] dark:border-[#36302A] dark:bg-[#1D1A17] dark:text-[#B5AEA4] dark:hover:border-[#5C5349] dark:hover:bg-[#2F2A24] dark:hover:text-[#F3EFE6]'
                     }`}
                   >
                     <span>{shortSectionLabel(sec, idx)}</span>
                     <span
                       className={`rounded-full px-1.5 py-0.5 text-[11px] font-extrabold tabular-nums ${
                         counts.answered === counts.total && counts.total > 0
-                          ? 'bg-[#D1FAE5] text-[#065F46]'
-                          : 'bg-[#FCF9F0] text-[#57534E]'
+                          ? 'bg-[#D1FAE5] text-[#065F46] dark:bg-emerald-950/60 dark:text-emerald-300'
+                          : 'bg-[#FCF9F0] text-[#57534E] dark:bg-[#26221E] dark:text-[#B5AEA4]'
                       }`}
                     >
                       {counts.answered}/{counts.total}
@@ -1165,45 +1382,79 @@ function ExamRunnerInner() {
               })}
             </div>
 
-            {/* Washi & Ink View Mode Segmented Toggle */}
-            <div
-              role="group"
-              aria-label="Chế độ hiển thị đề thi"
-              className="inline-flex shrink-0 self-start items-center gap-1 rounded-xl border border-[#D6CEB8] bg-white p-0.5 md:self-auto"
-            >
-              <button
-                type="button"
-                aria-pressed={viewMode === 'single'}
-                onClick={() => handleChangeViewMode('single')}
-                className={`inline-flex min-h-[32px] items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-extrabold transition-[background-color,color,box-shadow] duration-150 ${
-                  viewMode === 'single'
-                    ? 'bg-[#1E293B] text-white shadow-[1px_1px_0_#FACC15]'
-                    : 'text-[#57534E] hover:bg-[#FBF2D5] hover:text-[#1E293B]'
-                }`}
+            {/* AI Buddy Summon + Washi & Ink View Mode Segmented Toggle */}
+            <div className="flex shrink-0 flex-wrap items-center gap-2 self-start md:self-auto">
+              <ExamAssistantTriggerButton />
+
+              <div
+                role="group"
+                aria-label="Chế độ hiển thị đề thi"
+                className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[#D6CEB8] bg-white p-0.5 dark:border-[#36302A] dark:bg-[#1D1A17]"
               >
-                <Square className="h-3.5 w-3.5 shrink-0" />
-                <span>Từng câu</span>
-              </button>
-              <button
-                type="button"
-                aria-pressed={viewMode === 'scroll'}
-                onClick={() => handleChangeViewMode('scroll')}
-                className={`inline-flex min-h-[32px] items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-extrabold transition-[background-color,color,box-shadow] duration-150 ${
-                  viewMode === 'scroll'
-                    ? 'bg-[#1E293B] text-white shadow-[1px_1px_0_#FACC15]'
-                    : 'text-[#57534E] hover:bg-[#FBF2D5] hover:text-[#1E293B]'
-                }`}
-              >
-                <Rows3 className="h-3.5 w-3.5 shrink-0" />
-                <span>Cuộn đề</span>
-              </button>
+                <button
+                  type="button"
+                  aria-pressed={viewMode === 'single'}
+                  onClick={() => handleChangeViewMode('single')}
+                  className={`inline-flex min-h-[32px] items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-extrabold transition-[background-color,color,box-shadow] duration-150 ${
+                    viewMode === 'single'
+                      ? 'bg-[#1E293B] text-white shadow-[1px_1px_0_#FACC15] dark:bg-[#F3EFE6] dark:text-[#141210]'
+                      : 'text-[#57534E] hover:bg-[#FBF2D5] hover:text-[#1E293B] dark:text-[#B5AEA4] dark:hover:bg-[#2F2A24] dark:hover:text-[#F3EFE6]'
+                  }`}
+                >
+                  <Square className="h-3.5 w-3.5 shrink-0" />
+                  <span>Từng câu</span>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={viewMode === 'scroll'}
+                  onClick={() => handleChangeViewMode('scroll')}
+                  className={`inline-flex min-h-[32px] items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-extrabold transition-[background-color,color,box-shadow] duration-150 ${
+                    viewMode === 'scroll'
+                      ? 'bg-[#1E293B] text-white shadow-[1px_1px_0_#FACC15] dark:bg-[#F3EFE6] dark:text-[#141210]'
+                      : 'text-[#57534E] hover:bg-[#FBF2D5] hover:text-[#1E293B] dark:text-[#B5AEA4] dark:hover:bg-[#2F2A24] dark:hover:text-[#F3EFE6]'
+                  }`}
+                >
+                  <Rows3 className="h-3.5 w-3.5 shrink-0" />
+                  <span>Cuộn đề</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
       </header>
 
       {/* Main Exam Workspace */}
-      <main className="mx-auto max-w-6xl px-3 py-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-6">
+      <main className="mx-auto max-w-6xl px-3 pt-4 pb-24 sm:px-6 sm:pt-6 lg:pb-16">
+        {submitError && (
+          <div
+            role="alert"
+            className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#DC2626] bg-[#FEE2E2] px-4 py-3 text-xs font-bold text-[#991B1B] dark:border-red-700/60 dark:bg-red-950/50 dark:text-red-300"
+          >
+            <div className="flex min-w-0 flex-1 items-start gap-2">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span className="break-words">{submitError}</span>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleConfirmSubmit()}
+                disabled={submitting}
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-[#991B1B] bg-[#991B1B] px-3 py-1.5 text-xs font-extrabold text-white transition-[background-color,opacity] duration-150 hover:bg-[#7F1D1D] disabled:opacity-60 dark:border-red-400 dark:bg-red-500 dark:text-[#141210] dark:hover:bg-red-400"
+              >
+                <Send className="h-3.5 w-3.5" />
+                <span>Thử nộp lại</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSubmitError(null)}
+                aria-label="Đóng thông báo lỗi"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#DC2626]/40 bg-white/70 text-[#991B1B] hover:bg-white dark:border-red-700/60 dark:bg-red-950/70 dark:text-red-200 dark:hover:bg-red-900/70"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
         <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_290px]">
           {/* Left: Listening Player (Section 3) + Active Question Card */}
           <div className="min-w-0 space-y-5">
@@ -1221,7 +1472,7 @@ function ExamRunnerInner() {
 
             {/* Question Workspace — Single-Question Mode OR Paginated Scrollable Mode */}
             {activeQuestions.length === 0 ? (
-              <div className="rounded-2xl border border-[#D6CEB8] bg-white p-8 text-center text-sm text-[#57534E]">
+              <div className="rounded-2xl border border-[#D6CEB8] bg-white p-8 text-center text-sm text-[#57534E] dark:border-[#36302A] dark:bg-[#1D1A17] dark:text-[#B5AEA4]">
                 Phần thi này hiện chưa có câu hỏi.
               </div>
             ) : viewMode === 'single' ? (
@@ -1248,19 +1499,19 @@ function ExamRunnerInner() {
                 <div
                   id="exam-questions-top"
                   style={{ scrollMarginTop: headerHeight + 16 }}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E7E0CC] bg-white px-4 py-3 text-xs"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E7E0CC] bg-white px-4 py-3 text-xs dark:border-[#36302A] dark:bg-[#1D1A17]"
                 >
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-extrabold text-[#1E293B] tabular-nums">
+                    <span className="font-extrabold text-[#1E293B] tabular-nums dark:text-[#F3EFE6]">
                       Phần {activeSectionIdx + 1} · Câu {scrollStartIdx + 1}–{scrollEndIdx + 1} /{' '}
                       {activeQuestions.length}
                     </span>
-                    <span className="rounded-full border border-[#D6CEB8] bg-[#FCF9F0] px-2 py-0.5 text-[11px] font-bold text-[#57534E] tabular-nums">
+                    <span className="rounded-full border border-[#D6CEB8] bg-[#FCF9F0] px-2 py-0.5 text-[11px] font-bold text-[#57534E] tabular-nums dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#B5AEA4]">
                       Đã chọn {scrollPageAnsweredCount}/{scrollPageItems.length} câu trang này
                     </span>
                   </div>
                   {scrollTotalPages > 1 && (
-                    <span className="rounded-lg border border-[#D6CEB8] bg-[#FBF2D5] px-2.5 py-1 text-[11px] font-extrabold text-[#1E293B] tabular-nums">
+                    <span className="rounded-lg border border-[#D6CEB8] bg-[#FBF2D5] px-2.5 py-1 text-[11px] font-extrabold text-[#1E293B] tabular-nums dark:border-[#5C5349] dark:bg-[#2D2516] dark:text-[#FACC15]">
                       Trang {currentScrollPage} / {scrollTotalPages}
                     </span>
                   )}
@@ -1304,12 +1555,12 @@ function ExamRunnerInner() {
                 />
 
                 {/* Section Transition / Submit Bar */}
-                <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-[#D6CEB8] bg-white px-4 py-3.5 sm:px-5">
+                <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-[#D6CEB8] bg-white px-4 py-3.5 sm:px-5 dark:border-[#36302A] dark:bg-[#1D1A17]">
                   {activeSectionIdx > 0 ? (
                     <button
                       type="button"
                       onClick={() => handleSelectSection(activeSectionIdx - 1)}
-                      className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#D6CEB8] bg-white px-3.5 py-2 text-sm font-bold text-[#1E293B] transition-[border-color,background-color] duration-150 hover:border-[#1E293B] hover:bg-[#FCF9F0] sm:flex-none sm:px-4"
+                      className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#D6CEB8] bg-white px-3.5 py-2 text-sm font-bold text-[#1E293B] transition-[border-color,background-color] duration-150 hover:border-[#1E293B] hover:bg-[#FCF9F0] sm:flex-none sm:px-4 dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:hover:border-[#5C5349] dark:hover:bg-[#2F2A24]"
                     >
                       <ChevronLeft className="h-4 w-4 shrink-0" />
                       <span>Phần trước</span>
@@ -1322,7 +1573,7 @@ function ExamRunnerInner() {
                     <button
                       type="button"
                       onClick={() => handleSelectSection(activeSectionIdx + 1)}
-                      className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#1E293B] bg-[#1E293B] px-4 py-2 text-sm font-extrabold text-white transition-[background-color] duration-150 hover:bg-[#0F172A] sm:flex-none sm:px-5"
+                      className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#1E293B] bg-[#1E293B] px-4 py-2 text-sm font-extrabold text-white transition-[background-color] duration-150 hover:bg-[#0F172A] sm:flex-none sm:px-5 dark:border-[#F3EFE6] dark:bg-[#F3EFE6] dark:text-[#141210] dark:hover:bg-white"
                     >
                       <span>Sang Phần tiếp theo</span>
                       <ChevronRight className="h-4 w-4 shrink-0" />
@@ -1331,7 +1582,7 @@ function ExamRunnerInner() {
                     <button
                       type="button"
                       onClick={openSubmitDialog}
-                      className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#1E293B] bg-[#FACC15] px-4 py-2 text-sm font-extrabold text-[#1E293B] transition-[background-color] duration-150 hover:bg-[#FDE047] sm:flex-none sm:px-5"
+                      className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#1E293B] bg-[#FACC15] px-4 py-2 text-sm font-extrabold text-[#1E293B] transition-[background-color] duration-150 hover:bg-[#FDE047] sm:flex-none sm:px-5 dark:border-[#5C5349]"
                     >
                       <Send className="h-4 w-4 shrink-0" />
                       <span>Hoàn tất &amp; Nộp bài</span>
@@ -1435,13 +1686,15 @@ function ExamRunnerInner() {
             submitDialogRef.current?.close();
           }
         }}
-        className="m-auto max-h-[90dvh] w-[calc(100vw-2rem)] max-w-md overflow-y-auto rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] p-0 text-[#1E293B] shadow-[4px_4px_0_#1E293B] backdrop:bg-black/45"
+        className="m-auto max-h-[90dvh] w-[calc(100vw-2rem)] max-w-md overflow-y-auto rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] p-0 text-[#1E293B] shadow-[4px_4px_0_#1E293B] backdrop:bg-black/45 dark:border-[#5C5349] dark:bg-[#1D1A17] dark:text-[#F3EFE6] dark:shadow-[4px_4px_0_#070605] dark:backdrop:bg-black/70"
       >
         <div className="p-4 sm:p-6">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <h2 className="text-lg font-extrabold text-[#1E293B]">Xác nhận nộp bài thi?</h2>
-              <p className="mt-1 text-xs font-medium text-[#57534E]">
+              <h2 className="text-lg font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
+                Xác nhận nộp bài thi?
+              </h2>
+              <p className="mt-1 text-xs font-medium text-[#57534E] dark:text-[#B5AEA4]">
                 {session.exam.jlptLevel === 'N4' || session.exam.jlptLevel === 'N5'
                   ? `Sau khi nộp bài, hệ thống sẽ chấm thang 180 điểm (đỗ >= ${session.exam.passTotalScore}/180, điểm liệt Ngôn ngữ+Đọc >= ${session.exam.passSectionMinScore * 2}/120 và Nghe >= ${session.exam.passSectionMinScore}/60).`
                   : `Sau khi nộp bài, hệ thống sẽ chấm điểm các phần và kiểm tra mốc điểm liệt ${session.exam.passSectionMinScore}/60.`}
@@ -1450,7 +1703,7 @@ function ExamRunnerInner() {
             <button
               type="button"
               onClick={() => submitDialogRef.current?.close()}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#D6CEB8] bg-white text-[#57534E] hover:border-[#1E293B]"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#D6CEB8] bg-white text-[#57534E] hover:border-[#1E293B] dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#B5AEA4] dark:hover:border-[#5C5349] dark:hover:text-[#F3EFE6]"
               aria-label="Đóng hộp thoại"
             >
               <X className="h-4 w-4" />
@@ -1458,26 +1711,32 @@ function ExamRunnerInner() {
           </div>
 
           <div className="mt-4 grid grid-cols-2 gap-2.5">
-            <div className="rounded-xl border border-[#059669] bg-[#D1FAE5]/70 px-3.5 py-2.5">
-              <div className="text-[11px] font-bold text-[#065F46]">Đã trả lời</div>
-              <div className="text-xl font-extrabold text-[#065F46]">
+            <div className="rounded-xl border border-[#059669] bg-[#D1FAE5]/70 px-3.5 py-2.5 dark:border-emerald-700/60 dark:bg-emerald-950/50">
+              <div className="text-[11px] font-bold text-[#065F46] dark:text-emerald-300">
+                Đã trả lời
+              </div>
+              <div className="text-xl font-extrabold text-[#065F46] dark:text-emerald-300">
                 {totalAnswered} / {totalQuestions}
               </div>
             </div>
             <div
               className={`rounded-xl border px-3.5 py-2.5 ${
                 totalUnanswered > 0
-                  ? 'border-[#D97706] bg-[#FEF3C7]'
-                  : 'border-[#D6CEB8] bg-white'
+                  ? 'border-[#D97706] bg-[#FEF3C7] dark:border-amber-700/60 dark:bg-amber-950/50'
+                  : 'border-[#D6CEB8] bg-white dark:border-[#36302A] dark:bg-[#26221E]'
               }`}
             >
-              <div className="text-[11px] font-bold text-[#92400E]">Chưa trả lời</div>
-              <div className="text-xl font-extrabold text-[#1E293B]">{totalUnanswered} câu</div>
+              <div className="text-[11px] font-bold text-[#92400E] dark:text-amber-300">
+                Chưa trả lời
+              </div>
+              <div className="text-xl font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
+                {totalUnanswered} câu
+              </div>
             </div>
           </div>
 
           {totalUnanswered > 0 && (
-            <div className="mt-3 flex items-start gap-2 rounded-xl border border-[#D97706] bg-[#FEF9E7] px-3.5 py-2.5 text-xs font-semibold text-[#92400E]">
+            <div className="mt-3 flex items-start gap-2 rounded-xl border border-[#D97706] bg-[#FEF9E7] px-3.5 py-2.5 text-xs font-semibold text-[#92400E] dark:border-amber-700/60 dark:bg-[#2D2516] dark:text-amber-300">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
               <span>
                 Bạn vẫn còn <strong>{totalUnanswered} câu chưa chọn đáp án</strong>. Các câu bỏ
@@ -1487,7 +1746,7 @@ function ExamRunnerInner() {
           )}
 
           {submitError && (
-            <div className="mt-3 rounded-xl border border-[#DC2626] bg-[#FEE2E2] px-3.5 py-2.5 text-xs font-bold text-[#991B1B]">
+            <div className="mt-3 rounded-xl border border-[#DC2626] bg-[#FEE2E2] px-3.5 py-2.5 text-xs font-bold text-[#991B1B] dark:border-red-700/60 dark:bg-red-950/50 dark:text-red-300">
               {submitError}
             </div>
           )}
@@ -1531,8 +1790,8 @@ export default function ExamTakePage() {
     <RequireAuth>
       <Suspense
         fallback={
-          <div className="flex min-h-screen items-center justify-center bg-[#FCF9F0]">
-            <Loader2 className="h-7 w-7 animate-spin text-[#1E293B]" />
+          <div className="flex min-h-screen items-center justify-center bg-[#FCF9F0] dark:bg-[#141210]">
+            <Loader2 className="h-7 w-7 animate-spin text-[#1E293B] dark:text-[#FACC15]" />
           </div>
         }
       >

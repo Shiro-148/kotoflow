@@ -23,6 +23,7 @@ import { CurrentUser } from '../auth/current-user.decorator';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { OptionalJwtAuthGuard } from '../auth/optional-jwt-auth.guard';
 import { ok } from '../common/api-response';
+import { RateLimit, RateLimitGuard } from '../common/rate-limit.guard';
 import {
   CreateExamNoteDto,
   ExportExamNotesSrsDto,
@@ -200,7 +201,8 @@ export class ExamsController {
   @Post(':examId/notes/enrich')
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RateLimitGuard)
+  @RateLimit({ windowSec: 60, max: 10, keyPrefix: 'exams:notes-enrich', byUser: true })
   @ApiOperation({
     summary:
       'Tự động bổ sung lemma, cách đọc Hiragana và nghĩa từ điển hàng loạt cho các từ chưa được tra (ví dụ ghim trong Strict mode)',

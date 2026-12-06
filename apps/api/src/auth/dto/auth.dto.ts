@@ -16,10 +16,10 @@ export class RegisterDto {
   @MaxLength(254)
   email: string;
 
-  @ApiProperty({ example: 'SecurePass123!', minLength: 8 })
+  @ApiProperty({ example: 'SecurePass123!', minLength: 8, maxLength: 72 })
   @IsString()
   @MinLength(8, { message: 'Mật khẩu phải có tối thiểu 8 ký tự' })
-  @MaxLength(128)
+  @MaxLength(72, { message: 'Mật khẩu tối đa 72 ký tự' })
   password: string;
 
   @ApiPropertyOptional({ example: 'Minh Anh' })

@@ -45,23 +45,27 @@ function formatLessonTypeBadge(lessonType?: string | null): { label: string; sty
     case 'vocabulary':
       return {
         label: 'Từ vựng',
-        style: 'border-[#0284C7]/40 bg-[#E0F2FE] text-[#075985]',
+        style:
+          'border-[#0284C7]/40 bg-[#E0F2FE] text-[#075985] dark:border-sky-700/60 dark:bg-sky-950/50 dark:text-sky-300',
       };
     case 'grammar':
       return {
         label: 'Ngữ pháp',
-        style: 'border-[#D97706]/40 bg-[#FEF3C7] text-[#92400E]',
+        style:
+          'border-[#D97706]/40 bg-[#FEF3C7] text-[#92400E] dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-300',
       };
     case 'kanji':
       return {
         label: 'Kanji',
-        style: 'border-[#E11D48]/40 bg-[#FFE4E6] text-[#9F1239]',
+        style:
+          'border-[#E11D48]/40 bg-[#FFE4E6] text-[#9F1239] dark:border-red-700/60 dark:bg-red-950/50 dark:text-red-300',
       };
     case 'mixed':
     default:
       return {
         label: 'Tổng hợp',
-        style: 'border-[#1E293B]/25 bg-[#FBF2D5] text-[#1E293B]',
+        style:
+          'border-[#1E293B]/25 bg-[#FBF2D5] text-[#1E293B] dark:border-[#5C5349] dark:bg-[#2D2516] dark:text-[#F3EFE6]',
       };
   }
 }
@@ -234,60 +238,62 @@ const UnitAccordionCard = memo(function UnitAccordionCard({
         aria-expanded={isOpen}
         aria-controls={panelId}
         onClick={() => onToggle(unit.id)}
-        className="w-full cursor-pointer select-none bg-[#FEF9E7] px-4 py-4 text-left transition-[background-color] duration-150 hover:bg-[#FBF2D5] sm:px-6"
+        className="w-full cursor-pointer select-none bg-[#FEF9E7] px-4 py-4 text-left transition-[background-color] duration-150 hover:bg-[#FBF2D5] sm:px-6 dark:bg-[#2D2516] dark:hover:bg-[#382E1C]"
       >
         <div className="flex items-start justify-between gap-3 sm:gap-4">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-              <span className="text-xs font-extrabold uppercase tracking-wider text-[#92400E]">
+              <span className="text-xs font-extrabold uppercase tracking-wider text-[#92400E] dark:text-[#FBBF24]">
                 Chương {unitIndex + 1}
               </span>
-              <span className="rounded-full border border-[#1E293B]/25 bg-white px-2 py-0.5 text-[11px] font-extrabold text-[#1E293B]">
+              <span className="rounded-full border border-[#1E293B]/25 bg-white px-2 py-0.5 text-[11px] font-extrabold text-[#1E293B] dark:border-[#5C5349] dark:bg-[#1D1A17] dark:text-[#F3EFE6]">
                 {totals.lessonCount} bài học
               </span>
               {totals.vocabCount > 0 && (
-                <span className="rounded-full border border-[#0284C7]/35 bg-[#E0F2FE] px-2 py-0.5 text-[11px] font-extrabold text-[#075985]">
+                <span className="rounded-full border border-[#0284C7]/35 bg-[#E0F2FE] px-2 py-0.5 text-[11px] font-extrabold text-[#075985] dark:border-sky-700/60 dark:bg-sky-950/50 dark:text-sky-300">
                   {totals.vocabCount.toLocaleString('vi-VN')} từ vựng
                 </span>
               )}
               {totals.grammarCount > 0 && (
-                <span className="rounded-full border border-[#D97706]/40 bg-[#FEF3C7] px-2 py-0.5 text-[11px] font-extrabold text-[#92400E]">
+                <span className="rounded-full border border-[#D97706]/40 bg-[#FEF3C7] px-2 py-0.5 text-[11px] font-extrabold text-[#92400E] dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-300">
                   {totals.grammarCount.toLocaleString('vi-VN')} ngữ pháp
                 </span>
               )}
               {totals.kanjiCount > 0 && (
-                <span className="rounded-full border border-[#E11D48]/35 bg-[#FFE4E6] px-2 py-0.5 text-[11px] font-extrabold text-[#9F1239]">
+                <span className="rounded-full border border-[#E11D48]/35 bg-[#FFE4E6] px-2 py-0.5 text-[11px] font-extrabold text-[#9F1239] dark:border-red-700/60 dark:bg-red-950/50 dark:text-red-300">
                   {totals.kanjiCount.toLocaleString('vi-VN')} Kanji
                 </span>
               )}
             </div>
 
-            <h2 className="mt-1.5 break-words text-base font-extrabold text-[#1E293B] sm:mt-1 sm:text-lg">
+            <h2 className="mt-1.5 break-words text-base font-extrabold text-[#1E293B] sm:mt-1 sm:text-lg dark:text-[#F3EFE6]">
               {unit.title}
             </h2>
             {unit.description && (
-              <p className="mt-1 break-words text-xs leading-relaxed text-[#57534E]">
+              <p className="mt-1 break-words text-xs leading-relaxed text-[#57534E] dark:text-[#B5AEA4]">
                 {unit.description}
               </p>
             )}
 
             {/* Unit Progress Bar (GPU scaleX) */}
             <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5">
-              <div className="h-2.5 w-full max-w-[180px] overflow-hidden rounded-full border border-[#1E293B] bg-white sm:w-56 sm:max-w-none">
+              <div className="h-2.5 w-full max-w-[180px] overflow-hidden rounded-full border border-[#1E293B] bg-white sm:w-56 sm:max-w-none dark:border-[#5C5349] dark:bg-[#1D1A17]">
                 <div
-                  className="h-full w-full origin-left bg-[#059669] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+                  className="h-full w-full origin-left bg-[#059669] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none dark:bg-emerald-400"
                   style={{ transform: `scaleX(${progressScale})` }}
                 />
               </div>
-              <span className="text-xs font-extrabold text-[#1E293B]">
+              <span className="text-xs font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
                 {totals.completedLessons}/{totals.lessonCount} bài ({totals.progressPercent}%)
               </span>
             </div>
           </div>
 
           <div
-            className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#1E293B] transition-[background-color,color] duration-150 sm:mt-1 sm:h-8 sm:w-8 ${
-              isOpen ? 'bg-[#1E293B] text-white' : 'bg-white text-[#1E293B]'
+            className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#1E293B] transition-[background-color,color] duration-150 sm:mt-1 sm:h-8 sm:w-8 dark:border-[#5C5349] ${
+              isOpen
+                ? 'bg-[#1E293B] text-white dark:border-[#F3EFE6] dark:bg-[#F3EFE6] dark:text-[#141210]'
+                : 'bg-white text-[#1E293B] dark:bg-[#1D1A17] dark:text-[#F3EFE6]'
             }`}
           >
             <ChevronDown
@@ -307,7 +313,7 @@ const UnitAccordionCard = memo(function UnitAccordionCard({
         aria-hidden={!isOpen}
       >
         <div className="kf-accordion-inner">
-          <div className="divide-y divide-[#EFE8D5] border-t-[1.5px] border-[#1E293B] bg-white">
+          <div className="divide-y divide-[#EFE8D5] border-t-[1.5px] border-[#1E293B] bg-white dark:divide-[#36302A] dark:border-[#5C5349] dark:bg-[#1D1A17]">
             {paginatedLessons.map((lesson, lIdx) => {
               const lessonNumber = startIdx + lIdx + 1;
               const status = lesson.status ?? 'not_started';
@@ -322,21 +328,21 @@ const UnitAccordionCard = memo(function UnitAccordionCard({
                   key={lesson.id}
                   href={`/lessons/${encodeURIComponent(lesson.id)}`}
                   tabIndex={isOpen ? undefined : -1}
-                  className="kf-cv-row flex min-w-0 flex-col justify-between gap-3 px-4 py-4 transition-[background-color] duration-150 hover:bg-[#FCF9F0] sm:flex-row sm:items-center sm:px-6"
+                  className="kf-cv-row flex min-w-0 flex-col justify-between gap-3 px-4 py-4 transition-[background-color] duration-150 hover:bg-[#FCF9F0] sm:flex-row sm:items-center sm:px-6 dark:hover:bg-[#26221E]"
                 >
                   <div className="flex min-w-0 flex-1 items-start gap-3 sm:gap-3.5">
                     <div className="mt-0.5 shrink-0">
                       {isDone ? (
-                        <CheckCircle2 className="h-5 w-5 text-[#059669]" />
+                        <CheckCircle2 className="h-5 w-5 text-[#059669] dark:text-emerald-400" />
                       ) : isInProgress ? (
-                        <PlayCircle className="h-5 w-5 text-[#B45309]" />
+                        <PlayCircle className="h-5 w-5 text-[#B45309] dark:text-[#FBBF24]" />
                       ) : (
-                        <Circle className="h-5 w-5 text-[#A8A29E]" />
+                        <Circle className="h-5 w-5 text-[#A8A29E] dark:text-[#8E867B]" />
                       )}
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-xs font-extrabold text-[#57534E]">
+                        <span className="text-xs font-extrabold text-[#57534E] dark:text-[#B5AEA4]">
                           Bài {lessonNumber}
                         </span>
                         <span
@@ -347,29 +353,29 @@ const UnitAccordionCard = memo(function UnitAccordionCard({
                         {itemBadges.map((badge) => (
                           <span
                             key={badge}
-                            className="inline-flex items-center gap-1 rounded-md border border-[#E7E0CC] bg-[#FCF9F0] px-2 py-0.5 text-[11px] font-bold text-[#57534E]"
+                            className="inline-flex items-center gap-1 rounded-md border border-[#E7E0CC] bg-[#FCF9F0] px-2 py-0.5 text-[11px] font-bold text-[#57534E] dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#B5AEA4]"
                           >
                             {badge.includes('quiz') && (
-                              <FileQuestion className="h-3 w-3 text-[#92400E]" />
+                              <FileQuestion className="h-3 w-3 text-[#92400E] dark:text-[#FBBF24]" />
                             )}
                             {badge}
                           </span>
                         ))}
                         {typeof quizScore === 'number' && (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-[#059669] bg-[#D1FAE5] px-2 py-0.5 text-[11px] font-extrabold text-[#065F46]">
+                          <span className="inline-flex items-center gap-1 rounded-full border border-[#059669] bg-[#D1FAE5] px-2 py-0.5 text-[11px] font-extrabold text-[#065F46] dark:border-emerald-700/60 dark:bg-emerald-950/50 dark:text-emerald-300">
                             <BookOpenCheck className="h-3 w-3" />
                             Quiz {quizScore}%
                           </span>
                         )}
                       </div>
-                      <h3 className="mt-1 break-words text-base font-extrabold text-[#1E293B]">
+                      <h3 className="mt-1 break-words text-base font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
                         {lesson.title}
                       </h3>
                     </div>
                   </div>
 
-                  <div className="flex w-full items-center justify-between gap-3 border-t border-[#EFE8D5]/80 pt-3 sm:w-auto sm:shrink-0 sm:justify-end sm:border-t-0 sm:pt-0">
-                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#57534E]">
+                  <div className="flex w-full items-center justify-between gap-3 border-t border-[#EFE8D5]/80 pt-3 sm:w-auto sm:shrink-0 sm:justify-end sm:border-t-0 sm:pt-0 dark:border-[#36302A]">
+                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#57534E] dark:text-[#B5AEA4]">
                       <Clock className="h-3.5 w-3.5 shrink-0" />
                       {lesson.estimatedMinutes} phút
                     </span>
@@ -383,7 +389,7 @@ const UnitAccordionCard = memo(function UnitAccordionCard({
             })}
           </div>
           {totalLessons > 12 && (
-            <div className="border-t border-[#EFE8D5] bg-[#FFFDF7] p-3 sm:px-6 sm:py-3.5">
+            <div className="border-t border-[#EFE8D5] bg-[#FFFDF7] p-3 sm:px-6 sm:py-3.5 dark:border-[#36302A] dark:bg-[#26221E]">
               <PaginationBar
                 compact
                 currentPage={safePage}
@@ -404,9 +410,18 @@ const UnitAccordionCard = memo(function UnitAccordionCard({
   );
 });
 
+function safeDecodeParam(value: string | undefined, fallback: string): string {
+  const raw = value || fallback;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
 function CourseTreeContent() {
   const params = useParams<{ code: string }>();
-  const code = decodeURIComponent(params.code || 'JLPT-N5');
+  const code = safeDecodeParam(params.code, 'JLPT-N5');
   const { isComposing, imeProps, guardEnter } = useImeGuard();
 
   const [selectedUnitId, setSelectedUnitId] = useState<string>('all');
@@ -419,6 +434,7 @@ function CourseTreeContent() {
   const didDragTabsRef = useRef(false);
   const scrollAnimRafRef = useRef<number | null>(null);
   const wheelTargetRef = useRef<number | null>(null);
+  const activeDragCleanupRef = useRef<(() => void) | null>(null);
 
   // In-course search state
   const [searchInput, setSearchInput] = useState('');
@@ -619,12 +635,26 @@ function CourseTreeContent() {
     };
   }, [units.length]);
 
+  // Ensure any mid-drag window listeners, cursor overrides, or rAF animations clean up on unmount
+  useEffect(() => {
+    return () => {
+      activeDragCleanupRef.current?.();
+      activeDragCleanupRef.current = null;
+      if (scrollAnimRafRef.current !== null) {
+        cancelAnimationFrame(scrollAnimRafRef.current);
+        scrollAnimRafRef.current = null;
+      }
+      wheelTargetRef.current = null;
+    };
+  }, []);
+
   // 60/120fps mouse drag-to-scroll with rAF coalescing + natural inertia glide (0 React re-renders)
   function handleTabsPointerDown(e: React.PointerEvent<HTMLDivElement>) {
     if (e.pointerType !== 'mouse' || e.button !== 0) return;
     const scroller = tabsScrollerRef.current;
     if (!scroller || scroller.scrollWidth <= scroller.clientWidth) return;
 
+    activeDragCleanupRef.current?.();
     stopTabsScrollAnimation();
 
     const startX = e.clientX;
@@ -667,7 +697,7 @@ function CourseTreeContent() {
       }
     };
 
-    const onPointerUp = () => {
+    const cleanupDrag = () => {
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('pointercancel', onPointerUp);
@@ -675,13 +705,27 @@ function CourseTreeContent() {
       if (dragRaf !== null) {
         cancelAnimationFrame(dragRaf);
         dragRaf = null;
-        scroller.scrollLeft = pendingScrollLeft;
       }
 
       if (moved) {
         delete scroller.dataset.dragging;
         document.body.style.cursor = '';
+      }
 
+      if (activeDragCleanupRef.current === cleanupDrag) {
+        activeDragCleanupRef.current = null;
+      }
+    };
+
+    const onPointerUp = () => {
+      const hadPendingFrame = dragRaf !== null;
+      cleanupDrag();
+
+      if (hadPendingFrame) {
+        scroller.scrollLeft = pendingScrollLeft;
+      }
+
+      if (moved) {
         // If pointer stopped moving > 70ms before release, skip momentum glide
         const idleMs = performance.now() - lastTime;
         const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -711,6 +755,7 @@ function CourseTreeContent() {
       }
     };
 
+    activeDragCleanupRef.current = cleanupDrag;
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
     window.addEventListener('pointercancel', onPointerUp);
@@ -756,11 +801,11 @@ function CourseTreeContent() {
   const searchTotalPages = Math.max(1, Math.ceil(searchTotal / SEARCH_LIMIT));
 
   return (
-    <div className="min-h-[calc(100dvh-4.1rem)] overflow-x-clip bg-[#FCF9F0] text-[#1E293B]">
+    <div className="min-h-[calc(100dvh-4.1rem)] overflow-x-clip bg-[#FCF9F0] text-[#1E293B] dark:bg-[#141210] dark:text-[#F3EFE6]">
       <main className="mx-auto w-full max-w-5xl min-w-0 px-4 py-6 sm:px-6 sm:py-8">
         <Link
           href="/courses"
-          className="mb-4 inline-flex min-h-[40px] items-center gap-1.5 text-sm font-bold text-[#57534E] hover:text-[#1E293B] sm:mb-5"
+          className="mb-4 inline-flex min-h-[40px] items-center gap-1.5 text-sm font-bold text-[#57534E] hover:text-[#1E293B] sm:mb-5 dark:text-[#B5AEA4] dark:hover:text-[#F3EFE6]"
         >
           <ArrowLeft className="h-4 w-4 shrink-0" />
           Quay lại danh sách khóa học
@@ -768,75 +813,75 @@ function CourseTreeContent() {
 
         {isLoading ? (
           <div className="space-y-4">
-            <div className="h-40 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-[#FBF2D5]" />
-            <div className="h-24 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white" />
-            <div className="h-56 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white" />
+            <div className="h-40 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-[#FBF2D5] dark:border-[#36302A] dark:bg-[#2D2516]" />
+            <div className="h-24 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white dark:border-[#36302A] dark:bg-[#1D1A17]" />
+            <div className="h-56 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white dark:border-[#36302A] dark:bg-[#1D1A17]" />
           </div>
         ) : error || !tree ? (
-          <div className="kf-card p-6 text-sm font-semibold text-[#DC2626]">
+          <div className="kf-card p-6 text-sm font-semibold text-[#DC2626] dark:text-red-300">
             Không tìm thấy khóa học <code>{code}</code>.
           </div>
         ) : (
           <>
             {/* Course Hero Card */}
-            <section className="kf-card kf-shadow mb-6 min-w-0 bg-[#FBF2D5] p-4 sm:p-7">
+            <section className="kf-card kf-shadow mb-6 min-w-0 bg-[#FBF2D5] p-4 sm:p-7 dark:bg-[#2D2516]">
               <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
                 <JlptBadge level={tree.jlptLevel} prefix="JLPT " />
-                <span className="rounded-md border border-[#1E293B] bg-white px-2.5 py-0.5 text-xs font-extrabold">
+                <span className="rounded-md border border-[#1E293B] bg-white px-2.5 py-0.5 text-xs font-extrabold text-[#1E293B] dark:border-[#5C5349] dark:bg-[#1D1A17] dark:text-[#F3EFE6]">
                   {tree.code}
                 </span>
-                <span className="inline-flex items-center gap-1 rounded-full border border-[#1E293B]/30 bg-[#FEF9E7] px-2.5 py-0.5 text-xs font-bold text-[#92400E]">
+                <span className="inline-flex items-center gap-1 rounded-full border border-[#1E293B]/30 bg-[#FEF9E7] px-2.5 py-0.5 text-xs font-bold text-[#92400E] dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-300">
                   <Layers className="h-3.5 w-3.5 shrink-0" />
                   {units.length} chuyên đề học
                 </span>
                 {courseTotals.vocab > 0 && (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-[#0284C7]/35 bg-[#E0F2FE] px-2.5 py-0.5 text-xs font-extrabold text-[#075985]">
+                  <span className="inline-flex items-center gap-1 rounded-full border border-[#0284C7]/35 bg-[#E0F2FE] px-2.5 py-0.5 text-xs font-extrabold text-[#075985] dark:border-sky-700/60 dark:bg-sky-950/50 dark:text-sky-300">
                     <BookA className="h-3.5 w-3.5 shrink-0" />
                     {courseTotals.vocab.toLocaleString('vi-VN')} từ vựng
                   </span>
                 )}
                 {courseTotals.grammar > 0 && (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-[#D97706]/40 bg-[#FEF3C7] px-2.5 py-0.5 text-xs font-extrabold text-[#92400E]">
+                  <span className="inline-flex items-center gap-1 rounded-full border border-[#D97706]/40 bg-[#FEF3C7] px-2.5 py-0.5 text-xs font-extrabold text-[#92400E] dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-300">
                     <BookOpen className="h-3.5 w-3.5 shrink-0" />
                     {courseTotals.grammar.toLocaleString('vi-VN')} mẫu ngữ pháp
                   </span>
                 )}
                 {courseTotals.kanji > 0 && (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-[#E11D48]/35 bg-[#FFE4E6] px-2.5 py-0.5 text-xs font-extrabold text-[#9F1239]">
+                  <span className="inline-flex items-center gap-1 rounded-full border border-[#E11D48]/35 bg-[#FFE4E6] px-2.5 py-0.5 text-xs font-extrabold text-[#9F1239] dark:border-red-700/60 dark:bg-red-950/50 dark:text-red-300">
                     <Languages className="h-3.5 w-3.5 shrink-0" />
                     {courseTotals.kanji.toLocaleString('vi-VN')} Hán tự
                   </span>
                 )}
               </div>
 
-              <h1 className="mt-3 break-words text-2xl font-extrabold tracking-tight text-[#1E293B] sm:text-3xl">
+              <h1 className="mt-3 break-words text-2xl font-extrabold tracking-tight text-[#1E293B] sm:text-3xl dark:text-[#F3EFE6]">
                 {tree.title}
               </h1>
-              <p className="mt-1.5 max-w-3xl break-words text-sm leading-relaxed text-[#57534E]">
+              <p className="mt-1.5 max-w-3xl break-words text-sm leading-relaxed text-[#57534E] dark:text-[#B5AEA4]">
                 {tree.description}
               </p>
 
               <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-4">
                 <div className="flex w-full min-w-0 flex-1 items-center gap-3 sm:min-w-[220px]">
-                  <div className="h-3.5 min-w-0 flex-1 overflow-hidden rounded-full border-[1.5px] border-[#1E293B] bg-white">
+                  <div className="h-3.5 min-w-0 flex-1 overflow-hidden rounded-full border-[1.5px] border-[#1E293B] bg-white dark:border-[#5C5349] dark:bg-[#1D1A17]">
                     <div
-                      className="h-full w-full origin-left bg-[#059669] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+                      className="h-full w-full origin-left bg-[#059669] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none dark:bg-emerald-400"
                       style={{ transform: `scaleX(${Math.min(1, Math.max(0, pct / 100))})` }}
                     />
                   </div>
-                  <span className="shrink-0 text-sm font-extrabold text-[#1E293B]">{pct}%</span>
+                  <span className="shrink-0 text-sm font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">{pct}%</span>
                 </div>
-                <span className="text-xs font-bold text-[#57534E]">
+                <span className="text-xs font-bold text-[#57534E] dark:text-[#B5AEA4]">
                   {completedCount}/{totalCount} bài học đã hoàn thành
                 </span>
               </div>
             </section>
 
             {/* In-Course IME-Safe Search Bar */}
-            <section className="kf-card kf-shadow mb-6 min-w-0 bg-white p-3.5 sm:p-5">
+            <section className="kf-card kf-shadow mb-6 min-w-0 bg-white p-3.5 sm:p-5 dark:bg-[#1D1A17]">
               <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center">
                 <div className="relative min-w-0 flex-1">
-                  <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#57534E]" />
+                  <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#57534E] dark:text-[#B5AEA4]" />
                   <input
                     type="search"
                     value={searchInput}
@@ -848,7 +893,7 @@ function CourseTreeContent() {
                     {...imeProps}
                     placeholder={`Tìm nhanh từ vựng, ngữ pháp trong ${tree.code} (Kanji, Kana hoặc nghĩa Việt)...`}
                     aria-label="Tìm kiếm trong khóa học"
-                    className="min-h-[44px] w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] py-2.5 pl-10 pr-10 text-base font-semibold text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:bg-white focus:ring-2 focus:ring-[#FACC15] sm:min-h-0 sm:text-sm"
+                    className="min-h-[44px] w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] py-2.5 pl-10 pr-10 text-base font-semibold text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:bg-white focus:ring-2 focus:ring-[#FACC15] sm:min-h-0 sm:text-sm dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:placeholder:text-[#8E867B] dark:focus:bg-[#1D1A17]"
                   />
                   {searchInput && (
                     <button
@@ -859,7 +904,7 @@ function CourseTreeContent() {
                         setSearchPage(1);
                       }}
                       aria-label="Xóa từ khóa tìm kiếm"
-                      className="absolute right-2 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-[#57534E] hover:bg-[#FBF2D5] hover:text-[#1E293B]"
+                      className="absolute right-2 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-[#57534E] hover:bg-[#FBF2D5] hover:text-[#1E293B] dark:text-[#B5AEA4] dark:hover:bg-[#2F2A24] dark:hover:text-[#F3EFE6]"
                     >
                       <X className="h-4 w-4" />
                     </button>
@@ -881,10 +926,10 @@ function CourseTreeContent() {
                           setSearchType(opt.value);
                           setSearchPage(1);
                         }}
-                        className={`inline-flex min-h-[44px] items-center justify-center rounded-xl border-[1.5px] border-[#1E293B] px-3 py-2 text-xs font-extrabold transition sm:min-h-0 ${
+                        className={`inline-flex min-h-[44px] items-center justify-center rounded-xl border-[1.5px] border-[#1E293B] px-3 py-2 text-xs font-extrabold transition sm:min-h-0 dark:border-[#5C5349] ${
                           active
-                            ? 'bg-[#1E293B] text-white shadow-[2px_2px_0_#FACC15]'
-                            : 'bg-white text-[#1E293B] hover:bg-[#FEF9E7]'
+                            ? 'bg-[#1E293B] text-white shadow-[2px_2px_0_#FACC15] dark:border-[#F3EFE6] dark:bg-[#F3EFE6] dark:text-[#141210]'
+                            : 'bg-white text-[#1E293B] hover:bg-[#FEF9E7] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:hover:bg-[#2F2A24]'
                         }`}
                       >
                         {opt.label}
@@ -895,17 +940,17 @@ function CourseTreeContent() {
               </div>
 
               {selectedUnitObj && isSearching && (
-                <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs font-semibold text-[#57534E]">
+                <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs font-semibold text-[#57534E] dark:text-[#B5AEA4]">
                   <span>
                     Đang lọc trong chuyên đề:{' '}
-                    <strong className="text-[#1E293B]">
+                    <strong className="text-[#1E293B] dark:text-[#F3EFE6]">
                       {getShortUnitTabLabel(selectedUnitObj, tree.jlptLevel)}
                     </strong>
                   </span>
                   <button
                     type="button"
                     onClick={() => handleSelectUnitTab('all')}
-                    className="font-extrabold text-[#92400E] underline hover:text-[#1E293B]"
+                    className="font-extrabold text-[#92400E] underline hover:text-[#1E293B] dark:text-[#FBBF24] dark:hover:text-[#F3EFE6]"
                   >
                     Tìm trên toàn khóa học
                   </button>
@@ -930,10 +975,10 @@ function CourseTreeContent() {
                     aria-selected={selectedUnitId === 'all'}
                     onClick={(e) => handleSelectUnitTab('all', e.currentTarget)}
                     draggable={false}
-                    className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3.5 py-2 text-xs font-extrabold transition sm:min-h-0 ${
+                    className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3.5 py-2 text-xs font-extrabold transition sm:min-h-0 dark:border-[#5C5349] ${
                       selectedUnitId === 'all'
-                        ? 'bg-[#1E293B] text-white shadow-[3px_3px_0_#FACC15]'
-                        : 'bg-white text-[#1E293B] hover:bg-[#FEF9E7]'
+                        ? 'bg-[#1E293B] text-white shadow-[3px_3px_0_#FACC15] dark:border-[#F3EFE6] dark:bg-[#F3EFE6] dark:text-[#141210]'
+                        : 'bg-white text-[#1E293B] hover:bg-[#FEF9E7] dark:bg-[#1D1A17] dark:text-[#F3EFE6] dark:hover:bg-[#2F2A24]'
                     }`}
                   >
                     <span>Tất cả</span>
@@ -941,7 +986,7 @@ function CourseTreeContent() {
                       className={`rounded-full px-1.5 py-0.5 text-[10px] ${
                         selectedUnitId === 'all'
                           ? 'bg-[#FACC15] text-[#1E293B]'
-                          : 'bg-[#FBF2D5] text-[#92400E]'
+                          : 'bg-[#FBF2D5] text-[#92400E] dark:bg-[#2D2516] dark:text-amber-300'
                       }`}
                     >
                       {totalCount}
@@ -960,10 +1005,10 @@ function CourseTreeContent() {
                         onClick={(e) => handleSelectUnitTab(unit.id, e.currentTarget)}
                         draggable={false}
                         title={unit.title}
-                        className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3.5 py-2 text-xs font-extrabold transition sm:min-h-0 ${
+                        className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3.5 py-2 text-xs font-extrabold transition sm:min-h-0 dark:border-[#5C5349] ${
                           active
-                            ? 'bg-[#1E293B] text-white shadow-[3px_3px_0_#FACC15]'
-                            : 'bg-white text-[#1E293B] hover:bg-[#FEF9E7]'
+                            ? 'bg-[#1E293B] text-white shadow-[3px_3px_0_#FACC15] dark:border-[#F3EFE6] dark:bg-[#F3EFE6] dark:text-[#141210]'
+                            : 'bg-white text-[#1E293B] hover:bg-[#FEF9E7] dark:bg-[#1D1A17] dark:text-[#F3EFE6] dark:hover:bg-[#2F2A24]'
                         }`}
                       >
                         <span>{getShortUnitTabLabel(unit, tree.jlptLevel)}</span>
@@ -971,7 +1016,7 @@ function CourseTreeContent() {
                           className={`rounded-full px-1.5 py-0.5 text-[10px] ${
                             active
                               ? 'bg-[#FACC15] text-[#1E293B]'
-                              : 'bg-[#FBF2D5] text-[#92400E]'
+                              : 'bg-[#FBF2D5] text-[#92400E] dark:bg-[#2D2516] dark:text-amber-300'
                           }`}
                         >
                           {count}
@@ -987,11 +1032,11 @@ function CourseTreeContent() {
             {isSearching && (
               <section
                 id="course-search-results"
-                className="kf-card kf-shadow mb-8 min-w-0 scroll-mt-24 overflow-hidden bg-white"
+                className="kf-card kf-shadow mb-8 min-w-0 scroll-mt-24 overflow-hidden bg-white dark:bg-[#1D1A17]"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b-[1.5px] border-[#1E293B] bg-[#FEF9E7] px-4 py-3 sm:px-5 sm:py-3.5">
-                  <div className="flex min-w-0 items-center gap-2 text-sm font-extrabold text-[#1E293B]">
-                    <Sparkles className="h-4 w-4 shrink-0 text-[#92400E]" />
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b-[1.5px] border-[#1E293B] bg-[#FEF9E7] px-4 py-3 sm:px-5 sm:py-3.5 dark:border-[#5C5349] dark:bg-[#2D2516]">
+                  <div className="flex min-w-0 items-center gap-2 text-sm font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
+                    <Sparkles className="h-4 w-4 shrink-0 text-[#92400E] dark:text-[#FACC15]" />
                     {searchQuery.isLoading ? (
                       <span className="break-words">Đang tìm kiếm &ldquo;{debouncedQuery}&rdquo;...</span>
                     ) : (
@@ -1008,33 +1053,33 @@ function CourseTreeContent() {
                       setDebouncedQuery('');
                       setSearchPage(1);
                     }}
-                    className="shrink-0 text-xs font-extrabold text-[#57534E] underline hover:text-[#1E293B]"
+                    className="shrink-0 text-xs font-extrabold text-[#57534E] underline hover:text-[#1E293B] dark:text-[#B5AEA4] dark:hover:text-[#F3EFE6]"
                   >
                     Đóng tìm kiếm
                   </button>
                 </div>
 
                 {searchQuery.isLoading ? (
-                  <div className="flex items-center justify-center gap-2 px-6 py-10 text-sm font-semibold text-[#57534E]">
+                  <div className="flex items-center justify-center gap-2 px-6 py-10 text-sm font-semibold text-[#57534E] dark:text-[#B5AEA4]">
                     <Loader2 className="h-4 w-4 animate-spin" />
                     Đang tra cứu dữ liệu khóa học...
                   </div>
                 ) : searchQuery.error ? (
-                  <div className="px-6 py-6 text-sm font-semibold text-[#DC2626]">
+                  <div className="px-6 py-6 text-sm font-semibold text-[#DC2626] dark:text-red-300">
                     Không thể tìm kiếm lúc này. Vui lòng thử lại sau.
                   </div>
                 ) : searchResults.length === 0 ? (
                   <div className="px-6 py-10 text-center">
-                    <p className="break-words text-sm font-bold text-[#1E293B]">
+                    <p className="break-words text-sm font-bold text-[#1E293B] dark:text-[#F3EFE6]">
                       Không tìm thấy kết quả nào khớp với &ldquo;{debouncedQuery}&rdquo;.
                     </p>
-                    <p className="mt-1 text-xs text-[#57534E]">
+                    <p className="mt-1 text-xs text-[#57534E] dark:text-[#B5AEA4]">
                       Thử nhập Kanji, Hiragana/Katakana, nghĩa tiếng Việt ngắn hơn hoặc bỏ bộ lọc chuyên đề.
                     </p>
                   </div>
                 ) : (
                   <>
-                    <div className="divide-y divide-[#EFE8D5]">
+                    <div className="divide-y divide-[#EFE8D5] dark:divide-[#36302A]">
                       {searchResults.map((item) => {
                         const isGrammar = item.itemType === 'grammar';
                         const posLabel = !isGrammar ? formatPosLabel(item.partOfSpeech) : null;
@@ -1044,45 +1089,45 @@ function CourseTreeContent() {
                           <Link
                             key={`${item.itemType}-${item.id}-${item.lessonId}`}
                             href={targetHref}
-                            className="kf-cv-row flex flex-col justify-between gap-3 px-4 py-4 transition-[background-color] duration-150 hover:bg-[#FCF9F0] sm:flex-row sm:items-center sm:px-5"
+                            className="kf-cv-row flex flex-col justify-between gap-3 px-4 py-4 transition-[background-color] duration-150 hover:bg-[#FCF9F0] sm:flex-row sm:items-center sm:px-5 dark:hover:bg-[#26221E]"
                           >
                             <div className="min-w-0 flex-1 space-y-1">
                               <div className="flex flex-wrap items-center gap-2">
                                 <span
                                   className={`rounded-md border px-2 py-0.5 text-[11px] font-extrabold ${
                                     isGrammar
-                                      ? 'border-[#D97706]/40 bg-[#FEF3C7] text-[#92400E]'
-                                      : 'border-[#0284C7]/40 bg-[#E0F2FE] text-[#075985]'
+                                      ? 'border-[#D97706]/40 bg-[#FEF3C7] text-[#92400E] dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-300'
+                                      : 'border-[#0284C7]/40 bg-[#E0F2FE] text-[#075985] dark:border-sky-700/60 dark:bg-sky-950/50 dark:text-sky-300'
                                   }`}
                                 >
                                   {isGrammar ? 'Ngữ pháp' : 'Từ vựng'}
                                 </span>
-                                <span className="break-words text-base font-extrabold text-[#1E293B]">
+                                <span className="break-words text-base font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
                                   {item.title}
                                 </span>
                                 {item.reading && item.reading !== item.title && (
-                                  <span className="break-words text-xs font-bold text-[#92400E]">
+                                  <span className="break-words text-xs font-bold text-[#92400E] dark:text-[#FBBF24]">
                                     ({item.reading})
                                   </span>
                                 )}
                                 {posLabel && (
-                                  <span className="rounded-md border border-[#E7E0CC] bg-[#FCF9F0] px-2 py-0.5 text-[11px] font-bold text-[#57534E]">
+                                  <span className="rounded-md border border-[#E7E0CC] bg-[#FCF9F0] px-2 py-0.5 text-[11px] font-bold text-[#57534E] dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#B5AEA4]">
                                     {posLabel}
                                   </span>
                                 )}
                               </div>
 
                               {isGrammar && item.structure && (
-                                <div className="line-clamp-1 break-words text-xs font-semibold text-[#92400E]">
+                                <div className="line-clamp-1 break-words text-xs font-semibold text-[#92400E] dark:text-[#FBBF24]">
                                   {item.structure.replace(/\s+/g, ' ')}
                                 </div>
                               )}
 
-                              <p className="break-words text-sm font-semibold text-[#1E293B]">
+                              <p className="break-words text-sm font-semibold text-[#1E293B] dark:text-[#F3EFE6]">
                                 {item.meaningVi}
                               </p>
 
-                              <div className="break-words text-[11px] font-semibold text-[#57534E]">
+                              <div className="break-words text-[11px] font-semibold text-[#57534E] dark:text-[#B5AEA4]">
                                 {item.unitTitle} · {item.lessonTitle}
                               </div>
                             </div>
@@ -1097,7 +1142,7 @@ function CourseTreeContent() {
                     </div>
 
                     {searchTotalPages > 1 && (
-                      <div className="border-t border-[#EFE8D5] bg-[#FFFDF7] p-3 sm:px-5 sm:py-3.5">
+                      <div className="border-t border-[#EFE8D5] bg-[#FFFDF7] p-3 sm:px-5 sm:py-3.5 dark:border-[#36302A] dark:bg-[#26221E]">
                         <PaginationBar
                           compact
                           currentPage={searchPage}
@@ -1118,13 +1163,13 @@ function CourseTreeContent() {
             {/* Accordion Controls when viewing All */}
             {selectedUnitId === 'all' && units.length > 2 && (
               <div className="mb-3 flex flex-col items-start justify-between gap-2 sm:flex-row sm:items-center">
-                <span className="text-xs font-bold text-[#57534E]">
+                <span className="text-xs font-bold text-[#57534E] dark:text-[#B5AEA4]">
                   Hiển thị {units.length} chuyên đề · Nhấn vào tiêu đề để đóng/mở nhanh
                 </span>
                 <button
                   type="button"
                   onClick={handleToggleAllUnits}
-                  className="min-h-[40px] shrink-0 rounded-lg border border-[#1E293B]/40 bg-white px-3 py-1.5 text-xs font-extrabold text-[#1E293B] transition hover:bg-[#FEF9E7] sm:min-h-0 sm:py-1"
+                  className="min-h-[40px] shrink-0 rounded-lg border border-[#1E293B]/40 bg-white px-3 py-1.5 text-xs font-extrabold text-[#1E293B] transition hover:bg-[#FEF9E7] sm:min-h-0 sm:py-1 dark:border-[#5C5349] dark:bg-[#1D1A17] dark:text-[#F3EFE6] dark:hover:bg-[#2F2A24]"
                 >
                   {allExpanded ? 'Thu gọn tất cả' : 'Mở tất cả'}
                 </button>

@@ -609,33 +609,34 @@ export const ExamSelectionToolbar = memo(function ExamSelectionToolbar({
     <div
       onMouseDown={(e) => e.preventDefault()}
       onPointerDown={preserveSelectionOnPointerDown}
-      className={`max-h-[min(58dvh,420px)] w-[min(360px,calc(100vw-16px))] max-w-full overflow-y-auto overscroll-contain rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] p-3.5 text-[#1E293B] shadow-[4px_4px_0_#1E293B] ${
+      className={`max-h-[min(58dvh,420px)] w-[min(360px,calc(100vw-16px))] max-w-full overflow-y-auto overscroll-contain rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] p-3.5 text-[#1E293B] shadow-[4px_4px_0_#1E293B] dark:border-[#5C5349] dark:bg-[#1D1A17] dark:text-[#F3EFE6] dark:shadow-[4px_4px_0_#070605] ${
         isFinePointer ? 'mt-2' : 'mb-2 w-full'
       }`}
     >
-      <div className="flex items-start justify-between gap-2 border-b border-[#E7E0CC] pb-2">
+      <div className="flex items-start justify-between gap-2 border-b border-[#E7E0CC] pb-2 dark:border-[#36302A]">
         <div className="min-w-0">
           <div className="flex flex-wrap items-baseline gap-1.5">
-            <span className="text-lg font-extrabold text-[#1E293B]">
+            <span className="text-lg font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
               {lookupResult?.lemma || activeSelection.text}
             </span>
             {lookupResult?.reading &&
               lookupResult.reading !== (lookupResult.lemma || activeSelection.text) && (
-                <span className="text-xs font-bold text-[#92400E]">
+                <span className="text-xs font-bold text-[#92400E] dark:text-amber-300">
                   ({lookupResult.reading})
                 </span>
               )}
             <JlptBadge level={lookupResult?.jlptLevel} className="px-2 py-0 text-[10px]" />
           </div>
-          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-[#57534E]">
+          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-[#57534E] dark:text-[#B5AEA4]">
             {posLabel && (
-              <span className="rounded border border-[#E7E0CC] bg-white px-1.5 py-0.5 text-[10px] font-bold">
+              <span className="rounded border border-[#E7E0CC] bg-white px-1.5 py-0.5 text-[10px] font-bold dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#B5AEA4]">
                 {posLabel}
               </span>
             )}
             {lookupResult?.lemma && lookupResult.lemma !== activeSelection.text && (
               <span>
-                Trong đề: <strong className="text-[#1E293B]">{activeSelection.text}</strong>
+                Trong đề:{' '}
+                <strong className="text-[#1E293B] dark:text-[#F3EFE6]">{activeSelection.text}</strong>
               </span>
             )}
           </div>
@@ -647,7 +648,7 @@ export const ExamSelectionToolbar = memo(function ExamSelectionToolbar({
             onClick={() => speakJapanese(lookupResult?.lemma || activeSelection.text)}
             title="Phát âm tiếng Nhật"
             aria-label="Phát âm tiếng Nhật"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[#1E293B] bg-white text-[#1E293B] hover:bg-[#FACC15]"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[#1E293B] bg-white text-[#1E293B] hover:bg-[#FACC15] dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:hover:bg-[#FACC15] dark:hover:text-[#1E293B]"
           >
             <Volume2 className="h-3.5 w-3.5" />
           </button>
@@ -656,7 +657,7 @@ export const ExamSelectionToolbar = memo(function ExamSelectionToolbar({
             onClick={() => setLookupOpen(false)}
             title="Đóng bảng tra nhanh"
             aria-label="Đóng bảng tra nhanh"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[#D6CEB8] bg-white text-[#57534E] hover:border-[#1E293B] hover:text-[#1E293B]"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[#D6CEB8] bg-white text-[#57534E] hover:border-[#1E293B] hover:text-[#1E293B] dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#B5AEA4] dark:hover:border-[#5C5349] dark:hover:text-[#F3EFE6]"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -666,27 +667,27 @@ export const ExamSelectionToolbar = memo(function ExamSelectionToolbar({
       {/* Body */}
       <div className="mt-2.5 space-y-2 text-xs">
         {lookupLoading ? (
-          <div className="flex items-center gap-2 py-2 font-semibold text-[#57534E]">
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-[#92400E]" />
+          <div className="flex items-center gap-2 py-2 font-semibold text-[#57534E] dark:text-[#B5AEA4]">
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-[#92400E] dark:text-amber-400" />
             <span>Đang phân tích cách đọc &amp; tra nghĩa...</span>
           </div>
         ) : lookupError ? (
-          <p className="rounded-lg border border-[#FCA5A5] bg-[#FEE2E2] px-2.5 py-2 font-semibold text-[#991B1B]">
+          <p className="rounded-lg border border-[#FCA5A5] bg-[#FEE2E2] px-2.5 py-2 font-semibold text-[#991B1B] dark:border-red-700/60 dark:bg-red-950/50 dark:text-red-300">
             {lookupError}
           </p>
         ) : lookupResult ? (
           <>
             {lookupResult.meaningsVi && lookupResult.meaningsVi.length > 0 ? (
-              <div className="rounded-xl border border-[#E7E0CC] bg-white px-3 py-2">
-                <div className="text-[10px] font-extrabold tracking-wider text-[#92400E] uppercase">
+              <div className="rounded-xl border border-[#E7E0CC] bg-white px-3 py-2 dark:border-[#36302A] dark:bg-[#26221E]">
+                <div className="text-[10px] font-extrabold tracking-wider text-[#92400E] uppercase dark:text-amber-300">
                   Nghĩa tiếng Việt
                 </div>
-                <p className="mt-0.5 text-[13px] font-bold leading-snug text-[#1E293B]">
+                <p className="mt-0.5 text-[13px] font-bold leading-snug text-[#1E293B] dark:text-[#F3EFE6]">
                   {lookupResult.meaningsVi.slice(0, 3).join('; ')}
                 </p>
                 {lookupResult.meaningsEn && lookupResult.meaningsEn.length > 0 && (
-                  <p className="mt-1 flex flex-wrap items-baseline gap-1.5 text-[11px] text-[#57534E]">
-                    <span className="rounded border border-[#E7E0CC] bg-[#FCF9F0] px-1 py-0 text-[9px] font-extrabold tracking-wide text-[#57534E] uppercase">
+                  <p className="mt-1 flex flex-wrap items-baseline gap-1.5 text-[11px] text-[#57534E] dark:text-[#B5AEA4]">
+                    <span className="rounded border border-[#E7E0CC] bg-[#FCF9F0] px-1 py-0 text-[9px] font-extrabold tracking-wide text-[#57534E] uppercase dark:border-[#36302A] dark:bg-[#1D1A17] dark:text-[#B5AEA4]">
                       JMdict EN
                     </span>
                     <span>{lookupResult.meaningsEn.slice(0, 3).join('; ')}</span>
@@ -694,22 +695,22 @@ export const ExamSelectionToolbar = memo(function ExamSelectionToolbar({
                 )}
               </div>
             ) : lookupResult.meaningsEn && lookupResult.meaningsEn.length > 0 ? (
-              <div className="rounded-xl border border-[#E7E0CC] bg-white px-3 py-2">
+              <div className="rounded-xl border border-[#E7E0CC] bg-white px-3 py-2 dark:border-[#36302A] dark:bg-[#26221E]">
                 <div className="flex items-center gap-1.5">
-                  <span className="rounded border border-[#1E293B]/30 bg-[#FEF6D8] px-1.5 py-0.5 text-[9px] font-extrabold tracking-wider text-[#92400E] uppercase">
+                  <span className="rounded border border-[#1E293B]/30 bg-[#FEF6D8] px-1.5 py-0.5 text-[9px] font-extrabold tracking-wider text-[#92400E] uppercase dark:border-amber-700/60 dark:bg-[#2D2516] dark:text-amber-300">
                     JMdict EN
                   </span>
-                  <span className="text-[10px] font-extrabold tracking-wider text-[#57534E] uppercase">
+                  <span className="text-[10px] font-extrabold tracking-wider text-[#57534E] uppercase dark:text-[#B5AEA4]">
                     Nghĩa tiếng Anh
                   </span>
                 </div>
-                <p className="mt-1 text-[13px] font-bold leading-snug text-[#1E293B]">
+                <p className="mt-1 text-[13px] font-bold leading-snug text-[#1E293B] dark:text-[#F3EFE6]">
                   {lookupResult.meaningsEn.slice(0, 4).join('; ')}
                 </p>
               </div>
             ) : (
-              <div className="rounded-xl border border-[#E7E0CC] bg-white px-3 py-2">
-                <p className="font-semibold text-[#57534E]">
+              <div className="rounded-xl border border-[#E7E0CC] bg-white px-3 py-2 dark:border-[#36302A] dark:bg-[#26221E]">
+                <p className="font-semibold text-[#57534E] dark:text-[#B5AEA4]">
                   Chưa có nghĩa sẵn trong từ điển nội bộ — đã tự điền dạng gốc &amp; cách đọc. Bạn có thể nhập nghĩa khi ghim vào Sổ từ.
                 </p>
               </div>
@@ -717,8 +718,8 @@ export const ExamSelectionToolbar = memo(function ExamSelectionToolbar({
 
             {/* Component token matches for OOV compounds */}
             {lookupResult.componentMatches && lookupResult.componentMatches.length > 0 && (
-              <div className="rounded-xl border border-[#E7E0CC] bg-[#FFFDF7] px-2.5 py-2">
-                <div className="mb-1 text-[10px] font-extrabold tracking-wider text-[#57534E] uppercase">
+              <div className="rounded-xl border border-[#E7E0CC] bg-[#FFFDF7] px-2.5 py-2 dark:border-[#36302A] dark:bg-[#26221E]">
+                <div className="mb-1 text-[10px] font-extrabold tracking-wider text-[#57534E] uppercase dark:text-[#B5AEA4]">
                   Thành phần từ ghép
                 </div>
                 <div className="space-y-1">
@@ -729,16 +730,20 @@ export const ExamSelectionToolbar = memo(function ExamSelectionToolbar({
                       : (cm.meaningsEn ?? []).slice(0, 2).join(', ');
                     return (
                       <div key={`${cm.lemma}-${idx}`} className="flex items-baseline gap-1.5">
-                        <span className="font-extrabold text-[#1E293B]">{cm.lemma}</span>
+                        <span className="font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
+                          {cm.lemma}
+                        </span>
                         {cm.reading && (
-                          <span className="text-[11px] text-[#92400E]">({cm.reading})</span>
+                          <span className="text-[11px] text-[#92400E] dark:text-amber-300">
+                            ({cm.reading})
+                          </span>
                         )}
                         {!hasVi && gloss && (
-                          <span className="shrink-0 rounded border border-[#E7E0CC] bg-[#FCF9F0] px-1 text-[9px] font-extrabold text-[#57534E]">
+                          <span className="shrink-0 rounded border border-[#E7E0CC] bg-[#FCF9F0] px-1 text-[9px] font-extrabold text-[#57534E] dark:border-[#36302A] dark:bg-[#1D1A17] dark:text-[#B5AEA4]">
                             EN
                           </span>
                         )}
-                        <span className="truncate text-[#57534E]">{gloss}</span>
+                        <span className="truncate text-[#57534E] dark:text-[#B5AEA4]">{gloss}</span>
                       </div>
                     );
                   })}
@@ -749,8 +754,8 @@ export const ExamSelectionToolbar = memo(function ExamSelectionToolbar({
             {/* Component Kanji Han-Viet hints */}
             {lookupResult.componentKanji && lookupResult.componentKanji.length > 0 && (
               <div>
-                <div className="mb-1 flex items-center gap-1 text-[10px] font-extrabold tracking-wider text-[#57534E] uppercase">
-                  <Languages className="h-3 w-3 text-[#92400E]" />
+                <div className="mb-1 flex items-center gap-1 text-[10px] font-extrabold tracking-wider text-[#57534E] uppercase dark:text-[#B5AEA4]">
+                  <Languages className="h-3 w-3 text-[#92400E] dark:text-amber-400" />
                   <span>Gợi ý Hán Việt</span>
                 </div>
                 <div className="flex flex-wrap gap-1">
@@ -767,14 +772,16 @@ export const ExamSelectionToolbar = memo(function ExamSelectionToolbar({
                             .filter(Boolean)
                             .join(' — ') || undefined
                         }
-                        className="inline-flex items-center gap-1 rounded-md border border-[#1E293B]/30 bg-[#FEF6D8] px-2 py-0.5 text-[11px] font-extrabold text-[#1E293B]"
+                        className="inline-flex items-center gap-1 rounded-md border border-[#1E293B]/30 bg-[#FEF6D8] px-2 py-0.5 text-[11px] font-extrabold text-[#1E293B] dark:border-[#5C5349] dark:bg-[#2D2516] dark:text-[#F3EFE6]"
                       >
                         <span>{k.character}</span>
                         {k.hanViet && (
-                          <span className="uppercase text-[#92400E]">({k.hanViet})</span>
+                          <span className="uppercase text-[#92400E] dark:text-amber-300">
+                            ({k.hanViet})
+                          </span>
                         )}
                         {!k.hanViet && meaningHint && (
-                          <span className="max-w-[96px] truncate font-semibold text-[#57534E]">
+                          <span className="max-w-[96px] truncate font-semibold text-[#57534E] dark:text-[#B5AEA4]">
                             {meaningHint}
                           </span>
                         )}
@@ -793,10 +800,10 @@ export const ExamSelectionToolbar = memo(function ExamSelectionToolbar({
             type="button"
             onClick={() => void handlePin(false)}
             disabled={pinning}
-            className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-[background-color,color] duration-150 ${
+            className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-[background-color,color] duration-150 dark:border-[#5C5349] ${
               duplicateNote
-                ? 'bg-[#D1FAE5] text-[#065F46]'
-                : 'bg-[#FBF2D5] text-[#1E293B] hover:bg-[#FACC15]'
+                ? 'bg-[#D1FAE5] text-[#065F46] dark:border-emerald-700/60 dark:bg-emerald-950/50 dark:text-emerald-300'
+                : 'bg-[#FBF2D5] text-[#1E293B] hover:bg-[#FACC15] dark:bg-[#2D2516] dark:text-[#F3EFE6] dark:hover:bg-[#FACC15] dark:hover:text-[#1E293B]'
             }`}
           >
             {pinning ? (
@@ -816,8 +823,8 @@ export const ExamSelectionToolbar = memo(function ExamSelectionToolbar({
               disabled={srsState === 'saving'}
               className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-[background-color,color] duration-150 ${
                 srsState === 'added' || srsState === 'exists'
-                  ? 'bg-[#D1FAE5] text-[#065F46]'
-                  : 'bg-[#1E293B] text-white hover:bg-[#0F172A]'
+                  ? 'bg-[#D1FAE5] text-[#065F46] dark:border-emerald-700/60 dark:bg-emerald-950/50 dark:text-emerald-300'
+                  : 'bg-[#1E293B] text-white hover:bg-[#0F172A] dark:border-[#F3EFE6] dark:bg-[#F3EFE6] dark:text-[#141210] dark:hover:bg-white'
               }`}
             >
               {srsState === 'saving' ? (
@@ -841,7 +848,9 @@ export const ExamSelectionToolbar = memo(function ExamSelectionToolbar({
         {srsFeedback && (
           <p
             className={`text-[11px] font-bold ${
-              srsState === 'error' ? 'text-[#DC2626]' : 'text-[#065F46]'
+              srsState === 'error'
+                ? 'text-[#DC2626] dark:text-red-400'
+                : 'text-[#065F46] dark:text-emerald-300'
             }`}
           >
             {srsFeedback}
@@ -879,7 +888,7 @@ export const ExamSelectionToolbar = memo(function ExamSelectionToolbar({
               onKeyDown={handleToolbarKeyDown}
               onMouseDown={(e) => e.preventDefault()}
               onPointerDown={preserveSelectionOnPointerDown}
-              className={`flex max-w-[calc(100vw-16px)] flex-wrap items-center gap-1 rounded-2xl border-[1.5px] border-[#1E293B] bg-[#1E293B] px-1.5 py-1.5 text-white shadow-[3px_3px_0_#FACC15] ${
+              className={`flex max-w-[calc(100vw-16px)] flex-wrap items-center gap-1 rounded-2xl border-[1.5px] border-[#1E293B] bg-[#1E293B] px-1.5 py-1.5 text-white shadow-[3px_3px_0_#FACC15] dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] ${
                 isFinePointer ? '' : 'w-full justify-between px-2 py-2'
               }`}
             >
@@ -1001,7 +1010,7 @@ export const ExamSelectionToolbar = memo(function ExamSelectionToolbar({
 
             {/* Desktop inline status feedback when lookup card isn't open */}
             {!lookupOpen && srsFeedback && (
-              <div className="mt-1.5 rounded-lg border border-[#1E293B] bg-[#FCF9F0] px-2.5 py-1 text-[11px] font-bold text-[#065F46] shadow-[2px_2px_0_#1E293B]">
+              <div className="mt-1.5 rounded-lg border border-[#1E293B] bg-[#FCF9F0] px-2.5 py-1 text-[11px] font-bold text-[#065F46] shadow-[2px_2px_0_#1E293B] dark:border-[#5C5349] dark:bg-[#1D1A17] dark:text-emerald-300 dark:shadow-[2px_2px_0_#070605]">
                 {srsFeedback}
               </div>
             )}

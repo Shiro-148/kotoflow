@@ -2,6 +2,16 @@ import type {
   AnalyzedSentence,
   AnalyzedToken,
   ApiEnvelope,
+  AssistantChatHistoryItem,
+  AssistantChatRequest,
+  AssistantChatResponse,
+  AssistantConfig,
+  AssistantContextPayload,
+  AssistantMascotId,
+  AssistantPageType,
+  AssistantPosition,
+  AssistantSize,
+  AssistantVisibility,
   FuriganaMode,
   JlptLevel,
   RubySegment,
@@ -14,6 +24,16 @@ export type {
   AnalyzedSentence,
   AnalyzedToken,
   ApiEnvelope,
+  AssistantChatHistoryItem,
+  AssistantChatRequest,
+  AssistantChatResponse,
+  AssistantConfig,
+  AssistantContextPayload,
+  AssistantMascotId,
+  AssistantPageType,
+  AssistantPosition,
+  AssistantSize,
+  AssistantVisibility,
   FuriganaMode,
   JlptLevel,
   RubySegment,
@@ -65,6 +85,7 @@ export interface UserMeDto {
   dailyXpGoal: number;
   furiganaMode: FuriganaMode;
   timezone: string;
+  assistantConfig?: AssistantConfig | null;
   totalXp: number;
   currentStreak: number;
   longestStreak: number;
@@ -91,6 +112,7 @@ export interface UpdateSettingsPayload {
   dailyXpGoal?: number;
   furiganaMode?: FuriganaMode;
   timezone?: string;
+  assistantConfig?: AssistantConfig;
 }
 
 // Curriculum

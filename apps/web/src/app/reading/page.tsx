@@ -29,26 +29,26 @@ import type { ReadingArticleSummaryDto } from '@/lib/types';
 function RoleplayPanelSkeleton() {
   return (
     <div className="space-y-4 sm:space-y-5" aria-label="Đang tải Roleplay Shadowing Studio">
-      <div className="kf-card kf-shadow bg-[#FEF9E7] p-4 sm:p-5">
-        <div className="h-5 w-48 animate-pulse rounded-full bg-[#FACC15]/55" />
-        <div className="mt-3 h-4 w-3/4 max-w-lg animate-pulse rounded-lg bg-[#1E293B]/10" />
+      <div className="kf-card kf-shadow bg-[#FEF9E7] p-4 sm:p-5 dark:bg-[#2D2516]">
+        <div className="h-5 w-48 animate-pulse rounded-full bg-[#FACC15]/55 dark:bg-[#FACC15]/30" />
+        <div className="mt-3 h-4 w-3/4 max-w-lg animate-pulse rounded-lg bg-[#1E293B]/10 dark:bg-[#2F2A24]" />
       </div>
       <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-[290px_1fr]">
         <div className="kf-card kf-shadow p-4">
-          <div className="h-5 w-36 animate-pulse rounded-lg bg-[#FBF2D5]" />
+          <div className="h-5 w-36 animate-pulse rounded-lg bg-[#FBF2D5] dark:bg-[#2F2A24]" />
           <div className="mt-4 space-y-2.5">
-            <div className="h-14 animate-pulse rounded-xl bg-[#FCF9F0]" />
-            <div className="h-14 animate-pulse rounded-xl bg-[#FCF9F0]" />
-            <div className="h-14 animate-pulse rounded-xl bg-[#FCF9F0]" />
+            <div className="h-14 animate-pulse rounded-xl bg-[#FCF9F0] dark:bg-[#2F2A24]" />
+            <div className="h-14 animate-pulse rounded-xl bg-[#FCF9F0] dark:bg-[#2F2A24]" />
+            <div className="h-14 animate-pulse rounded-xl bg-[#FCF9F0] dark:bg-[#2F2A24]" />
           </div>
         </div>
         <div className="kf-card kf-shadow p-4 sm:p-6">
-          <div className="h-12 animate-pulse rounded-xl bg-[#FCF9F0]" />
+          <div className="h-12 animate-pulse rounded-xl bg-[#FCF9F0] dark:bg-[#2F2A24]" />
           <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
             {[1, 2, 3, 4].map((i) => (
               <div
                 key={i}
-                className="h-44 animate-pulse rounded-2xl border border-[#E7E0CC] bg-[#FCF9F0]"
+                className="h-44 animate-pulse rounded-2xl border border-[#E7E0CC] bg-[#FCF9F0] dark:border-[#36302A] dark:bg-[#2F2A24]"
               />
             ))}
           </div>
@@ -79,11 +79,11 @@ function CustomTextAnalyzerSkeleton() {
       className="kf-card kf-shadow space-y-4 p-4 sm:p-6"
       aria-label="Đang tải công cụ phân tích văn bản"
     >
-      <div className="h-5 w-72 max-w-full rounded-lg bg-[#FBF2D5]" />
-      <div className="h-32 rounded-xl border-[1.5px] border-[#E7E0CC] bg-[#FCF9F0]" />
+      <div className="h-5 w-72 max-w-full animate-pulse rounded-lg bg-[#FBF2D5] dark:bg-[#2F2A24]" />
+      <div className="h-32 animate-pulse rounded-xl border-[1.5px] border-[#E7E0CC] bg-[#FCF9F0] dark:border-[#36302A] dark:bg-[#2F2A24]" />
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="h-8 w-56 rounded-lg bg-[#FCF9F0]" />
-        <div className="h-10 w-48 rounded-xl bg-[#E7E0CC]/70" />
+        <div className="h-8 w-56 animate-pulse rounded-lg bg-[#FCF9F0] dark:bg-[#2F2A24]" />
+        <div className="h-10 w-48 animate-pulse rounded-xl bg-[#E7E0CC]/70 dark:bg-[#2F2A24]" />
       </div>
     </section>
   );
@@ -172,15 +172,30 @@ function getArticleSearchHaystack(article: ReadingArticleSummaryDto): string {
 function levelBannerStyle(level: string): { bg: string; kanji: string } {
   switch (level) {
     case 'N5':
-      return { bg: 'bg-[#D1FAE5] text-[#065F46]', kanji: '初' };
+      return {
+        bg: 'bg-[#D1FAE5] text-[#065F46] dark:bg-emerald-950/60 dark:text-emerald-300',
+        kanji: '初',
+      };
     case 'N4':
-      return { bg: 'bg-[#E0F2FE] text-[#075985]', kanji: '話' };
+      return {
+        bg: 'bg-[#E0F2FE] text-[#075985] dark:bg-sky-950/60 dark:text-sky-300',
+        kanji: '話',
+      };
     case 'N3':
-      return { bg: 'bg-[#FEF3C7] text-[#92400E]', kanji: '読' };
+      return {
+        bg: 'bg-[#FEF3C7] text-[#92400E] dark:bg-amber-950/60 dark:text-amber-300',
+        kanji: '読',
+      };
     case 'N2':
-      return { bg: 'bg-[#FFE4E6] text-[#9F1239]', kanji: '響' };
+      return {
+        bg: 'bg-[#FFE4E6] text-[#9F1239] dark:bg-rose-950/60 dark:text-rose-300',
+        kanji: '響',
+      };
     default:
-      return { bg: 'bg-[#FBF2D5] text-[#1E293B]', kanji: '文' };
+      return {
+        bg: 'bg-[#FBF2D5] text-[#1E293B] dark:bg-[#2D2516] dark:text-[#F3EFE6]',
+        kanji: '文',
+      };
   }
 }
 
@@ -204,19 +219,19 @@ const ReadingArticleCard = memo(function ReadingArticleCard({
   const isNativeAudio = Boolean(article.audioUrl && article.audioUrl.includes('/media/readings/'));
 
   return (
-    <article className="kf-card kf-cv-card kf-card-interactive flex min-w-0 flex-col justify-between p-4 hover:shadow-[4px_4px_0_#1E293B] sm:p-5">
+    <article className="kf-card kf-cv-card kf-card-interactive flex min-w-0 flex-col justify-between p-4 hover:shadow-[4px_4px_0_#1E293B] sm:p-5 dark:hover:shadow-[4px_4px_0_#070605]">
       <div className="min-w-0">
         {/* Editorial Top Banner */}
         <div
-          className={`flex items-center justify-between gap-2 rounded-xl border-[1.5px] border-[#1E293B] px-3 py-2.5 sm:px-4 sm:py-3 ${banner.bg}`}
+          className={`flex items-center justify-between gap-2 rounded-xl border-[1.5px] border-[#1E293B] px-3 py-2.5 sm:px-4 sm:py-3 dark:border-[#5C5349] ${banner.bg}`}
         >
           <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
             <JlptBadge level={article.jlptLevel} prefix="JLPT " />
-            <span className="inline-flex items-center gap-1 rounded-full border border-[#1E293B] bg-white px-2.5 py-0.5 text-[11px] font-extrabold text-[#1E293B]">
+            <span className="inline-flex items-center gap-1 rounded-full border border-[#1E293B] bg-white px-2.5 py-0.5 text-[11px] font-extrabold text-[#1E293B] dark:border-[#5C5349] dark:bg-[#1D1A17] dark:text-[#F3EFE6]">
               {isDialogue ? (
-                <MessageCircle className="h-3 w-3 shrink-0 text-[#0369A1]" />
+                <MessageCircle className="h-3 w-3 shrink-0 text-[#0369A1] dark:text-sky-400" />
               ) : (
-                <FileText className="h-3 w-3 shrink-0 text-[#92400E]" />
+                <FileText className="h-3 w-3 shrink-0 text-[#92400E] dark:text-amber-400" />
               )}
               {isDialogue ? 'Hội thoại (Kaiwa)' : 'Bài đọc'}
             </span>
@@ -224,8 +239,8 @@ const ReadingArticleCard = memo(function ReadingArticleCard({
               <span
                 className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-extrabold ${
                   isNativeAudio
-                    ? 'border-[#065F46] bg-[#D1FAE5] text-[#065F46]'
-                    : 'border-[#92400E]/60 bg-[#FEF6D8] text-[#92400E]'
+                    ? 'border-[#065F46] bg-[#D1FAE5] text-[#065F46] dark:border-emerald-700/60 dark:bg-emerald-950/60 dark:text-emerald-300'
+                    : 'border-[#92400E]/60 bg-[#FEF6D8] text-[#92400E] dark:border-amber-700/60 dark:bg-amber-950/60 dark:text-amber-300'
                 }`}
               >
                 <Volume2 className="h-3 w-3 shrink-0" />
@@ -233,7 +248,7 @@ const ReadingArticleCard = memo(function ReadingArticleCard({
               </span>
             )}
             {isCompleted && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-[#065F46] bg-[#D1FAE5] px-2 py-0.5 text-[11px] font-extrabold text-[#065F46]">
+              <span className="inline-flex items-center gap-1 rounded-full border border-[#065F46] bg-[#D1FAE5] px-2 py-0.5 text-[11px] font-extrabold text-[#065F46] dark:border-emerald-700/60 dark:bg-emerald-950/60 dark:text-emerald-300">
                 <CheckCircle2 className="h-3 w-3 shrink-0" />
                 Đã hoàn thành
               </span>
@@ -246,37 +261,39 @@ const ReadingArticleCard = memo(function ReadingArticleCard({
 
         {/* Title & Metadata */}
         <div className="mt-3.5 min-w-0 sm:mt-4">
-          <h2 className="break-words text-lg font-extrabold leading-snug text-[#1E293B] sm:text-xl">
+          <h2 className="break-words text-lg font-extrabold leading-snug text-[#1E293B] sm:text-xl dark:text-[#F3EFE6]">
             {article.title}
           </h2>
-          <p className="mt-1 break-words text-sm font-semibold text-[#57534E]">
+          <p className="mt-1 break-words text-sm font-semibold text-[#57534E] dark:text-[#B5AEA4]">
             {article.titleVi}
           </p>
         </div>
 
         {/* Indicators Row */}
-        <div className="mt-3.5 flex flex-wrap items-center gap-1.5 text-xs font-bold text-[#57534E] sm:mt-4 sm:gap-2">
-          <span className="rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] px-2.5 py-1">
+        <div className="mt-3.5 flex flex-wrap items-center gap-1.5 text-xs font-bold text-[#57534E] sm:mt-4 sm:gap-2 dark:text-[#B5AEA4]">
+          <span className="rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] px-2.5 py-1 dark:border-[#36302A] dark:bg-[#26221E]">
             Chủ đề:{' '}
-            <strong className="text-[#1E293B]">{formatTopicLabel(article.topic)}</strong>
+            <strong className="text-[#1E293B] dark:text-[#F3EFE6]">
+              {formatTopicLabel(article.topic)}
+            </strong>
           </span>
           {typeof article.sentenceCount === 'number' && article.sentenceCount > 0 && (
-            <span className="rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] px-2.5 py-1">
+            <span className="rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] px-2.5 py-1 dark:border-[#36302A] dark:bg-[#26221E]">
               {article.sentenceCount} câu thoại
             </span>
           )}
-          <span className="rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] px-2.5 py-1">
+          <span className="rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] px-2.5 py-1 dark:border-[#36302A] dark:bg-[#26221E]">
             {article.wordCount} từ
           </span>
-          <span className="inline-flex items-center gap-1 rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] px-2.5 py-1">
-            <Mic className="h-3.5 w-3.5 shrink-0 text-[#065F46]" />
+          <span className="inline-flex items-center gap-1 rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] px-2.5 py-1 dark:border-[#36302A] dark:bg-[#26221E]">
+            <Mic className="h-3.5 w-3.5 shrink-0 text-[#065F46] dark:text-emerald-400" />
             {shadowingCount} phiên nhại
           </span>
         </div>
       </div>
 
       {/* Card Footer CTA */}
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#EFE8D5] pt-3.5 sm:mt-5 sm:pt-4">
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#EFE8D5] pt-3.5 sm:mt-5 sm:pt-4 dark:border-[#36302A]">
         <Link
           href={`/reading/${encodeURIComponent(article.id)}`}
           className="kf-btn-ink inline-flex min-h-[40px] items-center gap-2 px-4 py-2 text-xs font-extrabold shadow-[2px_2px_0_#FACC15]"
@@ -286,7 +303,7 @@ const ReadingArticleCard = memo(function ReadingArticleCard({
           <ArrowRight className="h-3.5 w-3.5 shrink-0" />
         </Link>
         {article.userProgress && article.userProgress.savedWordsCount > 0 && (
-          <span className="text-xs font-bold text-[#065F46]">
+          <span className="text-xs font-bold text-[#065F46] dark:text-emerald-400">
             Đã lưu {article.userProgress.savedWordsCount} từ
           </span>
         )}
@@ -298,14 +315,14 @@ const ReadingArticleCard = memo(function ReadingArticleCard({
 function ReadingStudioFallback() {
   return (
     <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
-      <div className="mb-6 h-36 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-[#FBF2D5]" />
+      <div className="mb-6 h-36 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-[#FBF2D5] dark:border-[#36302A] dark:bg-[#26221E]" />
       <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div className="h-16 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white" />
-        <div className="h-16 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white" />
+        <div className="h-16 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white dark:border-[#36302A] dark:bg-[#2F2A24]" />
+        <div className="h-16 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white dark:border-[#36302A] dark:bg-[#2F2A24]" />
       </div>
       <div className="grid grid-cols-1 gap-4 sm:gap-6 md:grid-cols-2">
-        <div className="h-64 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white" />
-        <div className="h-64 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white" />
+        <div className="h-64 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white dark:border-[#36302A] dark:bg-[#2F2A24]" />
+        <div className="h-64 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white dark:border-[#36302A] dark:bg-[#2F2A24]" />
       </div>
     </main>
   );
@@ -541,17 +558,17 @@ function ReadingStudioContent() {
   return (
     <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
       {/* Hero Header */}
-      <section className="kf-card kf-shadow mb-6 bg-[#FBF2D5] p-4 sm:p-6">
+      <section className="kf-card kf-shadow mb-6 bg-[#FBF2D5] p-4 sm:p-6 dark:bg-[#2D2516]">
         <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
           <div className="min-w-0">
-            <span className="inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-full border-[1.25px] border-[#1E293B] bg-[#FACC15] px-3 py-0.5 text-xs font-extrabold text-[#1E293B]">
+            <span className="inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-full border-[1.25px] border-[#1E293B] bg-[#FACC15] px-3 py-0.5 text-xs font-extrabold text-[#1E293B] dark:border-[#5C5349]">
               <Headphones className="h-3.5 w-3.5 shrink-0" />
               <span>Smart Reading &amp; Roleplay Shadowing Studio</span>
             </span>
-            <h1 className="mt-2.5 break-words text-xl font-extrabold leading-snug tracking-tight text-[#1E293B] sm:text-3xl">
+            <h1 className="mt-2.5 break-words text-xl font-extrabold leading-snug tracking-tight text-[#1E293B] sm:text-3xl dark:text-[#F3EFE6]">
               Đọc Hiểu Thông Minh, Nhại Giọng &amp; Hội Thoại Nhập Vai (N5–N2)
             </h1>
-            <p className="mt-1 max-w-3xl text-sm text-[#57534E]">
+            <p className="mt-1 max-w-3xl text-sm text-[#57534E] dark:text-[#B5AEA4]">
               Luyện đọc có Furigana thông minh (SudachiPy) kèm 3 chế độ Shadowing đồng bộ câu, hoặc nhập vai hội thoại AI trực tiếp có Nghe mẫu TTS, ghi âm nhại giọng đối chiếu và lưu thẻ FSRS-5.
             </p>
           </div>
@@ -593,15 +610,15 @@ function ReadingStudioContent() {
               onFocus={tab.id === 'roleplay' ? preloadRoleplayPanel : undefined}
               className={`flex min-h-[60px] w-full min-w-0 items-center gap-3 rounded-2xl border-[1.5px] border-[#1E293B] px-3.5 py-3 text-left transition-[transform,background-color,color,box-shadow] duration-150 sm:px-4 sm:py-3.5 ${
                 active
-                  ? 'bg-[#1E293B] text-white shadow-[4px_4px_0_#FACC15]'
-                  : 'bg-white text-[#1E293B] hover:bg-[#FEF9E7] hover:shadow-[2px_2px_0_#1E293B]'
+                  ? 'bg-[#1E293B] text-white shadow-[4px_4px_0_#FACC15] dark:border-[#FACC15] dark:bg-[#2D2516] dark:text-[#F3EFE6]'
+                  : 'bg-white text-[#1E293B] hover:bg-[#FEF9E7] hover:shadow-[2px_2px_0_#1E293B] dark:border-[#5C5349] dark:bg-[#1D1A17] dark:text-[#F3EFE6] dark:hover:bg-[#2F2A24] dark:hover:shadow-[2px_2px_0_#070605]'
               }`}
             >
               <span
                 className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-[1.25px] ${
                   active
                     ? 'border-[#FACC15] bg-[#FACC15] text-[#1E293B]'
-                    : 'border-[#1E293B] bg-[#FBF2D5] text-[#1E293B]'
+                    : 'border-[#1E293B] bg-[#FBF2D5] text-[#1E293B] dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#FACC15]'
                 }`}
               >
                 <Icon className="h-5 w-5" />
@@ -612,7 +629,7 @@ function ReadingStudioContent() {
                 </div>
                 <div
                   className={`mt-0.5 line-clamp-2 text-xs font-semibold sm:mt-0 sm:truncate ${
-                    active ? 'text-[#CBD5E1]' : 'text-[#57534E]'
+                    active ? 'text-[#CBD5E1] dark:text-[#B5AEA4]' : 'text-[#57534E] dark:text-[#B5AEA4]'
                   }`}
                 >
                   {tab.desc}
@@ -629,27 +646,33 @@ function ReadingStudioContent() {
       {studioTab === 'passages' && (
         <>
           {/* Washi & Ink Shadowing Stats Strip */}
-          <section className="kf-card kf-shadow-bottom mb-6 grid grid-cols-1 divide-y-[1.5px] divide-[#E7E0CC] sm:grid-cols-3 sm:divide-x-[1.5px] sm:divide-y-0">
+          <section className="kf-card kf-shadow-bottom mb-6 grid grid-cols-1 divide-y-[1.5px] divide-[#E7E0CC] sm:grid-cols-3 sm:divide-x-[1.5px] sm:divide-y-0 dark:divide-[#36302A]">
             <div className="flex min-w-0 items-center gap-3.5 p-3.5 sm:gap-4 sm:p-5">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-[1.5px] border-[#1E293B] bg-[#FEF6D8] sm:h-11 sm:w-11">
-                <Headphones className="h-5 w-5 text-[#1E293B]" />
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-[1.5px] border-[#1E293B] bg-[#FEF6D8] sm:h-11 sm:w-11 dark:border-[#5C5349] dark:bg-[#2D2516]">
+                <Headphones className="h-5 w-5 text-[#1E293B] dark:text-[#FACC15]" />
               </div>
               <div className="min-w-0">
-                <div className="text-xs font-bold text-[#57534E]">Tổng phiên Shadowing</div>
-                <div className="text-xl font-extrabold text-[#1E293B] lg:text-2xl">
+                <div className="text-xs font-bold text-[#57534E] dark:text-[#B5AEA4]">
+                  Tổng phiên Shadowing
+                </div>
+                <div className="text-xl font-extrabold text-[#1E293B] lg:text-2xl dark:text-[#F3EFE6]">
                   {isAuthenticated ? (stats?.totalSessions ?? 0) : '—'}
-                  <span className="ml-1 text-xs font-bold text-[#57534E]">phiên</span>
+                  <span className="ml-1 text-xs font-bold text-[#57534E] dark:text-[#B5AEA4]">
+                    phiên
+                  </span>
                 </div>
               </div>
             </div>
 
             <div className="flex min-w-0 items-center gap-3.5 p-3.5 sm:gap-4 sm:p-5">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-[1.5px] border-[#1E293B] bg-[#E0F2FE] sm:h-11 sm:w-11">
-                <Clock className="h-5 w-5 text-[#075985]" />
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-[1.5px] border-[#1E293B] bg-[#E0F2FE] sm:h-11 sm:w-11 dark:border-sky-700/60 dark:bg-sky-950/50">
+                <Clock className="h-5 w-5 text-[#075985] dark:text-sky-300" />
               </div>
               <div className="min-w-0">
-                <div className="text-xs font-bold text-[#57534E]">Tổng phút luyện</div>
-                <div className="text-xl font-extrabold text-[#1E293B] lg:text-2xl">
+                <div className="text-xs font-bold text-[#57534E] dark:text-[#B5AEA4]">
+                  Tổng phút luyện
+                </div>
+                <div className="text-xl font-extrabold text-[#1E293B] lg:text-2xl dark:text-[#F3EFE6]">
                   {isAuthenticated
                     ? formatDurationMinutes(stats?.totalDurationSeconds ?? 0)
                     : '—'}
@@ -658,14 +681,18 @@ function ReadingStudioContent() {
             </div>
 
             <div className="flex min-w-0 items-center gap-3.5 p-3.5 sm:gap-4 sm:p-5">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-[1.5px] border-[#1E293B] bg-[#D1FAE5] sm:h-11 sm:w-11">
-                <Mic className="h-5 w-5 text-[#065F46]" />
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-[1.5px] border-[#1E293B] bg-[#D1FAE5] sm:h-11 sm:w-11 dark:border-emerald-700/60 dark:bg-emerald-950/50">
+                <Mic className="h-5 w-5 text-[#065F46] dark:text-emerald-300" />
               </div>
               <div className="min-w-0">
-                <div className="text-xs font-bold text-[#57534E]">Số câu đã nhại</div>
-                <div className="text-xl font-extrabold text-[#1E293B] lg:text-2xl">
+                <div className="text-xs font-bold text-[#57534E] dark:text-[#B5AEA4]">
+                  Số câu đã nhại
+                </div>
+                <div className="text-xl font-extrabold text-[#1E293B] lg:text-2xl dark:text-[#F3EFE6]">
                   {isAuthenticated ? (stats?.totalSentencesPracticed ?? 0) : '—'}
-                  <span className="ml-1 text-xs font-bold text-[#57534E]">câu</span>
+                  <span className="ml-1 text-xs font-bold text-[#57534E] dark:text-[#B5AEA4]">
+                    câu
+                  </span>
                 </div>
               </div>
             </div>
@@ -673,14 +700,14 @@ function ReadingStudioContent() {
 
           {/* Sub-Tab Switcher inside Passages: Thư viện N5-N2 vs Phân tích tự dán */}
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-            <div className="grid w-full grid-cols-2 gap-1 rounded-xl border-[1.5px] border-[#1E293B] bg-white p-1 shadow-[2px_2px_0_#1E293B] sm:inline-flex sm:w-auto sm:gap-0">
+            <div className="grid w-full grid-cols-2 gap-1 rounded-xl border-[1.5px] border-[#1E293B] bg-white p-1 shadow-[2px_2px_0_#1E293B] sm:inline-flex sm:w-auto sm:gap-0 dark:border-[#5C5349] dark:bg-[#1D1A17] dark:shadow-[2px_2px_0_#070605]">
               <button
                 type="button"
                 onClick={() => handleSelectPassagesSubTab('library')}
                 className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-center text-xs font-extrabold leading-tight transition-colors duration-150 sm:min-h-0 sm:px-3.5 ${
                   passagesSubTab === 'library'
-                    ? 'bg-[#1E293B] text-white'
-                    : 'text-[#57534E] hover:bg-[#FCF9F0] hover:text-[#1E293B]'
+                    ? 'bg-[#1E293B] text-white dark:bg-[#F3EFE6] dark:text-[#141210]'
+                    : 'text-[#57534E] hover:bg-[#FCF9F0] hover:text-[#1E293B] dark:text-[#B5AEA4] dark:hover:bg-[#2F2A24] dark:hover:text-[#F3EFE6]'
                 }`}
               >
                 <BookOpenText className="h-3.5 w-3.5 shrink-0" />
@@ -693,8 +720,8 @@ function ReadingStudioContent() {
                 onFocus={preloadCustomTextAnalyzer}
                 className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-center text-xs font-extrabold leading-tight transition-colors duration-150 sm:min-h-0 sm:px-3.5 ${
                   passagesSubTab === 'analyzer'
-                    ? 'bg-[#1E293B] text-white'
-                    : 'text-[#57534E] hover:bg-[#FCF9F0] hover:text-[#1E293B]'
+                    ? 'bg-[#1E293B] text-white dark:bg-[#F3EFE6] dark:text-[#141210]'
+                    : 'text-[#57534E] hover:bg-[#FCF9F0] hover:text-[#1E293B] dark:text-[#B5AEA4] dark:hover:bg-[#2F2A24] dark:hover:text-[#F3EFE6]'
                 }`}
               >
                 <Wand2 className="h-3.5 w-3.5 shrink-0" />
@@ -703,7 +730,7 @@ function ReadingStudioContent() {
             </div>
 
             {passagesSubTab === 'library' && (
-              <span className="text-xs font-bold text-[#57534E] tabular-nums">
+              <span className="text-xs font-bold text-[#57534E] tabular-nums dark:text-[#B5AEA4]">
                 {articlesQuery.isLoading
                   ? 'Đang tải...'
                   : totalPages > 1
@@ -723,14 +750,14 @@ function ReadingStudioContent() {
           {passagesSubTab === 'library' && (
             <section id="reading-grid-top" className="scroll-mt-24">
               {/* Filter Bar: JLPT + Format + Native Audio + Search */}
-              <div className="mb-6 space-y-3 rounded-2xl border-[1.5px] border-[#1E293B] bg-white p-3.5 sm:p-4">
+              <div className="mb-6 space-y-3 rounded-2xl border-[1.5px] border-[#1E293B] bg-white p-3.5 sm:p-4 dark:border-[#5C5349] dark:bg-[#1D1A17]">
                 <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center">
                   <div
                     className="flex flex-wrap items-center gap-1.5"
                     role="group"
                     aria-label="Lọc bài đọc theo cấp JLPT"
                   >
-                    <span className="mr-1 text-xs font-extrabold uppercase tracking-wider text-[#57534E]">
+                    <span className="mr-1 text-xs font-extrabold uppercase tracking-wider text-[#57534E] dark:text-[#B5AEA4]">
                       Cấp JLPT:
                     </span>
                     {JLPT_FILTERS.map((lvl) => {
@@ -740,18 +767,18 @@ function ReadingStudioContent() {
                           key={lvl}
                           type="button"
                           onClick={() => setLevelFilter(lvl)}
-                          className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-[background-color,color,box-shadow] duration-150 sm:min-h-0 ${
+                          className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-[background-color,color,box-shadow] duration-150 sm:min-h-0 dark:border-[#5C5349] ${
                             active
-                              ? 'bg-[#1E293B] text-white shadow-[2px_2px_0_#FACC15]'
-                              : 'bg-[#FCF9F0] text-[#1E293B] hover:bg-[#FBF2D5]'
+                              ? 'bg-[#1E293B] text-white shadow-[2px_2px_0_#FACC15] dark:border-[#F3EFE6] dark:bg-[#F3EFE6] dark:text-[#141210]'
+                              : 'bg-[#FCF9F0] text-[#1E293B] hover:bg-[#FBF2D5] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:hover:bg-[#2F2A24]'
                           }`}
                         >
                           <span>{lvl === 'ALL' ? 'Tất cả' : lvl}</span>
                           <span
                             className={`min-w-[22px] rounded-md px-1 py-0.5 text-center text-[10px] font-bold tabular-nums ${
                               active
-                                ? 'bg-white/20 text-[#FACC15]'
-                                : 'bg-[#EFE8D5]/80 text-[#57534E]'
+                                ? 'bg-white/20 text-[#FACC15] dark:bg-[#141210]/15 dark:text-[#92400E]'
+                                : 'bg-[#EFE8D5]/80 text-[#57534E] dark:bg-white/10 dark:text-[#B5AEA4]'
                             }`}
                           >
                             {articlesQuery.isLoading ? '…' : levelCounts[lvl]}
@@ -762,7 +789,7 @@ function ReadingStudioContent() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="mr-1 text-xs font-extrabold uppercase tracking-wider text-[#57534E]">
+                    <span className="mr-1 text-xs font-extrabold uppercase tracking-wider text-[#57534E] dark:text-[#B5AEA4]">
                       Định dạng:
                     </span>
                     {FORMAT_FILTERS.map((fmt) => (
@@ -770,10 +797,10 @@ function ReadingStudioContent() {
                         key={fmt.key}
                         type="button"
                         onClick={() => setFormatFilter(fmt.key)}
-                        className={`min-h-[38px] rounded-xl border-[1.5px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-[background-color,color,box-shadow] duration-150 sm:min-h-0 ${
+                        className={`min-h-[38px] rounded-xl border-[1.5px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-[background-color,color,box-shadow] duration-150 sm:min-h-0 dark:border-[#5C5349] ${
                           formatFilter === fmt.key
-                            ? 'bg-[#FACC15] text-[#1E293B] shadow-[2px_2px_0_#1E293B]'
-                            : 'bg-white text-[#57534E] hover:bg-[#FCF9F0] hover:text-[#1E293B]'
+                            ? 'bg-[#FACC15] text-[#1E293B] shadow-[2px_2px_0_#1E293B] dark:shadow-[2px_2px_0_#070605]'
+                            : 'bg-white text-[#57534E] hover:bg-[#FCF9F0] hover:text-[#1E293B] dark:bg-[#26221E] dark:text-[#B5AEA4] dark:hover:bg-[#2F2A24] dark:hover:text-[#F3EFE6]'
                         }`}
                       >
                         {fmt.label}
@@ -782,23 +809,23 @@ function ReadingStudioContent() {
                   </div>
                 </div>
 
-                <div className="flex flex-col justify-between gap-3 border-t border-[#EFE8D5] pt-3 sm:flex-row sm:items-center">
+                <div className="flex flex-col justify-between gap-3 border-t border-[#EFE8D5] pt-3 sm:flex-row sm:items-center dark:border-[#36302A]">
                   <div className="relative min-w-0 flex-1 sm:max-w-md">
-                    <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#78716C]" />
+                    <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#78716C] dark:text-[#8E867B]" />
                     <input
                       type="text"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder="Tìm theo tiêu đề tiếng Nhật, tiếng Việt hoặc chủ đề..."
                       aria-label="Tìm kiếm bài đọc và hội thoại Kaiwa"
-                      className="min-h-[44px] w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] py-2 pr-10 pl-9 text-base font-semibold text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:bg-white focus:ring-2 focus:ring-[#FACC15] sm:min-h-[38px] sm:text-sm"
+                      className="min-h-[44px] w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] py-2 pr-10 pl-9 text-base font-semibold text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:bg-white focus:ring-2 focus:ring-[#FACC15] sm:min-h-[38px] sm:text-sm dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:placeholder:text-[#8E867B] dark:focus:bg-[#1D1A17]"
                     />
                     {searchQuery && (
                       <button
                         type="button"
                         onClick={() => setSearchQuery('')}
                         aria-label="Xóa từ khóa tìm kiếm"
-                        className="absolute top-1/2 right-1.5 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-[#78716C] hover:bg-[#FBF2D5] hover:text-[#1E293B]"
+                        className="absolute top-1/2 right-1.5 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-[#78716C] hover:bg-[#FBF2D5] hover:text-[#1E293B] dark:text-[#B5AEA4] dark:hover:bg-[#2F2A24] dark:hover:text-[#F3EFE6]"
                       >
                         <X className="h-4 w-4" />
                       </button>
@@ -810,15 +837,15 @@ function ReadingStudioContent() {
                       type="button"
                       onClick={() => setHasAudioOnly((v) => !v)}
                       aria-pressed={hasAudioOnly}
-                      className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-[background-color,color,box-shadow] duration-150 sm:min-h-0 ${
+                      className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-[background-color,color,box-shadow] duration-150 sm:min-h-0 dark:border-[#5C5349] ${
                         hasAudioOnly
-                          ? 'bg-[#D1FAE5] text-[#065F46] shadow-[2px_2px_0_#1E293B]'
-                          : 'bg-white text-[#57534E] hover:bg-[#FEF6D8] hover:text-[#1E293B]'
+                          ? 'bg-[#D1FAE5] text-[#065F46] shadow-[2px_2px_0_#1E293B] dark:border-emerald-700/60 dark:bg-emerald-950/50 dark:text-emerald-300 dark:shadow-[2px_2px_0_#070605]'
+                          : 'bg-white text-[#57534E] hover:bg-[#FEF6D8] hover:text-[#1E293B] dark:bg-[#26221E] dark:text-[#B5AEA4] dark:hover:bg-[#2F2A24] dark:hover:text-[#F3EFE6]'
                       }`}
                     >
                       <Volume2 className="h-3.5 w-3.5 shrink-0" />
                       <span>Có audio bản xứ</span>
-                      <span className="rounded-md bg-black/5 px-1.5 py-0.5 text-[10px]">
+                      <span className="rounded-md bg-black/5 px-1.5 py-0.5 text-[10px] dark:bg-white/10">
                         {audioCount}
                       </span>
                     </button>
@@ -835,7 +862,7 @@ function ReadingStudioContent() {
                           setHasAudioOnly(false);
                           setSearchQuery('');
                         }}
-                        className="min-h-[40px] rounded-xl border border-[#1E293B]/30 bg-[#FCF9F0] px-3 py-1.5 text-xs font-bold text-[#57534E] hover:border-[#1E293B] hover:text-[#1E293B] sm:min-h-0 sm:px-2.5"
+                        className="min-h-[40px] rounded-xl border border-[#1E293B]/30 bg-[#FCF9F0] px-3 py-1.5 text-xs font-bold text-[#57534E] hover:border-[#1E293B] hover:text-[#1E293B] sm:min-h-0 sm:px-2.5 dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#B5AEA4] dark:hover:border-[#5C5349] dark:hover:bg-[#2F2A24] dark:hover:text-[#F3EFE6]"
                       >
                         Xóa lọc
                       </button>
@@ -850,22 +877,22 @@ function ReadingStudioContent() {
                   {[1, 2, 3, 4].map((i) => (
                     <div
                       key={i}
-                      className="h-64 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white"
+                      className="h-64 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white dark:border-[#36302A] dark:bg-[#2F2A24]"
                     />
                   ))}
                 </div>
               ) : articlesQuery.error ? (
                 <div className="kf-card p-6 text-center sm:p-8">
-                  <p className="text-base font-extrabold text-[#DC2626]">
+                  <p className="text-base font-extrabold text-[#DC2626] dark:text-red-400">
                     Không thể tải danh sách bài đọc
                   </p>
-                  <p className="mt-1 text-xs text-[#57534E]">
+                  <p className="mt-1 text-xs text-[#57534E] dark:text-[#B5AEA4]">
                     Hãy kiểm tra API NestJS đang chạy ở cổng 4000 và thử tải lại trang.
                   </p>
                 </div>
               ) : filteredArticles.length === 0 ? (
                 <div className="kf-card p-8 text-center sm:p-10">
-                  <p className="text-base font-extrabold text-[#1E293B]">
+                  <p className="text-base font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
                     Chưa có bài đọc phù hợp với bộ lọc hiện tại
                   </p>
                   <button
@@ -921,7 +948,7 @@ function ReadingStudioContent() {
 
 export default function ReadingLibraryPage() {
   return (
-    <div className="min-h-screen bg-[#FCF9F0] text-[#1E293B]">
+    <div className="min-h-screen bg-[#FCF9F0] text-[#1E293B] dark:bg-[#141210] dark:text-[#F3EFE6]">
       <Suspense fallback={<ReadingStudioFallback />}>
         <ReadingStudioContent />
       </Suspense>

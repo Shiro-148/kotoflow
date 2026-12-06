@@ -38,25 +38,46 @@ function parseAllowedOrigins(raw: string | undefined): string[] {
   return origins.length > 0 ? origins : ['http://localhost:3000'];
 }
 
-async function bootstrap() {
-  // Fail fast in production if JWT secrets are missing, short, or dev defaults
-  validateAuthSecretsOrThrow();
+const ALLOWED_MEDIA_EXTENSIONS = new Set([
+  '.mp3',
+  '.m4a',
+  '.wav',
+  '.ogg',
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.webp',
+  '.gif',
+]);
 
-  const isProduction = process.env.NODE_ENV === 'production';
+async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     bodyParser: false,
   });
 
+  // Fail fast in production AFTER ConfigModule.forRoot() has loaded .env
+  try {
+    validateAuthSecretsOrThrow();
+  } catch (err) {
+    await app.close().catch(() => undefined);
+    throw err;
+  }
+
+  const isProduction = process.env.NODE_ENV === 'production';
+
   const expressApp = app.getHttpAdapter().getInstance();
   expressApp.disable('x-powered-by');
 
-  if (process.env.TRUST_PROXY === 'true' || process.env.TRUST_PROXY === '1') {
-    expressApp.set('trust proxy', 1);
-  }
+  const trustProxy =
+    process.env.TRUST_PROXY === 'true' || process.env.TRUST_PROXY === '1'
+      ? 1
+      : 'loopback';
+  expressApp.set('trust proxy', trustProxy);
 
   // Global HTTP security headers + lightweight Cache-Control for static/public reference GETs
   // (compression is intentionally not imported because it is not listed in apps/api/package.json)
   app.use((req: Request, res: Response, next: NextFunction) => {
+    const pathname = (req.originalUrl || req.url || '').split('?')[0];
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
@@ -65,6 +86,12 @@ async function bootstrap() {
       'camera=(), geolocation=(), microphone=(self)',
     );
     res.setHeader('X-DNS-Prefetch-Control', 'off');
+    if (!pathname.startsWith('/api/docs')) {
+      res.setHeader(
+        'Content-Security-Policy',
+        "default-src 'none'; frame-ancestors 'none'",
+      );
+    }
     if (isProduction) {
       res.setHeader(
         'Strict-Transport-Security',
@@ -73,7 +100,6 @@ async function bootstrap() {
     }
 
     if (req.method === 'GET' || req.method === 'HEAD') {
-      const pathname = (req.originalUrl || req.url || '').split('?')[0];
       let cacheControl: string | null = null;
       if (pathname === '/api/v1/dictionary/stats') {
         cacheControl = 'public, max-age=300, stale-while-revalidate=600';
@@ -192,9 +218,12 @@ async function bootstrap() {
 
     const relativeSubPath = decodedPathname.replace(/^\/media\/?/, '');
     const resolvedTarget = path.resolve(mediaDir, relativeSubPath);
+    const ext = path.extname(relativeSubPath).toLowerCase();
     if (
-      relativeSubPath.length > 0 &&
-      !resolvedTarget.startsWith(mediaDirPrefix)
+      relativeSubPath.length === 0 ||
+      relativeSubPath.endsWith('/') ||
+      !resolvedTarget.startsWith(mediaDirPrefix) ||
+      !ALLOWED_MEDIA_EXTENSIONS.has(ext)
     ) {
       res.status(403).json({
         success: false,
@@ -215,6 +244,7 @@ async function bootstrap() {
     res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
 
     next();
   });
@@ -233,6 +263,7 @@ async function bootstrap() {
       res.setHeader('Cache-Control', 'public, max-age=86400');
       res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
       res.setHeader('Accept-Ranges', 'bytes');
+      res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
     },
   });
 

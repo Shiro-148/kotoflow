@@ -27,9 +27,12 @@ import { SrsRedisService } from './srs-redis.service';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DEFAULT_DUE_LIMIT = 30;
+const MAX_DUE_QUEUE_FETCH = 200;
 const DEFAULT_DAILY_NEW_CARDS = 15;
 const DEFAULT_TIMEZONE = 'Asia/Ho_Chi_Minh';
 const MAX_SINGLE_CARD_STUDY_SECONDS = 300;
+const PREMATURE_REVIEW_GRACE_MS = 60_000;
+const IDEMPOTENCY_LOCK_TTL_SECONDS = 30;
 
 export interface SerializedSrsDeck {
   id: string;
@@ -872,7 +875,10 @@ export class SrsService {
 
   async getDueQueue(userId: string, query: GetDueCardsQueryDto) {
     const now = new Date();
-    const limit = query.limit ?? DEFAULT_DUE_LIMIT;
+    const limit = Math.min(
+      MAX_DUE_QUEUE_FETCH,
+      Math.max(1, query.limit ?? DEFAULT_DUE_LIMIT),
+    );
 
     if (query.deckId) {
       const deck = await this.prisma.srsDeck.findFirst({
@@ -901,12 +907,33 @@ export class SrsService {
         : {}),
     };
 
-    const [newReviewedToday, learningAndRelearningCards, reviewCards] = await Promise.all([
+    const [
+      newReviewedToday,
+      dueStateCounts,
+      totalNewAvailable,
+      learningAndRelearningCards,
+      reviewCards,
+    ] = await Promise.all([
       this.prisma.srsReviewLog.count({
         where: {
           userId,
           stateBefore: 0,
           reviewedAt: { gte: startOfTodayUtc },
+        },
+      }),
+      this.prisma.srsCard.groupBy({
+        by: ['state'],
+        where: {
+          ...baseWhere,
+          state: { in: [1, 2, 3] },
+          due: { lte: now },
+        },
+        _count: { _all: true },
+      }),
+      this.prisma.srsCard.count({
+        where: {
+          ...baseWhere,
+          state: 0,
         },
       }),
       this.prisma.srsCard.findMany({
@@ -916,6 +943,7 @@ export class SrsService {
           due: { lte: now },
         },
         orderBy: { due: 'asc' },
+        take: MAX_DUE_QUEUE_FETCH,
         include: { deck: { select: { requestRetention: true } } },
       }),
       this.prisma.srsCard.findMany({
@@ -925,14 +953,14 @@ export class SrsService {
           due: { lte: now },
         },
         orderBy: { due: 'asc' },
+        take: MAX_DUE_QUEUE_FETCH,
         include: { deck: { select: { requestRetention: true } } },
       }),
     ]);
 
     const globalNewRemainingToday = Math.max(0, dailyNewCards - newReviewedToday);
-    const effectiveNewTake = query.ignoreNewLimit
-      ? limit
-      : globalNewRemainingToday;
+    const newAllowance = query.ignoreNewLimit ? limit : globalNewRemainingToday;
+    const effectiveNewTake = Math.min(MAX_DUE_QUEUE_FETCH, newAllowance);
 
     const newCards =
       effectiveNewTake > 0
@@ -947,8 +975,20 @@ export class SrsService {
           })
         : [];
 
+    let learningCount = 0;
+    let reviewCount = 0;
+    let relearningCount = 0;
+    for (const row of dueStateCounts) {
+      if (row.state === 1) learningCount = row._count._all;
+      else if (row.state === 2) reviewCount = row._count._all;
+      else if (row.state === 3) relearningCount = row._count._all;
+    }
+
+    const newCount = Math.min(totalNewAvailable, newAllowance);
+    const totalDue = learningCount + relearningCount + reviewCount + newCount;
+
     const newRemainingToday = query.ignoreNewLimit
-      ? Math.max(globalNewRemainingToday, newCards.length)
+      ? Math.max(globalNewRemainingToday, newCount)
       : globalNewRemainingToday;
 
     // Priority order: due Learning/Relearning -> due Review -> capped New
@@ -961,11 +1001,6 @@ export class SrsService {
       return serializeCard(card, previews);
     });
 
-    const learningCount = learningAndRelearningCards.filter((c) => c.state === 1).length;
-    const relearningCount = learningAndRelearningCards.filter((c) => c.state === 3).length;
-    const reviewCount = reviewCards.length;
-    const newCount = newCards.length;
-
     return {
       cards,
       counts: {
@@ -976,7 +1011,7 @@ export class SrsService {
         new: newCount,
       },
       summary: {
-        totalDue: combined.length,
+        totalDue,
         newRemainingToday,
         learningCount: learningCount + relearningCount,
         reviewCount,
@@ -1081,6 +1116,8 @@ export class SrsService {
     }
 
     const normalizedIdemKey = idempotencyKey?.trim();
+    let lockKey: string | null = null;
+
     if (normalizedIdemKey) {
       const cached = await this.redis.getIdempotent<ReviewResponsePayload>(
         userId,
@@ -1089,214 +1126,298 @@ export class SrsService {
       if (cached) {
         return cached;
       }
-    }
 
-    const cardWithDeck = await this.prisma.srsCard.findFirst({
-      where: { id: cardId, userId },
-      include: {
-        deck: { select: { requestRetention: true } },
-      },
-    });
-
-    if (!cardWithDeck) {
-      throw new ApiException(
-        'SRS_001',
-        'Không tìm thấy thẻ hoặc thẻ không thuộc người dùng',
-        HttpStatus.NOT_FOUND,
+      const candidateLockKey = this.redis.buildIdempotencyLockKey(
+        userId,
+        normalizedIdemKey,
       );
+      const acquired = await this.redis.acquireIdempotencyLock(
+        candidateLockKey,
+        IDEMPOTENCY_LOCK_TTL_SECONDS,
+      );
+
+      if (!acquired) {
+        // Brief check in case the in-flight request just finished and cached its response
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 120));
+          const settled = await this.redis.getIdempotent<ReviewResponsePayload>(
+            userId,
+            normalizedIdemKey,
+          );
+          if (settled) {
+            return settled;
+          }
+        }
+        throw new ApiException(
+          'SRS_REVIEW_IN_PROGRESS',
+          'Yêu cầu ôn tập thẻ này đang được xử lý, vui lòng thử lại sau giây lát',
+          HttpStatus.CONFLICT,
+        );
+      }
+
+      lockKey = candidateLockKey;
+
+      // Re-check cache once lock is acquired in case another request completed just before lock acquisition
+      const cachedAfterLock = await this.redis.getIdempotent<ReviewResponsePayload>(
+        userId,
+        normalizedIdemKey,
+      );
+      if (cachedAfterLock) {
+        await this.redis.releaseIdempotencyLock(lockKey);
+        return cachedAfterLock;
+      }
     }
 
-    const now = new Date();
-    const scheduled = this.fsrsEngine.scheduleReview(
-      cardWithDeck,
-      dto.rating,
-      cardWithDeck.deck.requestRetention,
-      now,
-    );
-
-    const xpEarned = dto.rating >= 2 ? 5 : 2;
     const rawDurationMs = dto.durationMs ?? null;
     const studySeconds = Math.min(
       MAX_SINGLE_CARD_STUDY_SECONDS,
       Math.max(1, Math.round((rawDurationMs ?? 3000) / 1000)),
     );
 
-    const txResult = await this.prisma.$transaction(async (tx) => {
-      // 1. Update SRS card with FSRS-5 state
-      const updatedCard = await tx.srsCard.update({
-        where: { id: cardWithDeck.id },
-        data: {
-          state: scheduled.stateAfter,
-          due: scheduled.due,
-          stability: scheduled.stabilityAfter,
-          difficulty: scheduled.difficultyAfter,
-          elapsedDays: scheduled.elapsedDays,
-          scheduledDays: scheduled.scheduledDays,
-          reps: scheduled.reps,
-          lapses: scheduled.lapses,
-          lastReview: scheduled.lastReview,
-          isLeech: scheduled.isLeech,
-        },
-      });
+    try {
+      const txResult = await this.prisma.$transaction(async (tx) => {
+        // 0. Lock the srs_cards row to prevent concurrent lost updates
+        const lockedRows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+          SELECT id
+          FROM srs_cards
+          WHERE id = ${cardId}::uuid AND user_id = ${userId}::uuid
+          FOR UPDATE
+        `);
 
-      // 2. Append immutable review audit log
-      const reviewLog = await tx.srsReviewLog.create({
-        data: {
-          cardId: cardWithDeck.id,
-          userId,
-          rating: dto.rating,
-          reviewDurationMs: rawDurationMs,
-          stateBefore: scheduled.stateBefore,
-          stateAfter: scheduled.stateAfter,
-          stabilityBefore: scheduled.stabilityBefore,
-          stabilityAfter: scheduled.stabilityAfter,
-          difficultyBefore: scheduled.difficultyBefore,
-          difficultyAfter: scheduled.difficultyAfter,
-          elapsedDays: scheduled.elapsedDays,
-          scheduledDays: scheduled.scheduledDays,
-          reviewedAt: now,
-        },
-      });
+        if (lockedRows.length === 0) {
+          throw new ApiException(
+            'SRS_001',
+            'Không tìm thấy thẻ hoặc thẻ không thuộc người dùng',
+            HttpStatus.NOT_FOUND,
+          );
+        }
 
-      // 3. Load or initialize user profile and compute timezone-aware streak
-      const existingProfile = await tx.userProfile.findUnique({
-        where: { userId },
-      });
-
-      const timezone = existingProfile?.timezone || DEFAULT_TIMEZONE;
-      const todayDate = getLocalDateForDb(timezone, now);
-
-      const streak = computeNextStreak({
-        lastStudyDate: existingProfile?.lastStudyDate ?? null,
-        currentStreak: existingProfile?.currentStreak ?? 0,
-        longestStreak: existingProfile?.longestStreak ?? 0,
-        streakFreezeCount: existingProfile?.streakFreezeCount ?? 1,
-        todayDate,
-      });
-
-      const updatedProfile = existingProfile
-        ? await tx.userProfile.update({
-            where: { userId },
-            data: {
-              totalXp: { increment: xpEarned },
-              currentStreak: streak.currentStreak,
-              longestStreak: streak.longestStreak,
-              streakFreezeCount: streak.streakFreezeCount,
-              lastStudyDate: streak.lastStudyDate,
-            },
-          })
-        : await tx.userProfile.create({
-            data: {
-              userId,
-              displayName: 'Người học KotoFlow',
-              timezone,
-              totalXp: xpEarned,
-              currentStreak: streak.currentStreak,
-              longestStreak: streak.longestStreak,
-              streakFreezeCount: streak.streakFreezeCount,
-              lastStudyDate: streak.lastStudyDate,
-            },
-          });
-
-      // 4. Upsert daily_activity_logs
-      await tx.dailyActivityLog.upsert({
-        where: {
-          userId_activityDate: {
-            userId,
-            activityDate: todayDate,
-          },
-        },
-        create: {
-          userId,
-          activityDate: todayDate,
-          reviewsCount: 1,
-          xpEarned,
-          studySeconds,
-        },
-        update: {
-          reviewsCount: { increment: 1 },
-          xpEarned: { increment: xpEarned },
-          studySeconds: { increment: studySeconds },
-        },
-      });
-
-      // 5. Append immutable XP transaction
-      await tx.xpTransaction.create({
-        data: {
-          userId,
-          sourceType: 'srs',
-          sourceId: reviewLog.id.toString(),
-          xpAmount: xpEarned,
-        },
-      });
-
-      // 6. Increment active srs_reviews daily quests
-      const activeSrsQuests = await tx.questDefinition.findMany({
-        where: {
-          metricType: 'srs_reviews',
-          isActive: true,
-        },
-      });
-
-      for (const quest of activeSrsQuests) {
-        const userQuest = await tx.userDailyQuest.findUnique({
-          where: {
-            userId_questId_questDate: {
-              userId,
-              questId: quest.id,
-              questDate: todayDate,
-            },
+        // Re-read card state inside the transaction after acquiring FOR UPDATE lock
+        const cardWithDeck = await tx.srsCard.findFirst({
+          where: { id: cardId, userId },
+          include: {
+            deck: { select: { requestRetention: true } },
           },
         });
 
-        if (userQuest) {
-          const nextProgress = userQuest.progressCount + 1;
-          await tx.userDailyQuest.update({
-            where: { id: userQuest.id },
-            data: {
-              progressCount: nextProgress,
-              isCompleted: userQuest.isCompleted || nextProgress >= quest.targetCount,
+        if (!cardWithDeck) {
+          throw new ApiException(
+            'SRS_001',
+            'Không tìm thấy thẻ hoặc thẻ không thuộc người dùng',
+            HttpStatus.NOT_FOUND,
+          );
+        }
+
+        const now = new Date();
+        const isSuspendedReview = cardWithDeck.isSuspended;
+        const isPrematureFutureReview =
+          cardWithDeck.reps > 0 &&
+          cardWithDeck.due.getTime() > now.getTime() + PREMATURE_REVIEW_GRACE_MS;
+        const eligibleForXp = !isSuspendedReview && !isPrematureFutureReview;
+        const xpEarned = eligibleForXp ? (dto.rating >= 2 ? 5 : 2) : 0;
+
+        const scheduled = this.fsrsEngine.scheduleReview(
+          cardWithDeck,
+          dto.rating,
+          cardWithDeck.deck.requestRetention,
+          now,
+        );
+
+        // 1. Update SRS card with FSRS-5 state
+        const updatedCard = await tx.srsCard.update({
+          where: { id: cardWithDeck.id },
+          data: {
+            state: scheduled.stateAfter,
+            due: scheduled.due,
+            stability: scheduled.stabilityAfter,
+            difficulty: scheduled.difficultyAfter,
+            elapsedDays: scheduled.elapsedDays,
+            scheduledDays: scheduled.scheduledDays,
+            reps: scheduled.reps,
+            lapses: scheduled.lapses,
+            lastReview: scheduled.lastReview,
+            isLeech: scheduled.isLeech,
+          },
+        });
+
+        // 2. Append immutable review audit log
+        const reviewLog = await tx.srsReviewLog.create({
+          data: {
+            cardId: cardWithDeck.id,
+            userId,
+            rating: dto.rating,
+            reviewDurationMs: rawDurationMs,
+            stateBefore: scheduled.stateBefore,
+            stateAfter: scheduled.stateAfter,
+            stabilityBefore: scheduled.stabilityBefore,
+            stabilityAfter: scheduled.stabilityAfter,
+            difficultyBefore: scheduled.difficultyBefore,
+            difficultyAfter: scheduled.difficultyAfter,
+            elapsedDays: scheduled.elapsedDays,
+            scheduledDays: scheduled.scheduledDays,
+            reviewedAt: now,
+          },
+        });
+
+        // 3. Load user profile; only award XP, streak, and quest progress for eligible reviews
+        const existingProfile = await tx.userProfile.findUnique({
+          where: { userId },
+        });
+
+        let totalXp = existingProfile?.totalXp ?? 0;
+        let streakUpdated = false;
+        let currentStreak = existingProfile?.currentStreak ?? 0;
+
+        if (eligibleForXp) {
+          const timezone = existingProfile?.timezone || DEFAULT_TIMEZONE;
+          const todayDate = getLocalDateForDb(timezone, now);
+
+          const streak = computeNextStreak({
+            lastStudyDate: existingProfile?.lastStudyDate ?? null,
+            currentStreak: existingProfile?.currentStreak ?? 0,
+            longestStreak: existingProfile?.longestStreak ?? 0,
+            streakFreezeCount: existingProfile?.streakFreezeCount ?? 1,
+            todayDate,
+          });
+
+          const updatedProfile = existingProfile
+            ? await tx.userProfile.update({
+                where: { userId },
+                data: {
+                  totalXp: { increment: xpEarned },
+                  currentStreak: streak.currentStreak,
+                  longestStreak: streak.longestStreak,
+                  streakFreezeCount: streak.streakFreezeCount,
+                  lastStudyDate: streak.lastStudyDate,
+                },
+              })
+            : await tx.userProfile.create({
+                data: {
+                  userId,
+                  displayName: 'Người học KotoFlow',
+                  timezone,
+                  totalXp: xpEarned,
+                  currentStreak: streak.currentStreak,
+                  longestStreak: streak.longestStreak,
+                  streakFreezeCount: streak.streakFreezeCount,
+                  lastStudyDate: streak.lastStudyDate,
+                },
+              });
+
+          totalXp = updatedProfile.totalXp;
+          streakUpdated = streak.streakUpdated;
+          currentStreak = streak.currentStreak;
+
+          // 4. Upsert daily_activity_logs
+          await tx.dailyActivityLog.upsert({
+            where: {
+              userId_activityDate: {
+                userId,
+                activityDate: todayDate,
+              },
+            },
+            create: {
+              userId,
+              activityDate: todayDate,
+              reviewsCount: 1,
+              xpEarned,
+              studySeconds,
+            },
+            update: {
+              reviewsCount: { increment: 1 },
+              xpEarned: { increment: xpEarned },
+              studySeconds: { increment: studySeconds },
             },
           });
-        } else {
-          await tx.userDailyQuest.create({
+
+          // 5. Append immutable XP transaction
+          await tx.xpTransaction.create({
             data: {
               userId,
-              questId: quest.id,
-              questDate: todayDate,
-              progressCount: 1,
-              isCompleted: 1 >= quest.targetCount,
+              sourceType: 'srs',
+              sourceId: reviewLog.id.toString(),
+              xpAmount: xpEarned,
             },
           });
+
+          // 6. Increment active srs_reviews daily quests
+          const activeSrsQuests = await tx.questDefinition.findMany({
+            where: {
+              metricType: 'srs_reviews',
+              isActive: true,
+            },
+          });
+
+          for (const quest of activeSrsQuests) {
+            const userQuest = await tx.userDailyQuest.findUnique({
+              where: {
+                userId_questId_questDate: {
+                  userId,
+                  questId: quest.id,
+                  questDate: todayDate,
+                },
+              },
+            });
+
+            if (userQuest) {
+              const nextProgress = userQuest.progressCount + 1;
+              await tx.userDailyQuest.update({
+                where: { id: userQuest.id },
+                data: {
+                  progressCount: nextProgress,
+                  isCompleted: userQuest.isCompleted || nextProgress >= quest.targetCount,
+                },
+              });
+            } else {
+              await tx.userDailyQuest.create({
+                data: {
+                  userId,
+                  questId: quest.id,
+                  questDate: todayDate,
+                  progressCount: 1,
+                  isCompleted: 1 >= quest.targetCount,
+                },
+              });
+            }
+          }
         }
+
+        return {
+          cardId: updatedCard.id,
+          stateAfter: updatedCard.state as SrsCardState,
+          nextDue: updatedCard.due.toISOString(),
+          scheduledDays: updatedCard.scheduledDays,
+          stability: Number(updatedCard.stability.toFixed(4)),
+          difficulty: Number(updatedCard.difficulty.toFixed(4)),
+          reps: updatedCard.reps,
+          lapses: updatedCard.lapses,
+          isLeech: updatedCard.isLeech,
+          gamification: {
+            xpEarned,
+            streakUpdated,
+            currentStreak,
+            totalXp,
+          },
+        };
+      });
+
+      if (txResult.gamification.xpEarned > 0) {
+        await this.gamificationService.incrementWeeklyXp(
+          userId,
+          txResult.gamification.xpEarned,
+        );
       }
 
-      return {
-        cardId: updatedCard.id,
-        stateAfter: updatedCard.state as SrsCardState,
-        nextDue: updatedCard.due.toISOString(),
-        scheduledDays: updatedCard.scheduledDays,
-        stability: Number(updatedCard.stability.toFixed(4)),
-        difficulty: Number(updatedCard.difficulty.toFixed(4)),
-        reps: updatedCard.reps,
-        lapses: updatedCard.lapses,
-        isLeech: updatedCard.isLeech,
-        gamification: {
-          xpEarned,
-          streakUpdated: streak.streakUpdated,
-          currentStreak: streak.currentStreak,
-          totalXp: updatedProfile.totalXp,
-        },
-      };
-    });
+      if (normalizedIdemKey) {
+        await this.redis.setIdempotent(userId, normalizedIdemKey, txResult);
+      }
 
-    await this.gamificationService.incrementWeeklyXp(userId, xpEarned);
-
-    if (normalizedIdemKey) {
-      await this.redis.setIdempotent(userId, normalizedIdemKey, txResult);
+      return txResult;
+    } finally {
+      if (lockKey) {
+        await this.redis.releaseIdempotencyLock(lockKey);
+      }
     }
-
-    return txResult;
   }
 
   async listCards(userId: string, query: ListCardsQueryDto) {

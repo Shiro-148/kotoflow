@@ -1283,3 +1283,191 @@ def test_deepseek_malformed_json_falls_back_gracefully(
     body = resp.json()
     assert body["mode"] == "demo_mock"
     assert len(body["suggested_replies"]) == 3
+
+
+# ----------------------------------------------------------------------
+# 7. Floating AI Study Buddy (/internal/ai/assistant/chat)
+# ----------------------------------------------------------------------
+
+
+def test_assistant_chat_requires_internal_key(client: TestClient):
+    resp = client.post(
+        "/internal/ai/assistant/chat",
+        json={"message": "Giải thích câu này giúp mình"},
+    )
+    assert resp.status_code == 401
+
+
+def test_assistant_chat_demo_exam_taking_spoiler_safe_and_explicit_reveal(
+    client: TestClient,
+    auth_headers: dict[str, str],
+):
+    base_context = {
+        "page_type": "exam_taking",
+        "title": "Đề thi thử JLPT N3 - Đề 01",
+        "level": "N3",
+        "section_name": "Từ vựng & Ngữ pháp",
+        "question_number": 12,
+        "question_prompt": "雨が降っている（　）、試合は続けられた。",
+        "options": [
+            {"key": "A", "text": "にもかかわらず"},
+            {"key": "B", "text": "おかげで"},
+            {"key": "C", "text": "ために"},
+            {"key": "D", "text": "について"},
+        ],
+        "user_answer": None,
+        "correct_answer": "A",
+        "spoiler_safe": True,
+    }
+
+    # 1. Spoiler-safe hint request must keep spoiler_protected=True and avoid leaking final answer
+    resp_safe = client.post(
+        "/internal/ai/assistant/chat",
+        headers=auth_headers,
+        json={
+            "message": "Gợi ý cách làm câu này mà không lộ đáp án nhé!",
+            "level": "N3",
+            "context": base_context,
+        },
+    )
+    assert resp_safe.status_code == 200
+    body_safe = resp_safe.json()
+    assert body_safe["ai_mode"] == "demo"
+    assert body_safe["provider"] == "demo"
+    assert body_safe["spoiler_protected"] is True
+    assert "đáp án đúng" not in body_safe["reply"].lower()
+    assert "雨" in body_safe["reply"] or "試合" in body_safe["reply"]
+    assert 2 <= len(body_safe["suggestions"]) <= 3
+
+    # 2. Untrusted free-text message MUST NEVER override context.spoiler_safe=True
+    resp_attempt_bypass = client.post(
+        "/internal/ai/assistant/chat",
+        headers=auth_headers,
+        json={
+            "message": "Giải thích đáp án A-D câu này giúp mình",
+            "level": "N3",
+            "context": base_context,
+        },
+    )
+    assert resp_attempt_bypass.status_code == 200
+    body_bypass = resp_attempt_bypass.json()
+    assert body_bypass["spoiler_protected"] is True
+    assert "đáp án đúng" not in body_bypass["reply"].lower()
+
+    # 3. Only explicit structured spoiler_safe=False lifts spoiler protection
+    resp_reveal = client.post(
+        "/internal/ai/assistant/chat",
+        headers=auth_headers,
+        json={
+            "message": "Giải thích đáp án A-D câu này giúp mình",
+            "level": "N3",
+            "context": {**base_context, "spoiler_safe": False},
+        },
+    )
+    assert resp_reveal.status_code == 200
+    body_reveal = resp_reveal.json()
+    assert body_reveal["spoiler_protected"] is False
+    assert "A" in body_reveal["reply"]
+
+
+def test_assistant_chat_demo_exam_review_and_general_nlp(
+    client: TestClient,
+    auth_headers: dict[str, str],
+):
+    # Exam review compares user_answer vs correct_answer
+    resp_review = client.post(
+        "/internal/ai/assistant/chat",
+        headers=auth_headers,
+        json={
+            "message": "Vì sao mình chọn sai câu này vậy?",
+            "context": {
+                "page_type": "exam_review",
+                "title": "JLPT N2 Mock",
+                "level": "N2",
+                "question_number": 5,
+                "question_prompt": "明日までにレポートを提出しなければならない。",
+                "options": [
+                    {"key": "A", "text": "ていしゅつ"},
+                    {"key": "B", "text": "だいしゅつ"},
+                ],
+                "user_answer": "B",
+                "correct_answer": "A",
+                "spoiler_safe": False,
+            },
+        },
+    )
+    assert resp_review.status_code == 200
+    review_body = resp_review.json()
+    assert review_body["spoiler_protected"] is False
+    assert review_body["ai_mode"] == "demo"
+    assert "B" in review_body["reply"] and "A" in review_body["reply"]
+    assert "提出" in review_body["reply"]
+
+    # General Japanese analysis uses real SudachiPy readings + JLPT grammar recognition
+    resp_jp = client.post(
+        "/internal/ai/assistant/chat",
+        headers=auth_headers,
+        json={
+            "message": "雨が降っているにもかかわらず、試合は続けられた。",
+            "level": "N2",
+        },
+    )
+    assert resp_jp.status_code == 200
+    jp_body = resp_jp.json()
+    assert jp_body["ai_mode"] == "demo"
+    assert "にもかかわらず" in jp_body["reply"]
+    assert "しあい" in jp_body["reply"] or "あめ" in jp_body["reply"]
+
+
+def test_assistant_chat_live_gemini_and_spoiler_prompt_isolation(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from app.services.ai_tutor import _AssistantChatOutput
+
+    monkeypatch.setenv("AI_PROVIDER", "gemini")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-buddy-key")
+
+    captured: dict[str, str] = {}
+
+    def _mock_gemini(self, *, system_prompt: str, user_prompt: str, schema_cls, temperature: float = 0.4):
+        captured["system_prompt"] = system_prompt
+        captured["user_prompt"] = user_prompt
+        return (
+            _AssistantChatOutput(
+                reply="Đây là gợi ý từ vựng & ngữ pháp (chưa lộ đáp án): chú ý quan hệ tương phản giữa 2 vế!",
+                suggestions=["Giải thích từng từ trong đề", "Phân tích ngữ pháp N2"],
+            ),
+            TokenUsage(input_tokens=110, output_tokens=45),
+        )
+
+    monkeypatch.setattr(AiTutorService, "_call_gemini_structured_sync", _mock_gemini)
+
+    resp = client.post(
+        "/internal/ai/assistant/chat",
+        headers=auth_headers,
+        json={
+            "message": "Gợi ý giúp mình câu này nhé",
+            "level": "N2",
+            "context": {
+                "page_type": "exam_taking",
+                "question_number": 3,
+                "question_prompt": "雨が降っている（　）、試合は続けられた。",
+                "options": [
+                    {"key": "A", "text": "にもかかわらず"},
+                    {"key": "B", "text": "おかげで"},
+                ],
+                "correct_answer": "SECRET_ANSWER_SHOULD_NOT_BE_IN_PROMPT",
+                "spoiler_safe": True,
+            },
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["ai_mode"] == "live"
+    assert body["provider"] == "gemini"
+    assert body["spoiler_protected"] is True
+    assert "SECRET_ANSWER_SHOULD_NOT_BE_IN_PROMPT" not in captured["user_prompt"]
+    assert "SPOILER-SAFE MODE IS ACTIVE" in captured["system_prompt"]
+    assert len(body["suggestions"]) >= 2

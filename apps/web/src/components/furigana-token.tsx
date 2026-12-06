@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { memo, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   BookOpen,
@@ -164,10 +164,10 @@ function FuriganaTokenInner({
         }
       }}
       title={token.reading ? `${token.lemma} (${token.reading})` : token.lemma}
-      className={`inline cursor-pointer rounded-[4px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1E293B] ${
+      className={`inline cursor-pointer rounded-[4px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1E293B] dark:focus-visible:ring-[#FACC15] ${
         isSelected
-          ? 'bg-[#FACC15] text-[#1E293B] ring-1 ring-[#1E293B]'
-          : 'hover:bg-[#FEF3C7] hover:underline hover:decoration-[#92400E]/60 hover:decoration-dashed hover:underline-offset-4'
+          ? 'bg-[#FACC15] text-[#1E293B] ring-1 ring-[#1E293B] dark:ring-[#FACC15] dark:[&_rt]:text-[#78350F]'
+          : 'hover:bg-[#FEF3C7] hover:underline hover:decoration-[#92400E]/60 hover:decoration-dashed hover:underline-offset-4 dark:hover:bg-amber-500/25 dark:hover:decoration-amber-400/70'
       }`}
     >
       {renderedSegments}
@@ -218,6 +218,16 @@ function ReadingWordLookupPanelInner({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const lemma = selected?.token.lemma || selected?.token.surface || '';
+
+  useEffect(() => {
+    setSelectedKanjiChar(null);
+    setStatusMessage(null);
+  }, [
+    selected?.token.lemma,
+    selected?.token.surface,
+    selected?.sentenceText,
+    selected?.sentenceIndex,
+  ]);
 
   const lookupQuery = useQuery({
     queryKey: ['dictionary', 'lookup', lemma],
@@ -300,21 +310,21 @@ function ReadingWordLookupPanelInner({
 
   if (!selected) {
     return (
-      <div className="rounded-2xl border-[1.5px] border-[#1E293B] bg-white p-5 shadow-[2px_2px_0_#1E293B]">
-        <div className="flex items-center gap-2 border-b border-[#EFE8D5] pb-3">
-          <BookOpen className="h-4.5 w-4.5 text-[#92400E]" />
-          <h2 className="text-sm font-extrabold uppercase tracking-wider text-[#1E293B]">
+      <div className="rounded-2xl border-[1.5px] border-[#1E293B] bg-white p-5 shadow-[2px_2px_0_#1E293B] dark:border-[#5C5349] dark:bg-[#1D1A17] dark:shadow-[2px_2px_0_#070605]">
+        <div className="flex items-center gap-2 border-b border-[#EFE8D5] pb-3 dark:border-[#36302A]">
+          <BookOpen className="h-4.5 w-4.5 text-[#92400E] dark:text-amber-400" />
+          <h2 className="text-sm font-extrabold uppercase tracking-wider text-[#1E293B] dark:text-[#F3EFE6]">
             Tra từ &amp; Ngữ cảnh
           </h2>
         </div>
         <div className="py-8 text-center">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border-[1.5px] border-dashed border-[#1E293B]/35 bg-[#FCF9F0] text-2xl font-extrabold text-[#A8A29E]">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border-[1.5px] border-dashed border-[#1E293B]/35 bg-[#FCF9F0] text-2xl font-extrabold text-[#A8A29E] dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#8E867B]">
             辞
           </div>
-          <p className="mt-3 text-sm font-extrabold text-[#1E293B]">
+          <p className="mt-3 text-sm font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
             Bấm vào bất kỳ từ tiếng Nhật nào
           </p>
-          <p className="mt-1 text-xs leading-relaxed text-[#57534E]">
+          <p className="mt-1 text-xs leading-relaxed text-[#57534E] dark:text-[#B5AEA4]">
             Xem nghĩa tiếng Việt, cách đọc, phân tích từng chữ Kanji và lưu từ kèm câu ngữ cảnh vào FSRS-5 chỉ với 1 chạm.
           </p>
         </div>
@@ -371,18 +381,18 @@ function ReadingWordLookupPanelInner({
   }
 
   return (
-    <div className="rounded-2xl border-[1.5px] border-[#1E293B] bg-white p-5 shadow-[2px_2px_0_#1E293B]">
+    <div className="rounded-2xl border-[1.5px] border-[#1E293B] bg-white p-5 shadow-[2px_2px_0_#1E293B] dark:border-[#5C5349] dark:bg-[#1D1A17] dark:shadow-[2px_2px_0_#070605]">
       {/* Header */}
-      <div className="flex items-center justify-between gap-2 border-b border-[#EFE8D5] pb-3">
-        <h2 className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-wider text-[#1E293B]">
-          <BookOpen className="h-4 w-4 text-[#92400E]" />
+      <div className="flex items-center justify-between gap-2 border-b border-[#EFE8D5] pb-3 dark:border-[#36302A]">
+        <h2 className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-wider text-[#1E293B] dark:text-[#F3EFE6]">
+          <BookOpen className="h-4 w-4 text-[#92400E] dark:text-amber-400" />
           Tra từ &amp; Ngữ cảnh
         </h2>
         {onClose && (
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1 text-[#57534E] hover:bg-[#FCF9F0] hover:text-[#1E293B]"
+            className="rounded-lg p-1 text-[#57534E] hover:bg-[#FCF9F0] hover:text-[#1E293B] dark:text-[#B5AEA4] dark:hover:bg-[#2F2A24] dark:hover:text-[#F3EFE6]"
             aria-label="Đóng bảng tra từ"
           >
             <X className="h-4 w-4" />
@@ -395,15 +405,20 @@ function ReadingWordLookupPanelInner({
         <div className="flex items-start justify-between gap-2">
           <div>
             <div className="flex flex-wrap items-baseline gap-2">
-              <span className="text-2xl font-extrabold text-[#1E293B]">{displayLemma}</span>
+              <span className="text-2xl font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
+                {displayLemma}
+              </span>
               {displayReading && displayReading !== displayLemma && (
-                <span className="text-sm font-bold text-[#92400E]">({displayReading})</span>
+                <span className="text-sm font-bold text-[#92400E] dark:text-amber-300">
+                  ({displayReading})
+                </span>
               )}
               <JlptBadge level={displayLevel} />
             </div>
             {selected.token.surface !== displayLemma && (
-              <p className="mt-0.5 text-xs font-semibold text-[#57534E]">
-                Dạng trong câu: <span className="text-[#1E293B]">{selected.token.surface}</span>
+              <p className="mt-0.5 text-xs font-semibold text-[#57534E] dark:text-[#B5AEA4]">
+                Dạng trong câu:{' '}
+                <span className="text-[#1E293B] dark:text-[#F3EFE6]">{selected.token.surface}</span>
               </p>
             )}
           </div>
@@ -412,7 +427,7 @@ function ReadingWordLookupPanelInner({
             type="button"
             onClick={() => speakJapanese(displayLemma)}
             title="Phát âm từ này"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#1E293B] bg-[#FCF9F0] text-[#1E293B] hover:bg-[#FACC15]"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#1E293B] bg-[#FCF9F0] text-[#1E293B] hover:bg-[#FACC15] dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:hover:bg-[#FACC15] dark:hover:text-[#1E293B]"
           >
             <Volume2 className="h-4 w-4" />
           </button>
@@ -424,7 +439,7 @@ function ReadingWordLookupPanelInner({
             {posList.map((pos) => (
               <span
                 key={pos}
-                className="rounded-md border border-[#E7E0CC] bg-[#FCF9F0] px-2 py-0.5 text-[11px] font-bold text-[#57534E]"
+                className="rounded-md border border-[#E7E0CC] bg-[#FCF9F0] px-2 py-0.5 text-[11px] font-bold text-[#57534E] dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#B5AEA4]"
               >
                 {pos}
               </span>
@@ -434,28 +449,28 @@ function ReadingWordLookupPanelInner({
 
         {/* Dictionary Lookup Body */}
         {lookupQuery.isLoading ? (
-          <div className="mt-4 flex items-center gap-2 rounded-xl border border-[#E7E0CC] bg-[#FCF9F0] px-3.5 py-4 text-xs font-semibold text-[#57534E]">
-            <Loader2 className="h-4 w-4 animate-spin text-[#92400E]" />
+          <div className="mt-4 flex items-center gap-2 rounded-xl border border-[#E7E0CC] bg-[#FCF9F0] px-3.5 py-4 text-xs font-semibold text-[#57534E] dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#B5AEA4]">
+            <Loader2 className="h-4 w-4 animate-spin text-[#92400E] dark:text-amber-400" />
             Đang tra từ điển JMdict...
           </div>
         ) : (
           <div className="mt-3.5 space-y-3">
-            <div className="rounded-xl border border-[#E7E0CC] bg-[#FCF9F0] p-3.5">
-              <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#57534E]">
+            <div className="rounded-xl border border-[#E7E0CC] bg-[#FCF9F0] p-3.5 dark:border-[#36302A] dark:bg-[#26221E]">
+              <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#57534E] dark:text-[#B5AEA4]">
                 Nghĩa tiếng Việt
               </div>
               {meaningsVi.length > 0 ? (
-                <ul className="mt-1 list-disc space-y-0.5 pl-4 text-sm font-bold text-[#1E293B]">
+                <ul className="mt-1 list-disc space-y-0.5 pl-4 text-sm font-bold text-[#1E293B] dark:text-[#F3EFE6]">
                   {meaningsVi.map((m, i) => (
                     <li key={i}>{m}</li>
                   ))}
                 </ul>
               ) : (
-                <p className="mt-1 text-xs font-semibold text-[#57534E]">
+                <p className="mt-1 text-xs font-semibold text-[#57534E] dark:text-[#B5AEA4]">
                   Chưa có mục từ chi tiết cho &quot;{displayLemma}&quot; trong từ điển mẫu. Bạn vẫn có thể lưu vào SRS hoặc tra thêm tại{' '}
                   <Link
                     href={`/dictionary?q=${encodeURIComponent(displayLemma)}`}
-                    className="font-bold text-[#92400E] underline"
+                    className="font-bold text-[#92400E] underline dark:text-amber-300"
                   >
                     Từ điển
                   </Link>
@@ -464,7 +479,7 @@ function ReadingWordLookupPanelInner({
               )}
 
               {meaningsEn.length > 0 && (
-                <p className="mt-2 border-t border-[#EFE8D5] pt-2 text-xs text-[#57534E]">
+                <p className="mt-2 border-t border-[#EFE8D5] pt-2 text-xs text-[#57534E] dark:border-[#36302A] dark:text-[#B5AEA4]">
                   <span className="font-bold">EN:</span> {meaningsEn.join(', ')}
                 </p>
               )}
@@ -473,8 +488,8 @@ function ReadingWordLookupPanelInner({
             {/* Kanji Breakdown */}
             {(componentKanji.length > 0 || fallbackKanjiChars.length > 0) && (
               <div>
-                <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#57534E]">
-                  <Languages className="h-3.5 w-3.5 text-[#92400E]" />
+                <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#57534E] dark:text-[#B5AEA4]">
+                  <Languages className="h-3.5 w-3.5 text-[#92400E] dark:text-amber-400" />
                   Phân tích Kanji (bấm để xem)
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -491,15 +506,21 @@ function ReadingWordLookupPanelInner({
                         key={item.char}
                         type="button"
                         onClick={() => setSelectedKanjiChar(active ? null : item.char)}
-                        className={`inline-flex items-center gap-1.5 rounded-lg border-[1.25px] border-[#1E293B] px-2.5 py-1 text-xs font-extrabold transition-[background-color,color,border-color] duration-150 ${
+                        className={`group inline-flex items-center gap-1.5 rounded-lg border-[1.25px] border-[#1E293B] px-2.5 py-1 text-xs font-extrabold transition-[background-color,color,border-color] duration-150 ${
                           active
-                            ? 'bg-[#1E293B] text-[#FACC15]'
-                            : 'bg-[#FEF6D8] text-[#1E293B] hover:bg-[#FACC15]'
+                            ? 'bg-[#1E293B] text-[#FACC15] dark:border-[#FACC15] dark:bg-[#FACC15] dark:text-[#1E293B]'
+                            : 'bg-[#FEF6D8] text-[#1E293B] hover:bg-[#FACC15] dark:border-[#5C5349] dark:bg-[#2D2516] dark:text-[#F3EFE6] dark:hover:bg-[#FACC15] dark:hover:text-[#1E293B]'
                         }`}
                       >
                         <span className="text-sm">{item.char}</span>
                         {item.hanViet && (
-                          <span className={active ? 'text-white/90' : 'text-[#92400E]'}>
+                          <span
+                            className={
+                              active
+                                ? 'text-white/90 dark:text-[#1E293B]/80'
+                                : 'text-[#92400E] dark:text-amber-300 dark:group-hover:text-[#1E293B]'
+                            }
+                          >
                             ({item.hanViet})
                           </span>
                         )}
@@ -510,9 +531,9 @@ function ReadingWordLookupPanelInner({
 
                 {/* Selected Kanji mini-detail */}
                 {selectedKanjiChar && (
-                  <div className="mt-2.5 rounded-xl border border-[#1E293B]/30 bg-[#FEF9E7] p-3 text-xs">
+                  <div className="mt-2.5 rounded-xl border border-[#1E293B]/30 bg-[#FEF9E7] p-3 text-xs dark:border-[#5C5349] dark:bg-[#2D2516]">
                     {kanjiDetailQuery.isLoading && !activeKanjiInline ? (
-                      <div className="flex items-center gap-2 text-[#57534E]">
+                      <div className="flex items-center gap-2 text-[#57534E] dark:text-[#B5AEA4]">
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
                         Đang tải Hán tự {selectedKanjiChar}...
                       </div>
@@ -520,22 +541,24 @@ function ReadingWordLookupPanelInner({
                       <div className="space-y-1">
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2">
-                            <span className="text-lg font-extrabold text-[#1E293B]">
+                            <span className="text-lg font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
                               {activeKanjiInline.character}
                             </span>
                             {activeKanjiInline.hanViet && (
-                              <span className="font-extrabold uppercase text-[#DC2626]">
+                              <span className="font-extrabold uppercase text-[#DC2626] dark:text-red-400">
                                 {activeKanjiInline.hanViet}
                               </span>
                             )}
                             <JlptBadge level={activeKanjiInline.jlptLevel} />
                           </div>
-                          <span className="text-[11px] font-bold text-[#57534E]">
+                          <span className="text-[11px] font-bold text-[#57534E] dark:text-[#B5AEA4]">
                             {activeKanjiInline.strokeCount} nét
                           </span>
                         </div>
-                        <p className="font-bold text-[#1E293B]">{activeKanjiInline.meaningVi}</p>
-                        <div className="text-[11px] text-[#57534E]">
+                        <p className="font-bold text-[#1E293B] dark:text-[#F3EFE6]">
+                          {activeKanjiInline.meaningVi}
+                        </p>
+                        <div className="text-[11px] text-[#57534E] dark:text-[#B5AEA4]">
                           <span className="font-bold">On:</span>{' '}
                           {activeKanjiInline.onyomi?.join('、') || '—'} ·{' '}
                           <span className="font-bold">Kun:</span>{' '}
@@ -543,8 +566,12 @@ function ReadingWordLookupPanelInner({
                         </div>
                       </div>
                     ) : (
-                      <p className="text-[#57534E]">
-                        Chưa có dữ liệu chi tiết cho Hán tự <strong>{selectedKanjiChar}</strong>.
+                      <p className="text-[#57534E] dark:text-[#B5AEA4]">
+                        Chưa có dữ liệu chi tiết cho Hán tự{' '}
+                        <strong className="text-[#1E293B] dark:text-[#F3EFE6]">
+                          {selectedKanjiChar}
+                        </strong>
+                        .
                       </p>
                     )}
                   </div>
@@ -554,11 +581,11 @@ function ReadingWordLookupPanelInner({
 
             {/* Context sentence preview */}
             {selected.sentenceText && (
-              <div className="rounded-xl border border-[#E7E0CC] bg-[#FBF2D5]/55 px-3 py-2.5">
-                <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#92400E]">
+              <div className="rounded-xl border border-[#E7E0CC] bg-[#FBF2D5]/55 px-3 py-2.5 dark:border-[#36302A] dark:bg-[#26221E]">
+                <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#92400E] dark:text-amber-300">
                   Câu ngữ cảnh sẽ lưu vào thẻ SRS
                 </div>
-                <p className="mt-1 text-xs font-semibold leading-relaxed text-[#1E293B]">
+                <p className="mt-1 text-xs font-semibold leading-relaxed text-[#1E293B] dark:text-[#F3EFE6]">
                   {selected.sentenceText}
                 </p>
               </div>
@@ -569,10 +596,10 @@ function ReadingWordLookupPanelInner({
               type="button"
               onClick={handleSaveCard}
               disabled={saveSrsMutation.isPending}
-              className={`flex w-full items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-4 py-2.5 text-xs font-extrabold transition-[background-color,color,transform] duration-150 ${
+              className={`flex w-full items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-4 py-2.5 text-xs font-extrabold transition-[background-color,color,transform] duration-150 dark:border-[#5C5349] ${
                 savedState
-                  ? 'bg-[#D1FAE5] text-[#065F46]'
-                  : 'bg-[#FACC15] text-[#1E293B] shadow-[2px_2px_0_#1E293B] hover:bg-[#FDE047]'
+                  ? 'bg-[#D1FAE5] text-[#065F46] dark:border-emerald-700/60 dark:bg-emerald-950/50 dark:text-emerald-300'
+                  : 'bg-[#FACC15] text-[#1E293B] shadow-[2px_2px_0_#1E293B] hover:bg-[#FDE047] dark:shadow-[2px_2px_0_#070605]'
               }`}
             >
               {saveSrsMutation.isPending ? (
@@ -592,12 +619,15 @@ function ReadingWordLookupPanelInner({
             </button>
 
             {statusMessage && (
-              <div className="flex items-start gap-1.5 rounded-lg border border-[#1E293B]/20 bg-[#FCF9F0] px-3 py-2 text-xs font-semibold text-[#065F46]">
-                <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#B45309]" />
+              <div className="flex items-start gap-1.5 rounded-lg border border-[#1E293B]/20 bg-[#FCF9F0] px-3 py-2 text-xs font-semibold text-[#065F46] dark:border-[#36302A] dark:bg-[#26221E] dark:text-emerald-300">
+                <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#B45309] dark:text-amber-400" />
                 <span>
                   {statusMessage}{' '}
                   {!isAuthenticated && (
-                    <Link href="/login" className="font-extrabold text-[#1E293B] underline">
+                    <Link
+                      href="/login"
+                      className="font-extrabold text-[#1E293B] underline dark:text-[#F3EFE6]"
+                    >
                       Đăng nhập
                     </Link>
                   )}

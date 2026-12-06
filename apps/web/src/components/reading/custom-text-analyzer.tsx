@@ -73,9 +73,9 @@ const AnalyzedSentenceRow = memo(function AnalyzedSentenceRow({
   );
 
   return (
-    <div className="kf-cv-row jp-furigana break-words rounded-xl border border-[#EFE8D5] bg-[#FCF9F0]/60 px-3 py-2.5 text-base font-medium text-[#1E293B] sm:px-4 sm:py-3 sm:text-lg">
+    <div className="kf-cv-row jp-furigana break-words rounded-xl border border-[#EFE8D5] bg-[#FCF9F0]/60 px-3 py-2.5 text-base font-medium text-[#1E293B] sm:px-4 sm:py-3 sm:text-lg dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#F3EFE6]">
       {sentence.speaker && (
-        <span className="mr-2 rounded-md border border-[#1E293B]/40 bg-[#FBF2D5] px-2 py-0.5 text-xs font-extrabold text-[#92400E]">
+        <span className="mr-2 rounded-md border border-[#1E293B]/40 bg-[#FBF2D5] px-2 py-0.5 text-xs font-extrabold text-[#92400E] dark:border-[#5C5349] dark:bg-[#2D2516] dark:text-amber-300">
           {sentence.speaker}
         </span>
       )}
@@ -169,18 +169,20 @@ export function CustomTextAnalyzer() {
       <div className="kf-card kf-shadow p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="flex items-center gap-2 text-base font-extrabold text-[#1E293B] sm:text-lg">
-              <Sparkles className="h-5 w-5 shrink-0 text-[#B45309]" />
+            <h2 className="flex items-center gap-2 text-base font-extrabold text-[#1E293B] sm:text-lg dark:text-[#F3EFE6]">
+              <Sparkles className="h-5 w-5 shrink-0 text-[#B45309] dark:text-amber-400" />
               <span>Phân tích văn bản tiếng Nhật tự dán (SudachiPy)</span>
             </h2>
-            <p className="mt-0.5 text-xs text-[#57534E]">
+            <p className="mt-0.5 text-xs text-[#57534E] dark:text-[#B5AEA4]">
               Dán đoạn báo NHK, hội thoại hoặc bài tập tiếng Nhật (tối đa 2.000 ký tự) để tự động gắn Furigana và tra từ 1-click.
             </p>
           </div>
 
           {/* Quick sample fill buttons */}
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] font-bold text-[#57534E]">Điền nhanh:</span>
+            <span className="text-[11px] font-bold text-[#57534E] dark:text-[#B5AEA4]">
+              Điền nhanh:
+            </span>
             {SAMPLE_TEXTS.map((sample) => (
               <button
                 key={sample.label}
@@ -191,7 +193,7 @@ export function CustomTextAnalyzer() {
                   setTargetLevel(sample.level);
                   setAnalyzeError(null);
                 }}
-                className="min-h-[34px] rounded-lg border border-[#1E293B]/40 bg-[#FEF6D8] px-2.5 py-1 text-[11px] font-extrabold text-[#1E293B] hover:bg-[#FACC15] sm:min-h-0"
+                className="min-h-[34px] rounded-lg border border-[#1E293B]/40 bg-[#FEF6D8] px-2.5 py-1 text-[11px] font-extrabold text-[#1E293B] hover:bg-[#FACC15] sm:min-h-0 dark:border-[#5C5349] dark:bg-[#2D2516] dark:text-[#F3EFE6] dark:hover:bg-[#FACC15] dark:hover:text-[#1E293B]"
               >
                 {sample.label}
               </button>
@@ -214,12 +216,14 @@ export function CustomTextAnalyzer() {
               }
             }}
             placeholder="Nhập hoặc dán đoạn văn tiếng Nhật vào đây... (Hỗ trợ bộ gõ IME tiếng Nhật; bấm Ctrl+Enter để phân tích)"
-            className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] p-3.5 text-base leading-relaxed font-medium text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:bg-white focus:ring-2 focus:ring-[#FACC15] sm:p-4 sm:text-sm"
+            className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] p-3.5 text-base leading-relaxed font-medium text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:bg-white focus:ring-2 focus:ring-[#FACC15] sm:p-4 sm:text-sm dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:placeholder:text-[#8E867B] dark:focus:bg-[#1D1A17]"
           />
           <div className="mt-3 flex flex-col gap-3 sm:mt-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
             <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
               <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                <span className="font-bold text-[#57534E]">Cấp độ của bạn:</span>
+                <span className="font-bold text-[#57534E] dark:text-[#B5AEA4]">
+                  Cấp độ của bạn:
+                </span>
                 {TARGET_LEVELS.map((lvl) => (
                   <button
                     key={lvl}
@@ -228,17 +232,17 @@ export function CustomTextAnalyzer() {
                       userTouchedLevelRef.current = true;
                       setTargetLevel(lvl);
                     }}
-                    className={`min-h-[36px] min-w-[38px] rounded-lg border border-[#1E293B] px-2.5 py-1 text-xs font-extrabold sm:min-h-0 sm:min-w-0 ${
+                    className={`min-h-[36px] min-w-[38px] rounded-lg border border-[#1E293B] px-2.5 py-1 text-xs font-extrabold sm:min-h-0 sm:min-w-0 dark:border-[#5C5349] ${
                       targetLevel === lvl
-                        ? 'bg-[#1E293B] text-white'
-                        : 'bg-white text-[#1E293B] hover:bg-[#FBF2D5]'
+                        ? 'bg-[#1E293B] text-white dark:border-[#F3EFE6] dark:bg-[#F3EFE6] dark:text-[#141210]'
+                        : 'bg-white text-[#1E293B] hover:bg-[#FBF2D5] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:hover:bg-[#2F2A24]'
                     }`}
                   >
                     {lvl}
                   </button>
                 ))}
               </div>
-              <span className="text-xs font-bold text-[#57534E]">
+              <span className="text-xs font-bold text-[#57534E] dark:text-[#B5AEA4]">
                 {customText.length} / 2.000 ký tự
               </span>
             </div>
@@ -260,12 +264,12 @@ export function CustomTextAnalyzer() {
         </div>
 
         {analyzeError && (
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border-[1.5px] border-[#DC2626] bg-[#FEE2E2] px-4 py-2.5 text-xs font-bold text-[#991B1B]">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border-[1.5px] border-[#DC2626] bg-[#FEE2E2] px-4 py-2.5 text-xs font-bold text-[#991B1B] dark:border-red-700/60 dark:bg-red-950/50 dark:text-red-300">
             <span className="min-w-0 break-words">{analyzeError}</span>
             {!isAuthenticated && (
               <Link
                 href="/login?next=/reading"
-                className="rounded-lg border border-[#1E293B] bg-white px-3 py-1 text-[#1E293B]"
+                className="rounded-lg border border-[#1E293B] bg-white px-3 py-1 text-[#1E293B] dark:border-[#5C5349] dark:bg-[#1D1A17] dark:text-[#F3EFE6]"
               >
                 Đăng nhập ngay
               </Link>
@@ -277,19 +281,19 @@ export function CustomTextAnalyzer() {
       {/* Interactive Analyzed Result + Lookup Panel */}
       {analyzedResult && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.45fr_1fr]">
-          <div className="min-w-0 rounded-2xl border-[1.5px] border-[#1E293B] bg-white p-4 shadow-[2px_2px_0_#1E293B] sm:p-6">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-[#EFE8D5] pb-3">
+          <div className="min-w-0 rounded-2xl border-[1.5px] border-[#1E293B] bg-white p-4 shadow-[2px_2px_0_#1E293B] sm:p-6 dark:border-[#5C5349] dark:bg-[#1D1A17] dark:shadow-[2px_2px_0_#070605]">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-[#EFE8D5] pb-3 dark:border-[#36302A]">
               <div className="min-w-0">
-                <h3 className="text-sm font-extrabold uppercase tracking-wider text-[#1E293B]">
+                <h3 className="text-sm font-extrabold uppercase tracking-wider text-[#1E293B] dark:text-[#F3EFE6]">
                   Kết quả phân tích tương tác
                 </h3>
-                <p className="text-xs text-[#57534E]">
+                <p className="text-xs text-[#57534E] dark:text-[#B5AEA4]">
                   {analyzedResult.sentences.length} câu ·{' '}
                   {analyzedResult.wordCount ?? analyzedResult.word_count ?? 0} từ · Bấm vào bất kỳ từ nào để tra từ điển &amp; lưu SRS.
                 </p>
               </div>
 
-              <div className="inline-flex max-w-full flex-wrap rounded-xl border border-[#1E293B] bg-[#FCF9F0] p-0.5">
+              <div className="inline-flex max-w-full flex-wrap rounded-xl border border-[#1E293B] bg-[#FCF9F0] p-0.5 dark:border-[#5C5349] dark:bg-[#26221E]">
                 {FURIGANA_OPTIONS.map((opt) => (
                   <button
                     key={opt.value}
@@ -300,8 +304,8 @@ export function CustomTextAnalyzer() {
                     }}
                     className={`min-h-[36px] rounded-lg px-2.5 py-1 text-xs font-extrabold transition-colors duration-150 sm:min-h-0 ${
                       furiganaMode === opt.value
-                        ? 'bg-[#1E293B] text-white'
-                        : 'text-[#57534E] hover:text-[#1E293B]'
+                        ? 'bg-[#1E293B] text-white dark:bg-[#F3EFE6] dark:text-[#141210]'
+                        : 'text-[#57534E] hover:text-[#1E293B] dark:text-[#B5AEA4] dark:hover:text-[#F3EFE6]'
                     }`}
                   >
                     {opt.label}

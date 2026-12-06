@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, ReadingArticle } from '@prisma/client';
+import { getInternalApiKey } from '../auth/auth-secrets';
 import { computeNextStreak, getLocalDateForDb } from '../common/date.util';
 import { ApiException } from '../common/http-exception.filter';
 import { PrismaService } from '../prisma/prisma.service';
@@ -39,7 +40,53 @@ const ARTICLE_COMPLETE_XP_FIRST = 25;
 const ARTICLE_COMPLETE_XP_REPEAT = 5;
 const SHADOWING_MAX_XP_PER_SESSION = 30;
 const SHADOWING_MIN_XP_PER_SESSION = 5;
+const SHADOWING_DAILY_XP_CAP = 150;
+const SHADOWING_MAX_DURATION_SECONDS = 1800;
+const SHADOWING_MAX_SENTENCES_PER_SESSION = 200;
 const NLP_TIMEOUT_MS = 15_000;
+
+interface LazyHydrationResult {
+  article: ReadingArticle;
+  sentences: ReadingSentenceDto[];
+  tokens: ReadingAnalyzedToken[];
+}
+
+function getTimezoneOffsetMs(timezone: string, refDate: Date): number {
+  const tz = timezone || DEFAULT_TIMEZONE;
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(refDate);
+
+    const getPart = (type: string) =>
+      Number(parts.find((p) => p.type === type)?.value ?? 0);
+    const hour = getPart('hour');
+    const localAsUtc = Date.UTC(
+      getPart('year'),
+      getPart('month') - 1,
+      getPart('day'),
+      hour === 24 ? 0 : hour,
+      getPart('minute'),
+      getPart('second'),
+    );
+    return localAsUtc - refDate.getTime();
+  } catch {
+    return 7 * 60 * 60 * 1000;
+  }
+}
+
+function getStartOfLocalDayUtc(timezone: string, now: Date): Date {
+  const localMidnightUtc = getLocalDateForDb(timezone, now);
+  const offsetMs = getTimezoneOffsetMs(timezone, localMidnightUtc);
+  return new Date(localMidnightUtc.getTime() - offsetMs);
+}
 
 interface FastApiRawToken {
   surface?: string;
@@ -70,6 +117,10 @@ interface FastApiAnalyzeResponse {
 @Injectable()
 export class ReadingService {
   private readonly logger = new Logger(ReadingService.name);
+  private readonly hydrationLocks = new Map<
+    string,
+    Promise<LazyHydrationResult | null>
+  >();
 
   constructor(private readonly prisma: PrismaService) {}
 
@@ -78,10 +129,6 @@ export class ReadingService {
       /\/+$/,
       '',
     );
-  }
-
-  private getInternalApiKey(): string {
-    return process.env.INTERNAL_API_KEY || 'dev-internal-shared-secret';
   }
 
   async listArticles(
@@ -268,7 +315,10 @@ export class ReadingService {
       sentences.some((s) => !Array.isArray(s.tokens) || s.tokens.length === 0);
 
     if (needsLazyAnalysis) {
-      const hydrated = await this.tryLazyHydrateArticle(article, sentences);
+      const hydrated = await this.tryLazyHydrateArticleDeduped(
+        article,
+        sentences,
+      );
       if (hydrated) {
         article = hydrated.article;
         sentences = hydrated.sentences;
@@ -359,26 +409,30 @@ export class ReadingService {
     const now = new Date();
 
     return this.prisma.$transaction(async (tx) => {
-      const existingProgress = await tx.userReadingProgress.findUnique({
-        where: { userId_articleId: { userId, articleId } },
-      });
+      // Ensure row exists and acquire row-level lock to prevent concurrent first-completion races
+      await tx.$executeRaw(Prisma.sql`
+        INSERT INTO user_reading_progress (user_id, article_id, status)
+        VALUES (${userId}::uuid, ${articleId}::uuid, 'started')
+        ON CONFLICT (user_id, article_id) DO NOTHING
+      `);
 
+      const lockedRows = await tx.$queryRaw<
+        Array<{ status: string; completed_at: Date | null }>
+      >(Prisma.sql`
+        SELECT status, completed_at
+        FROM user_reading_progress
+        WHERE user_id = ${userId}::uuid AND article_id = ${articleId}::uuid
+        FOR UPDATE
+      `);
+
+      const existingProgress = lockedRows[0] ?? null;
       const alreadyCompleted = existingProgress?.status === 'completed';
-      const xpEarned = alreadyCompleted
-        ? ARTICLE_COMPLETE_XP_REPEAT
-        : ARTICLE_COMPLETE_XP_FIRST;
 
-      const updatedProgress = await tx.userReadingProgress.upsert({
+      const updatedProgress = await tx.userReadingProgress.update({
         where: { userId_articleId: { userId, articleId } },
-        update: {
+        data: {
           status: 'completed',
-          completedAt: existingProgress?.completedAt ?? now,
-        },
-        create: {
-          userId,
-          articleId,
-          status: 'completed',
-          completedAt: now,
+          completedAt: existingProgress?.completed_at ?? now,
         },
       });
 
@@ -393,49 +447,76 @@ export class ReadingService {
         }));
 
       const todayDate = getLocalDateForDb(profile.timezone, now);
-      const streak = computeNextStreak({
-        lastStudyDate: profile.lastStudyDate,
-        currentStreak: profile.currentStreak,
-        longestStreak: profile.longestStreak,
-        streakFreezeCount: profile.streakFreezeCount,
-        todayDate,
-      });
+      let xpEarned = ARTICLE_COMPLETE_XP_FIRST;
+      if (alreadyCompleted) {
+        const startOfTodayUtc = getStartOfLocalDayUtc(profile.timezone, now);
+        const alreadyRewardedToday = await tx.xpTransaction.findFirst({
+          where: {
+            userId,
+            sourceType: 'reading',
+            sourceId: articleId,
+            createdAt: { gte: startOfTodayUtc },
+          },
+          select: { id: true },
+        });
+        xpEarned = alreadyRewardedToday ? 0 : ARTICLE_COMPLETE_XP_REPEAT;
+      }
 
-      const updatedProfile = await tx.userProfile.update({
-        where: { userId },
-        data: {
-          totalXp: { increment: xpEarned },
-          currentStreak: streak.currentStreak,
-          longestStreak: streak.longestStreak,
-          streakFreezeCount: streak.streakFreezeCount,
-          lastStudyDate: streak.lastStudyDate,
-        },
-      });
+      let totalXp = profile.totalXp;
+      let streakUpdated = false;
+      let currentStreak = profile.currentStreak;
+      let longestStreak = profile.longestStreak;
 
-      await tx.dailyActivityLog.upsert({
-        where: {
-          userId_activityDate: { userId, activityDate: todayDate },
-        },
-        update: {
-          articlesRead: alreadyCompleted ? undefined : { increment: 1 },
-          xpEarned: { increment: xpEarned },
-        },
-        create: {
-          userId,
-          activityDate: todayDate,
-          articlesRead: 1,
-          xpEarned,
-        },
-      });
+      if (xpEarned > 0) {
+        const streak = computeNextStreak({
+          lastStudyDate: profile.lastStudyDate,
+          currentStreak: profile.currentStreak,
+          longestStreak: profile.longestStreak,
+          streakFreezeCount: profile.streakFreezeCount,
+          todayDate,
+        });
 
-      await tx.xpTransaction.create({
-        data: {
-          userId,
-          sourceType: 'reading',
-          sourceId: articleId,
-          xpAmount: xpEarned,
-        },
-      });
+        const updatedProfile = await tx.userProfile.update({
+          where: { userId },
+          data: {
+            totalXp: { increment: xpEarned },
+            currentStreak: streak.currentStreak,
+            longestStreak: streak.longestStreak,
+            streakFreezeCount: streak.streakFreezeCount,
+            lastStudyDate: streak.lastStudyDate,
+          },
+        });
+
+        await tx.dailyActivityLog.upsert({
+          where: {
+            userId_activityDate: { userId, activityDate: todayDate },
+          },
+          update: {
+            articlesRead: alreadyCompleted ? undefined : { increment: 1 },
+            xpEarned: { increment: xpEarned },
+          },
+          create: {
+            userId,
+            activityDate: todayDate,
+            articlesRead: alreadyCompleted ? 0 : 1,
+            xpEarned,
+          },
+        });
+
+        await tx.xpTransaction.create({
+          data: {
+            userId,
+            sourceType: 'reading',
+            sourceId: articleId,
+            xpAmount: xpEarned,
+          },
+        });
+
+        totalXp = updatedProfile.totalXp;
+        streakUpdated = streak.streakUpdated;
+        currentStreak = streak.currentStreak;
+        longestStreak = streak.longestStreak;
+      }
 
       if (!alreadyCompleted) {
         await this.incrementDailyQuests(tx, userId, 'reading', 1, todayDate);
@@ -449,10 +530,10 @@ export class ReadingService {
         userProgress: this.serializeProgress(updatedProgress),
         gamification: {
           xpEarned,
-          totalXp: updatedProfile.totalXp,
-          streakUpdated: streak.streakUpdated,
-          currentStreak: streak.currentStreak,
-          longestStreak: streak.longestStreak,
+          totalXp,
+          streakUpdated,
+          currentStreak,
+          longestStreak,
         },
       };
     });
@@ -491,23 +572,51 @@ export class ReadingService {
         ? Math.round(dto.transcriptMatchAvg * 1000) / 1000
         : null;
 
+    // Cap per-log practice duration & sentences to realistic bounds
+    const durationSeconds = Math.min(
+      SHADOWING_MAX_DURATION_SECONDS,
+      Math.max(1, dto.durationSeconds),
+    );
+    const sentencesPracticed = Math.min(
+      SHADOWING_MAX_SENTENCES_PER_SESSION,
+      Math.max(0, dto.sentencesPracticed),
+    );
+
     // Award XP proportional to practice duration & sentences, capped at 30 XP/session
     const rawXp =
-      Math.round(dto.durationSeconds / 12) + dto.sentencesPracticed * 2;
-    const xpEarned = Math.min(
+      Math.round(durationSeconds / 12) + sentencesPracticed * 2;
+    const sessionXp = Math.min(
       SHADOWING_MAX_XP_PER_SESSION,
       Math.max(SHADOWING_MIN_XP_PER_SESSION, rawXp),
     );
 
     return this.prisma.$transaction(async (tx) => {
+      // Ensure profile exists and lock user_profiles row so daily XP cap is race-free
+      await tx.$executeRaw(Prisma.sql`
+        INSERT INTO user_profiles (user_id, display_name, timezone)
+        VALUES (${userId}::uuid, 'Người học KotoFlow', ${DEFAULT_TIMEZONE})
+        ON CONFLICT (user_id) DO NOTHING
+      `);
+
+      await tx.$queryRaw(Prisma.sql`
+        SELECT user_id
+        FROM user_profiles
+        WHERE user_id = ${userId}::uuid
+        FOR UPDATE
+      `);
+
+      const profile = await tx.userProfile.findUniqueOrThrow({
+        where: { userId },
+      });
+
       const createdLog = await tx.shadowingLog.create({
         data: {
           userId,
           articleId,
           mode: dto.mode,
           playbackRate,
-          sentencesPracticed: dto.sentencesPracticed,
-          durationSeconds: dto.durationSeconds,
+          sentencesPracticed,
+          durationSeconds,
           transcriptMatchAvg,
           practicedAt: now,
         },
@@ -534,17 +643,25 @@ export class ReadingService {
         },
       });
 
-      const profile =
-        (await tx.userProfile.findUnique({ where: { userId } })) ??
-        (await tx.userProfile.create({
-          data: {
-            userId,
-            displayName: 'Người học KotoFlow',
-            timezone: DEFAULT_TIMEZONE,
-          },
-        }));
-
       const todayDate = getLocalDateForDb(profile.timezone, now);
+      const startOfTodayUtc = getStartOfLocalDayUtc(profile.timezone, now);
+
+      const todayShadowingXpAgg = await tx.xpTransaction.aggregate({
+        where: {
+          userId,
+          sourceType: 'shadowing',
+          createdAt: { gte: startOfTodayUtc },
+        },
+        _sum: { xpAmount: true },
+      });
+
+      const shadowingXpToday = todayShadowingXpAgg._sum.xpAmount ?? 0;
+      const remainingDailyXp = Math.max(
+        0,
+        SHADOWING_DAILY_XP_CAP - shadowingXpToday,
+      );
+      const xpEarned = Math.min(sessionXp, remainingDailyXp);
+
       const streak = computeNextStreak({
         lastStudyDate: profile.lastStudyDate,
         currentStreak: profile.currentStreak,
@@ -556,7 +673,7 @@ export class ReadingService {
       const updatedProfile = await tx.userProfile.update({
         where: { userId },
         data: {
-          totalXp: { increment: xpEarned },
+          ...(xpEarned > 0 ? { totalXp: { increment: xpEarned } } : {}),
           currentStreak: streak.currentStreak,
           longestStreak: streak.longestStreak,
           streakFreezeCount: streak.streakFreezeCount,
@@ -569,34 +686,36 @@ export class ReadingService {
           userId_activityDate: { userId, activityDate: todayDate },
         },
         update: {
-          shadowingSeconds: { increment: dto.durationSeconds },
-          studySeconds: { increment: dto.durationSeconds },
-          xpEarned: { increment: xpEarned },
+          shadowingSeconds: { increment: durationSeconds },
+          studySeconds: { increment: durationSeconds },
+          ...(xpEarned > 0 ? { xpEarned: { increment: xpEarned } } : {}),
         },
         create: {
           userId,
           activityDate: todayDate,
-          shadowingSeconds: dto.durationSeconds,
-          studySeconds: dto.durationSeconds,
+          shadowingSeconds: durationSeconds,
+          studySeconds: durationSeconds,
           xpEarned,
         },
       });
 
-      await tx.xpTransaction.create({
-        data: {
-          userId,
-          sourceType: 'shadowing',
-          sourceId: createdLog.id.toString(),
-          xpAmount: xpEarned,
-        },
-      });
+      if (xpEarned > 0) {
+        await tx.xpTransaction.create({
+          data: {
+            userId,
+            sourceType: 'shadowing',
+            sourceId: createdLog.id.toString(),
+            xpAmount: xpEarned,
+          },
+        });
+      }
 
       // daily_shadowing_180 tracks seconds practiced (targetCount = 180s = 3 mins)
       await this.incrementDailyQuests(
         tx,
         userId,
         'shadowing',
-        dto.durationSeconds,
+        durationSeconds,
         todayDate,
       );
 
@@ -626,28 +745,61 @@ export class ReadingService {
   async getShadowingStats(userId: string): Promise<ShadowingStatsDto> {
     const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
 
-    const logs = await this.prisma.shadowingLog.findMany({
-      where: { userId },
-      orderBy: { practicedAt: 'desc' },
-      include: {
-        article: {
-          select: {
-            id: true,
-            title: true,
-            titleVi: true,
-            jlptLevel: true,
-            contentFormat: true,
+    const [overallAgg, weeklyAgg, levelRows, recentRows] = await Promise.all([
+      this.prisma.shadowingLog.aggregate({
+        where: { userId },
+        _count: { _all: true },
+        _sum: {
+          durationSeconds: true,
+          sentencesPracticed: true,
+        },
+        _avg: {
+          transcriptMatchAvg: true,
+        },
+      }),
+      this.prisma.shadowingLog.aggregate({
+        where: {
+          userId,
+          practicedAt: { gte: sevenDaysAgo },
+        },
+        _count: { _all: true },
+        _sum: {
+          durationSeconds: true,
+        },
+      }),
+      this.prisma.$queryRaw<
+        Array<{
+          jlpt_level: string;
+          sessions: number;
+          duration_seconds: number;
+        }>
+      >(Prisma.sql`
+        SELECT
+          ra.jlpt_level AS jlpt_level,
+          COUNT(*)::int AS sessions,
+          COALESCE(SUM(sl.duration_seconds), 0)::int AS duration_seconds
+        FROM shadowing_logs sl
+        INNER JOIN reading_articles ra ON ra.id = sl.article_id
+        WHERE sl.user_id = ${userId}::uuid
+        GROUP BY ra.jlpt_level
+      `),
+      this.prisma.shadowingLog.findMany({
+        where: { userId },
+        orderBy: { practicedAt: 'desc' },
+        take: 10,
+        include: {
+          article: {
+            select: {
+              id: true,
+              title: true,
+              titleVi: true,
+              jlptLevel: true,
+              contentFormat: true,
+            },
           },
         },
-      },
-    });
-
-    let totalDurationSeconds = 0;
-    let totalSentencesPracticed = 0;
-    let matchSum = 0;
-    let matchCount = 0;
-    let weeklyDurationSeconds = 0;
-    let weeklySessions = 0;
+      }),
+    ]);
 
     const byLevel: ShadowingStatsDto['byLevel'] = {
       N5: { sessions: 0, durationSeconds: 0 },
@@ -656,23 +808,13 @@ export class ReadingService {
       N2: { sessions: 0, durationSeconds: 0 },
     };
 
-    for (const log of logs) {
-      totalDurationSeconds += log.durationSeconds;
-      totalSentencesPracticed += log.sentencesPracticed;
-      if (typeof log.transcriptMatchAvg === 'number') {
-        matchSum += log.transcriptMatchAvg;
-        matchCount += 1;
-      }
-      if (log.practicedAt >= sevenDaysAgo) {
-        weeklyDurationSeconds += log.durationSeconds;
-        weeklySessions += 1;
-      }
-      const lvl = this.normalizeJlptLevel(log.article.jlptLevel);
-      byLevel[lvl].sessions += 1;
-      byLevel[lvl].durationSeconds += log.durationSeconds;
+    for (const row of levelRows) {
+      const lvl = this.normalizeJlptLevel(row.jlpt_level);
+      byLevel[lvl].sessions += Number(row.sessions) || 0;
+      byLevel[lvl].durationSeconds += Number(row.duration_seconds) || 0;
     }
 
-    const recentLogs = logs.slice(0, 10).map((log) => ({
+    const recentLogs = recentRows.map((log) => ({
       id: log.id.toString(),
       articleId: log.articleId,
       mode: log.mode as ReadingShadowingMode,
@@ -690,17 +832,43 @@ export class ReadingService {
       },
     }));
 
+    const avgMatch = overallAgg._avg.transcriptMatchAvg;
+
     return {
-      totalSessions: logs.length,
-      totalDurationSeconds,
-      totalSentencesPracticed,
+      totalSessions: overallAgg._count._all,
+      totalDurationSeconds: overallAgg._sum.durationSeconds ?? 0,
+      totalSentencesPracticed: overallAgg._sum.sentencesPracticed ?? 0,
       avgTranscriptMatch:
-        matchCount > 0 ? Math.round((matchSum / matchCount) * 1000) / 1000 : null,
-      weeklyDurationSeconds,
-      weeklySessions,
+        typeof avgMatch === 'number' ? Math.round(avgMatch * 1000) / 1000 : null,
+      weeklyDurationSeconds: weeklyAgg._sum.durationSeconds ?? 0,
+      weeklySessions: weeklyAgg._count._all,
       byLevel,
       recentLogs,
     };
+  }
+
+  private tryLazyHydrateArticleDeduped(
+    article: {
+      id: string;
+      jlptLevel: string;
+      rawContent: string;
+      wordCount: number;
+    },
+    existingSentences: ReadingSentenceDto[],
+  ): Promise<LazyHydrationResult | null> {
+    const inFlight = this.hydrationLocks.get(article.id);
+    if (inFlight) {
+      return inFlight;
+    }
+
+    const promise = this.tryLazyHydrateArticle(
+      article,
+      existingSentences,
+    ).finally(() => {
+      this.hydrationLocks.delete(article.id);
+    });
+    this.hydrationLocks.set(article.id, promise);
+    return promise;
   }
 
   private async tryLazyHydrateArticle(
@@ -711,7 +879,7 @@ export class ReadingService {
       wordCount: number;
     },
     existingSentences: ReadingSentenceDto[],
-  ) {
+  ): Promise<LazyHydrationResult | null> {
     const targetLevel = this.normalizeJlptLevel(article.jlptLevel);
 
     try {
@@ -813,7 +981,7 @@ export class ReadingService {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'X-Internal-API-Key': this.getInternalApiKey(),
+          'X-Internal-API-Key': getInternalApiKey(),
         },
         body: JSON.stringify({
           text,

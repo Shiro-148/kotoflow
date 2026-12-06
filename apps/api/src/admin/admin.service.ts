@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
+import { AuthRevocationService } from '../auth/auth-revocation.service';
 import { ApiException } from '../common/http-exception.filter';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -60,7 +61,10 @@ function serializeAdminUser(row: SafeUserRow): AdminUserDto {
 
 @Injectable()
 export class AdminService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly authRevocation: AuthRevocationService,
+  ) {}
 
   async getOverview(): Promise<AdminOverviewDto> {
     const [
@@ -202,6 +206,12 @@ export class AdminService {
       return user;
     });
 
+    if (!isActive) {
+      await this.authRevocation.revokeUser(targetUserId);
+    } else {
+      await this.authRevocation.clearRevocation(targetUserId);
+    }
+
     return serializeAdminUser(updated);
   }
 
@@ -310,37 +320,55 @@ export class AdminService {
   }
 
   async listReadings(): Promise<AdminReadingDto[]> {
-    const articles = await this.prisma.readingArticle.findMany({
-      orderBy: [{ createdAt: 'desc' }],
-      select: {
-        id: true,
-        title: true,
-        titleVi: true,
-        jlptLevel: true,
-        topic: true,
-        contentFormat: true,
-        sentencesJson: true,
-        wordCount: true,
-        isPublished: true,
-        createdAt: true,
-      },
-    });
+    type AdminReadingRow = {
+      id: string;
+      title: string;
+      title_vi: string;
+      jlpt_level: string;
+      topic: string;
+      content_format: string;
+      sentence_count: number | bigint;
+      word_count: number;
+      is_published: boolean;
+      created_at: Date;
+    };
+
+    const articles = await this.prisma.$queryRaw<AdminReadingRow[]>`
+      SELECT
+        id,
+        title,
+        title_vi,
+        jlpt_level,
+        topic,
+        content_format,
+        CASE
+          WHEN jsonb_typeof(sentences_json) = 'array' THEN jsonb_array_length(sentences_json)
+          ELSE 0
+        END AS sentence_count,
+        word_count,
+        is_published,
+        created_at
+      FROM reading_articles
+      ORDER BY created_at DESC
+      LIMIT 1000
+    `;
 
     return articles.map((article) => ({
       id: article.id,
       title: article.title,
-      titleVi: article.titleVi,
-      jlptLevel: article.jlptLevel,
-      level: article.jlptLevel,
+      titleVi: article.title_vi,
+      jlptLevel: article.jlpt_level,
+      level: article.jlpt_level,
       topic: article.topic,
-      contentFormat: article.contentFormat,
-      sourceType: article.contentFormat,
-      sentenceCount: Array.isArray(article.sentencesJson)
-        ? article.sentencesJson.length
-        : 0,
-      wordCount: article.wordCount,
-      isPublished: article.isPublished,
-      createdAt: article.createdAt.toISOString(),
+      contentFormat: article.content_format,
+      sourceType: article.content_format,
+      sentenceCount: Number(article.sentence_count) || 0,
+      wordCount: article.word_count,
+      isPublished: article.is_published,
+      createdAt:
+        article.created_at instanceof Date
+          ? article.created_at.toISOString()
+          : new Date(article.created_at).toISOString(),
     }));
   }
 

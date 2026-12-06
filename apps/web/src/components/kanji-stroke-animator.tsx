@@ -267,7 +267,7 @@ export const KanjiStrokeAnimator = memo(function KanjiStrokeAnimator({
       <div className="flex w-full min-w-0 flex-col items-center gap-2">
         <div
           style={{ maxWidth: `min(100%, ${size}px)` }}
-          className="relative flex aspect-square w-full max-w-[220px] items-center justify-center overflow-hidden rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] shadow-[3px_3px_0_#1E293B]"
+          className="relative flex aspect-square w-full max-w-[220px] items-center justify-center overflow-hidden rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] shadow-[3px_3px_0_#1E293B] dark:border-[#5C5349] dark:bg-[#26221E] dark:shadow-[3px_3px_0_#070605]"
           aria-label={`Chữ Hán ${character}`}
         >
           {/* Faint calligraphy centerlines */}
@@ -281,7 +281,7 @@ export const KanjiStrokeAnimator = memo(function KanjiStrokeAnimator({
               y1="0"
               x2="54.5"
               y2="109"
-              stroke="#D6CEB8"
+              className="stroke-[#D6CEB8] dark:stroke-[#4A423A]"
               strokeWidth="0.9"
               strokeDasharray="3 3"
             />
@@ -290,7 +290,7 @@ export const KanjiStrokeAnimator = memo(function KanjiStrokeAnimator({
               y1="54.5"
               x2="109"
               y2="54.5"
-              stroke="#D6CEB8"
+              className="stroke-[#D6CEB8] dark:stroke-[#4A423A]"
               strokeWidth="0.9"
               strokeDasharray="3 3"
             />
@@ -300,13 +300,13 @@ export const KanjiStrokeAnimator = memo(function KanjiStrokeAnimator({
               width="97"
               height="97"
               fill="none"
-              stroke="#E7E0CC"
+              className="stroke-[#E7E0CC] dark:stroke-[#36302A]"
               strokeWidth="0.6"
               strokeDasharray="2 3"
             />
           </svg>
           <span
-            className="relative z-10 select-none font-extrabold leading-none text-[#1E293B]"
+            className="relative z-10 select-none font-extrabold leading-none text-[#1E293B] dark:text-[#F3EFE6]"
             style={{
               fontFamily: 'var(--font-noto-jp), "Noto Sans JP", sans-serif',
               fontSize: `clamp(3.25rem, 22vw, ${Math.round(size * 0.56)}px)`,
@@ -315,7 +315,7 @@ export const KanjiStrokeAnimator = memo(function KanjiStrokeAnimator({
             {character}
           </span>
         </div>
-        <span className="text-center text-[11px] font-semibold text-[#57534E]">
+        <span className="text-center text-[11px] font-semibold text-[#57534E] dark:text-[#B5AEA4]">
           Chưa có thứ tự nét KanjiVG
         </span>
       </div>
@@ -327,7 +327,7 @@ export const KanjiStrokeAnimator = memo(function KanjiStrokeAnimator({
       {/* Calligraphy Grid Box */}
       <div
         style={{ maxWidth: `min(100%, ${size}px)` }}
-        className="relative aspect-square w-full max-w-[220px] overflow-hidden rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] shadow-[3px_3px_0_#1E293B]"
+        className="relative aspect-square w-full max-w-[220px] overflow-hidden rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] shadow-[3px_3px_0_#1E293B] dark:border-[#5C5349] dark:bg-[#26221E] dark:shadow-[3px_3px_0_#070605]"
       >
         <svg
           viewBox="0 0 109 109"
@@ -344,7 +344,7 @@ export const KanjiStrokeAnimator = memo(function KanjiStrokeAnimator({
             width="98"
             height="98"
             fill="none"
-            stroke="#ECE5D2"
+            className="stroke-[#ECE5D2] dark:stroke-[#36302A]"
             strokeWidth="0.7"
             strokeDasharray="2 3"
           />
@@ -353,7 +353,7 @@ export const KanjiStrokeAnimator = memo(function KanjiStrokeAnimator({
             y1="0"
             x2="54.5"
             y2="109"
-            stroke="#D6CEB8"
+            className="stroke-[#D6CEB8] dark:stroke-[#4A423A]"
             strokeWidth="0.9"
             strokeDasharray="3 3"
           />
@@ -362,15 +362,15 @@ export const KanjiStrokeAnimator = memo(function KanjiStrokeAnimator({
             y1="54.5"
             x2="109"
             y2="54.5"
-            stroke="#D6CEB8"
+            className="stroke-[#D6CEB8] dark:stroke-[#4A423A]"
             strokeWidth="0.9"
             strokeDasharray="3 3"
           />
 
-          {/* Ghost strokes layer (warm stone #E7E0CC) */}
+          {/* Ghost strokes layer (warm stone #E7E0CC / dark #403932) */}
           <g
             fill="none"
-            stroke="#E7E0CC"
+            className="stroke-[#E7E0CC] dark:stroke-[#403932]"
             strokeWidth="4.2"
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -398,9 +398,8 @@ export const KanjiStrokeAnimator = memo(function KanjiStrokeAnimator({
                   <path
                     key={`active-${character}-${idx}-${animNonce}`}
                     d={d}
-                    stroke="#DC2626"
                     strokeWidth="4.5"
-                    className={`${keyframeName}-active`}
+                    className={`${keyframeName}-active stroke-[#DC2626] dark:stroke-[#F87171]`}
                     style={
                       reducedMotion
                         ? undefined
@@ -420,8 +419,8 @@ export const KanjiStrokeAnimator = memo(function KanjiStrokeAnimator({
                 <path
                   key={`ink-${idx}`}
                   d={d}
-                  stroke="#1E293B"
                   strokeWidth="4.2"
+                  className="stroke-[#1E293B] dark:stroke-[#F3EFE6]"
                 />
               );
             })}
@@ -434,26 +433,28 @@ export const KanjiStrokeAnimator = memo(function KanjiStrokeAnimator({
                 if (!pt) return null;
                 const isCurrent = idx === activeStrokeIndex;
                 const isDrawn = idx < visibleCount;
-                const fill = isCurrent ? '#DC2626' : isDrawn ? '#1E293B' : '#FBF2D5';
-                const textFill = isCurrent ? '#FFFFFF' : isDrawn ? '#FACC15' : '#57534E';
-                const ringStroke = isCurrent ? '#FCF9F0' : isDrawn ? '#FCF9F0' : '#A8A29E';
+                const circleClass = isCurrent
+                  ? 'fill-[#DC2626] stroke-[#FCF9F0] dark:fill-[#EF4444] dark:stroke-[#26221E]'
+                  : isDrawn
+                    ? 'fill-[#1E293B] stroke-[#FCF9F0] dark:fill-[#FACC15] dark:stroke-[#26221E]'
+                    : 'fill-[#FBF2D5] stroke-[#A8A29E] dark:fill-[#2D2516] dark:stroke-[#8E867B]';
+                const textClass = isCurrent
+                  ? 'fill-[#FFFFFF]'
+                  : isDrawn
+                    ? 'fill-[#FACC15] dark:fill-[#141210]'
+                    : 'fill-[#57534E] dark:fill-[#F3EFE6]';
                 const numLabel = String(idx + 1);
                 const fontSize = numLabel.length > 1 ? 5.2 : 6.1;
 
                 return (
                   <g key={`num-${idx}`} transform={`translate(${pt.x}, ${pt.y})`}>
-                    <circle
-                      r="5.3"
-                      fill={fill}
-                      stroke={ringStroke}
-                      strokeWidth="0.9"
-                    />
+                    <circle r="5.3" className={circleClass} strokeWidth="0.9" />
                     <text
                       x="0"
                       y="0.3"
                       textAnchor="middle"
                       dominantBaseline="central"
-                      fill={textFill}
+                      className={textClass}
                       fontSize={fontSize}
                       fontWeight="800"
                     >
@@ -467,7 +468,7 @@ export const KanjiStrokeAnimator = memo(function KanjiStrokeAnimator({
         </svg>
 
         {/* Live Stroke Counter Pill */}
-        <span className="pointer-events-none absolute right-2 bottom-2 rounded-full border border-[#1E293B] bg-[#FBF2D5]/95 px-2 py-0.5 text-[10px] font-extrabold tabular-nums text-[#1E293B]">
+        <span className="pointer-events-none absolute right-2 bottom-2 rounded-full border border-[#1E293B] bg-[#FBF2D5]/95 px-2 py-0.5 text-[10px] font-extrabold tabular-nums text-[#1E293B] dark:border-[#5C5349] dark:bg-[#1D1A17]/95 dark:text-[#F3EFE6]">
           Nét {visibleCount} / {totalStrokes}
         </span>
       </div>
@@ -478,35 +479,35 @@ export const KanjiStrokeAnimator = memo(function KanjiStrokeAnimator({
           type="button"
           onClick={handleTogglePlay}
           aria-pressed={isPlaying}
-          className={`inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg border-[1.25px] border-[#1E293B] px-3 py-1.5 text-[11px] font-extrabold transition-[background-color,color,box-shadow] duration-150 sm:min-h-[30px] sm:px-2.5 sm:py-1 ${
+          className={`inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg border-[1.25px] border-[#1E293B] px-3 py-1.5 text-[11px] font-extrabold transition-[background-color,color,box-shadow] duration-150 sm:min-h-[30px] sm:px-2.5 sm:py-1 dark:border-[#5C5349] ${
             isPlaying
-              ? 'bg-[#1E293B] text-[#FACC15]'
-              : 'bg-[#FACC15] text-[#1E293B] shadow-[1.5px_1.5px_0_#1E293B] hover:bg-[#FDE047]'
+              ? 'bg-[#1E293B] text-[#FACC15] dark:border-[#F3EFE6] dark:bg-[#F3EFE6] dark:text-[#141210]'
+              : 'bg-[#FACC15] text-[#1E293B] shadow-[1.5px_1.5px_0_#1E293B] hover:bg-[#FDE047] dark:shadow-[1.5px_1.5px_0_#070605]'
           }`}
         >
           {isPlaying ? <Pause className="h-3 w-3 shrink-0" /> : <Play className="h-3 w-3 shrink-0" />}
           <span>{isPlaying ? 'Dừng' : 'Phát'}</span>
         </button>
 
-        <div className="inline-flex shrink-0 overflow-hidden rounded-lg border-[1.25px] border-[#1E293B] bg-white">
+        <div className="inline-flex shrink-0 overflow-hidden rounded-lg border-[1.25px] border-[#1E293B] bg-white dark:border-[#5C5349] dark:bg-[#26221E]">
           <button
             type="button"
             onClick={handlePrevStroke}
             disabled={visibleCount <= 0}
             title="Lùi 1 nét"
             aria-label="Lùi 1 nét"
-            className="inline-flex h-9 w-9 items-center justify-center text-[#1E293B] transition-[background-color,opacity] duration-150 hover:bg-[#FEF9E7] disabled:cursor-not-allowed disabled:opacity-35 sm:h-7 sm:w-7"
+            className="inline-flex h-9 w-9 items-center justify-center text-[#1E293B] transition-[background-color,opacity] duration-150 hover:bg-[#FEF9E7] disabled:cursor-not-allowed disabled:opacity-35 sm:h-7 sm:w-7 dark:text-[#F3EFE6] dark:hover:bg-[#2F2A24]"
           >
             <ChevronLeft className="h-3.5 w-3.5" />
           </button>
-          <span className="w-[1px] bg-[#1E293B]/20" aria-hidden="true" />
+          <span className="w-[1px] bg-[#1E293B]/20 dark:bg-[#5C5349]/60" aria-hidden="true" />
           <button
             type="button"
             onClick={handleNextStroke}
             disabled={visibleCount >= totalStrokes}
             title="Tiến 1 nét"
             aria-label="Tiến 1 nét"
-            className="inline-flex h-9 w-9 items-center justify-center text-[#1E293B] transition-[background-color,opacity] duration-150 hover:bg-[#FEF9E7] disabled:cursor-not-allowed disabled:opacity-35 sm:h-7 sm:w-7"
+            className="inline-flex h-9 w-9 items-center justify-center text-[#1E293B] transition-[background-color,opacity] duration-150 hover:bg-[#FEF9E7] disabled:cursor-not-allowed disabled:opacity-35 sm:h-7 sm:w-7 dark:text-[#F3EFE6] dark:hover:bg-[#2F2A24]"
           >
             <ChevronRight className="h-3.5 w-3.5" />
           </button>
@@ -517,10 +518,10 @@ export const KanjiStrokeAnimator = memo(function KanjiStrokeAnimator({
           onClick={() => setShowNumbers((s) => !s)}
           aria-pressed={showNumbers}
           title="Hiện/ẩn số thứ tự nét"
-          className={`inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg border-[1.25px] border-[#1E293B] px-2.5 py-1.5 text-[11px] font-extrabold transition-[background-color,color] duration-150 sm:min-h-[30px] sm:px-2 sm:py-1 ${
+          className={`inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg border-[1.25px] border-[#1E293B] px-2.5 py-1.5 text-[11px] font-extrabold transition-[background-color,color] duration-150 sm:min-h-[30px] sm:px-2 sm:py-1 dark:border-[#5C5349] ${
             showNumbers
-              ? 'bg-[#1E293B] text-white'
-              : 'bg-white text-[#1E293B] hover:bg-[#FEF9E7]'
+              ? 'bg-[#1E293B] text-white dark:border-[#F3EFE6] dark:bg-[#F3EFE6] dark:text-[#141210]'
+              : 'bg-white text-[#1E293B] hover:bg-[#FEF9E7] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:hover:bg-[#2F2A24]'
           }`}
         >
           <Hash className="h-3 w-3 shrink-0" />
@@ -532,7 +533,7 @@ export const KanjiStrokeAnimator = memo(function KanjiStrokeAnimator({
           onClick={handleReset}
           title="Đặt lại nét vẽ"
           aria-label="Đặt lại nét vẽ"
-          className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg border-[1.25px] border-[#1E293B] bg-white px-2.5 py-1.5 text-[11px] font-extrabold text-[#1E293B] transition-[background-color] duration-150 hover:bg-[#FEF9E7] sm:min-h-[30px] sm:px-2 sm:py-1"
+          className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg border-[1.25px] border-[#1E293B] bg-white px-2.5 py-1.5 text-[11px] font-extrabold text-[#1E293B] transition-[background-color] duration-150 hover:bg-[#FEF9E7] sm:min-h-[30px] sm:px-2 sm:py-1 dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:hover:bg-[#2F2A24]"
         >
           <RotateCcw className="h-3 w-3 shrink-0" />
           <span>Đặt lại</span>

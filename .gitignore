@@ -15,10 +15,9 @@ out/
 
 # Env & secrets
 .env
-.env.local
-.env.*.local
-.env.prod
-.env.production
+.env.*
+!.env.example
+!.env.*.example
 
 # Logs & OS
 *.log
@@ -52,6 +51,8 @@ data/seeds/readings/**/*.json
 data/seeds/ai-scenarios/**/*.json
 data/media/readings/**
 !data/media/readings/.gitkeep
+data/media/reading/**
+!data/media/reading/.gitkeep
 
 # Local one-off ETL converter scripts referencing private local datasets (keep local only)
 scripts/convert-*.py

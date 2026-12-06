@@ -239,15 +239,15 @@ function getExamSearchHaystack(exam: ExamListItemDto, chronoKey: number): string
 function levelBannerAccent(level?: string | null): string {
   switch (level) {
     case 'N5':
-      return 'bg-[#D1FAE5] text-[#065F46]';
+      return 'bg-[#D1FAE5] text-[#065F46] dark:bg-emerald-950/60 dark:text-emerald-300';
     case 'N4':
-      return 'bg-[#E0F2FE] text-[#075985]';
+      return 'bg-[#E0F2FE] text-[#075985] dark:bg-sky-950/60 dark:text-sky-300';
     case 'N3':
       return 'bg-[#FACC15] text-[#1E293B]';
     case 'N2':
-      return 'bg-[#FDA4AF] text-[#881337]';
+      return 'bg-[#FDA4AF] text-[#881337] dark:bg-rose-950/60 dark:text-rose-300';
     default:
-      return 'bg-[#FBF2D5] text-[#1E293B]';
+      return 'bg-[#FBF2D5] text-[#1E293B] dark:bg-[#2D2516] dark:text-[#F3EFE6]';
   }
 }
 
@@ -289,14 +289,14 @@ const ExamCard = memo(function ExamCard({
       <div className="min-w-0">
         {/* Editorial Level Banner */}
         <div
-          className={`flex flex-wrap items-center justify-between gap-2 border-b-[1.5px] border-[#1E293B] px-4 py-3 sm:px-5 ${levelBannerAccent(
+          className={`flex flex-wrap items-center justify-between gap-2 border-b-[1.5px] border-[#1E293B] px-4 py-3 sm:px-5 dark:border-[#5C5349] ${levelBannerAccent(
             exam.jlptLevel,
           )}`}
         >
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-            <JlptBadge level={exam.jlptLevel} prefix="JLPT " className="bg-white" />
+            <JlptBadge level={exam.jlptLevel} prefix="JLPT " className="bg-white dark:bg-[#1D1A17]" />
             {hasAudio && (
-              <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-[#1E293B] bg-white/90 px-2 py-0.5 text-[11px] font-extrabold text-[#1E293B]">
+              <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-[#1E293B] bg-white/90 px-2 py-0.5 text-[11px] font-extrabold text-[#1E293B] dark:border-[#5C5349] dark:bg-[#1D1A17]/90 dark:text-[#F3EFE6]">
                 <Headphones className="h-3 w-3 shrink-0" />
                 Có Audio Nghe
               </span>
@@ -309,25 +309,25 @@ const ExamCard = memo(function ExamCard({
 
         {/* Body */}
         <div className="p-4 sm:p-5">
-          <h2 className="break-words text-base font-extrabold leading-snug text-[#1E293B] sm:text-lg">
+          <h2 className="break-words text-base font-extrabold leading-snug text-[#1E293B] sm:text-lg dark:text-[#F3EFE6]">
             {exam.title}
           </h2>
 
           {/* Meta Pills */}
-          <div className="mt-3 flex flex-wrap items-center gap-2 text-xs font-bold text-[#57534E]">
-            <span className="inline-flex items-center gap-1 rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] px-2.5 py-1 text-[#1E293B]">
-              <ListChecks className="h-3.5 w-3.5 shrink-0 text-[#0369A1]" />
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-xs font-bold text-[#57534E] dark:text-[#B5AEA4]">
+            <span className="inline-flex items-center gap-1 rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] px-2.5 py-1 text-[#1E293B] dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#F3EFE6]">
+              <ListChecks className="h-3.5 w-3.5 shrink-0 text-[#0369A1] dark:text-sky-400" />
               {totalQuestions} câu hỏi
             </span>
-            <span className="inline-flex items-center gap-1 rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] px-2.5 py-1 text-[#1E293B]">
-              <Clock className="h-3.5 w-3.5 shrink-0 text-[#B45309]" />
+            <span className="inline-flex items-center gap-1 rounded-lg border border-[#E7E0CC] bg-[#FCF9F0] px-2.5 py-1 text-[#1E293B] dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#F3EFE6]">
+              <Clock className="h-3.5 w-3.5 shrink-0 text-[#B45309] dark:text-amber-400" />
               {exam.totalDurationMinutes} phút
             </span>
           </div>
 
           {/* Pass Criteria */}
-          <p className="mt-3 flex items-start gap-1.5 rounded-xl border border-[#E7E0CC] bg-[#FEF9E7] px-3 py-2 text-xs font-bold leading-relaxed text-[#92400E]">
-            <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#B45309]" />
+          <p className="mt-3 flex items-start gap-1.5 rounded-xl border border-[#E7E0CC] bg-[#FEF9E7] px-3 py-2 text-xs font-bold leading-relaxed text-[#92400E] dark:border-amber-700/50 dark:bg-[#2D2516] dark:text-amber-300">
+            <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#B45309] dark:text-amber-400" />
             <span className="min-w-0 break-words">
               {exam.jlptLevel === 'N4' || exam.jlptLevel === 'N5'
                 ? `Tổng >= ${exam.passTotalScore}/180 · Ngôn ngữ+Đọc >= ${exam.passSectionMinScore * 2}/120 · Nghe >= ${exam.passSectionMinScore}/60`
@@ -340,13 +340,15 @@ const ExamCard = memo(function ExamCard({
             {preparedSections.map((sec, idx) => (
               <li
                 key={sec.key}
-                className="flex items-center justify-between gap-2 rounded-lg border border-[#EFE8D5] bg-[#FCF9F0] px-3 py-1.5 text-xs"
+                className="flex items-center justify-between gap-2 rounded-lg border border-[#EFE8D5] bg-[#FCF9F0] px-3 py-1.5 text-xs dark:border-[#36302A] dark:bg-[#26221E]"
               >
-                <span className="min-w-0 truncate font-semibold text-[#57534E]">
-                  <strong className="mr-1.5 font-extrabold text-[#1E293B]">P{idx + 1}</strong>
+                <span className="min-w-0 truncate font-semibold text-[#57534E] dark:text-[#B5AEA4]">
+                  <strong className="mr-1.5 font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
+                    P{idx + 1}
+                  </strong>
                   {sec.label}
                 </span>
-                <span className="shrink-0 whitespace-nowrap font-bold text-[#1E293B] tabular-nums">
+                <span className="shrink-0 whitespace-nowrap font-bold text-[#1E293B] tabular-nums dark:text-[#F3EFE6]">
                   {sec.metaText}
                 </span>
               </li>
@@ -355,17 +357,17 @@ const ExamCard = memo(function ExamCard({
 
           {/* Mode Toggle */}
           <div className="mt-4">
-            <div className="mb-1.5 text-[11px] font-extrabold tracking-wide text-[#57534E] uppercase">
+            <div className="mb-1.5 text-[11px] font-extrabold tracking-wide text-[#57534E] uppercase dark:text-[#B5AEA4]">
               Chế độ làm bài
             </div>
-            <div className="grid grid-cols-2 gap-1.5 rounded-xl border-[1.25px] border-[#1E293B] bg-[#FCF9F0] p-1">
+            <div className="grid grid-cols-2 gap-1.5 rounded-xl border-[1.25px] border-[#1E293B] bg-[#FCF9F0] p-1 dark:border-[#5C5349] dark:bg-[#26221E]">
               <button
                 type="button"
                 onClick={() => onModeChange(exam.id, 'strict')}
                 className={`min-h-[40px] rounded-lg px-2 py-1.5 text-center text-[11px] font-extrabold leading-tight transition-[background-color,border-color,color] duration-150 sm:min-h-0 sm:px-2.5 sm:text-xs ${
                   mode === 'strict'
-                    ? 'border border-[#1E293B] bg-[#1E293B] text-white'
-                    : 'text-[#57534E] hover:bg-[#FBF2D5]'
+                    ? 'border border-[#1E293B] bg-[#1E293B] text-white dark:border-[#F3EFE6] dark:bg-[#F3EFE6] dark:text-[#141210]'
+                    : 'text-[#57534E] hover:bg-[#FBF2D5] dark:text-[#B5AEA4] dark:hover:bg-[#2F2A24] dark:hover:text-[#F3EFE6]'
                 }`}
               >
                 Thi thật (Strict)
@@ -375,8 +377,8 @@ const ExamCard = memo(function ExamCard({
                 onClick={() => onModeChange(exam.id, 'practice')}
                 className={`min-h-[40px] rounded-lg px-2 py-1.5 text-center text-[11px] font-extrabold leading-tight transition-[background-color,border-color,color] duration-150 sm:min-h-0 sm:px-2.5 sm:text-xs ${
                   mode === 'practice'
-                    ? 'border border-[#1E293B] bg-[#FACC15] text-[#1E293B]'
-                    : 'text-[#57534E] hover:bg-[#FBF2D5]'
+                    ? 'border border-[#1E293B] bg-[#FACC15] text-[#1E293B] dark:border-[#5C5349]'
+                    : 'text-[#57534E] hover:bg-[#FBF2D5] dark:text-[#B5AEA4] dark:hover:bg-[#2F2A24] dark:hover:text-[#F3EFE6]'
                 }`}
               >
                 Luyện tập (Practice)
@@ -386,18 +388,18 @@ const ExamCard = memo(function ExamCard({
 
           {/* Latest Attempt Strip if Submitted */}
           {latestSubmittedAttempt && (
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E7E0CC] bg-white px-3 py-2 text-xs">
-              <span className="inline-flex items-center gap-1.5 font-bold text-[#1E293B] tabular-nums">
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E7E0CC] bg-white px-3 py-2 text-xs dark:border-[#36302A] dark:bg-[#26221E]">
+              <span className="inline-flex items-center gap-1.5 font-bold text-[#1E293B] tabular-nums dark:text-[#F3EFE6]">
                 {latestSubmittedAttempt.isPassed ? (
-                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#059669]" />
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#059669] dark:text-emerald-400" />
                 ) : (
-                  <XCircle className="h-3.5 w-3.5 shrink-0 text-[#DC2626]" />
+                  <XCircle className="h-3.5 w-3.5 shrink-0 text-[#DC2626] dark:text-red-400" />
                 )}
                 Gần nhất: {latestSubmittedAttempt.totalScore ?? 0}/180
               </span>
               <Link
                 href={`/exams/attempts/${encodeURIComponent(latestSubmittedAttempt.id)}`}
-                className="shrink-0 font-extrabold text-[#0369A1] underline underline-offset-2 hover:text-[#1E293B]"
+                className="shrink-0 font-extrabold text-[#0369A1] underline underline-offset-2 hover:text-[#1E293B] dark:text-sky-400 dark:hover:text-[#F3EFE6]"
               >
                 Xem phân tích
               </Link>
@@ -407,7 +409,7 @@ const ExamCard = memo(function ExamCard({
       </div>
 
       {/* Footer CTA */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#EFE8D5] bg-[#FCF9F0]/80 px-4 py-3.5 sm:px-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#EFE8D5] bg-[#FCF9F0]/80 px-4 py-3.5 sm:px-5 dark:border-[#36302A] dark:bg-[#26221E]/70">
         {inProgressAttempt ? (
           <>
             <Link
@@ -520,19 +522,19 @@ const ExamHistorySection = memo(function ExamHistorySection({
   return (
     <section id="exam-history-top" className="mt-10 min-w-0 scroll-mt-24 sm:mt-12">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="flex items-center gap-2 text-lg font-extrabold text-[#1E293B] sm:text-xl">
-          <History className="h-5 w-5 shrink-0 text-[#B45309]" />
+        <h2 className="flex items-center gap-2 text-lg font-extrabold text-[#1E293B] sm:text-xl dark:text-[#F3EFE6]">
+          <History className="h-5 w-5 shrink-0 text-[#B45309] dark:text-amber-400" />
           Lịch sử làm bài gần đây
         </h2>
-        <span className="text-xs font-bold text-[#57534E] tabular-nums">
+        <span className="text-xs font-bold text-[#57534E] tabular-nums dark:text-[#B5AEA4]">
           {totalAttempts} lượt thi
         </span>
       </div>
 
       {isLoading ? (
-        <div className="h-36 animate-pulse rounded-2xl border-[1.5px] border-[#E7E0CC] bg-white" />
+        <div className="h-36 animate-pulse rounded-2xl border-[1.5px] border-[#E7E0CC] bg-white dark:border-[#36302A] dark:bg-[#2F2A24]" />
       ) : totalAttempts === 0 ? (
-        <div className="kf-card bg-white p-6 text-center text-sm text-[#57534E]">
+        <div className="kf-card bg-white p-6 text-center text-sm text-[#57534E] dark:bg-[#1D1A17] dark:text-[#B5AEA4]">
           Bạn chưa có lượt thi thử nào. Chọn một đề phía trên để bắt đầu kiểm tra năng lực JLPT!
         </div>
       ) : (
@@ -545,10 +547,10 @@ const ExamHistorySection = memo(function ExamHistorySection({
                   <div className="flex min-w-0 flex-1 items-start gap-2">
                     <JlptBadge level={row.attemptLevel} className="mt-0.5 shrink-0" />
                     <div className="min-w-0">
-                      <h3 className="break-words text-sm font-extrabold leading-snug text-[#1E293B]">
+                      <h3 className="break-words text-sm font-extrabold leading-snug text-[#1E293B] dark:text-[#F3EFE6]">
                         {row.attemptTitle}
                       </h3>
-                      <p className="mt-0.5 text-[11px] font-medium text-[#57534E] tabular-nums">
+                      <p className="mt-0.5 text-[11px] font-medium text-[#57534E] tabular-nums dark:text-[#B5AEA4]">
                         {row.formattedDate}
                       </p>
                     </div>
@@ -557,45 +559,47 @@ const ExamHistorySection = memo(function ExamHistorySection({
                   <span
                     className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-extrabold ${
                       row.isStrict
-                        ? 'border-[#1E293B] bg-[#1E293B] text-white'
-                        : 'border-[#1E293B] bg-[#FEF3C7] text-[#92400E]'
+                        ? 'border-[#1E293B] bg-[#1E293B] text-white dark:border-[#F3EFE6] dark:bg-[#F3EFE6] dark:text-[#141210]'
+                        : 'border-[#1E293B] bg-[#FEF3C7] text-[#92400E] dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-300'
                     }`}
                   >
                     {row.modeLabel}
                   </span>
                 </div>
 
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#EFE8D5] bg-[#FCF9F0] px-3 py-2">
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#EFE8D5] bg-[#FCF9F0] px-3 py-2 dark:border-[#36302A] dark:bg-[#26221E]">
                   {row.isSubmitted ? (
                     <div className="flex items-baseline gap-1 tabular-nums">
-                      <span className="text-lg font-extrabold text-[#1E293B]">
+                      <span className="text-lg font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
                         {row.totalScore}
                       </span>
-                      <span className="text-xs font-semibold text-[#57534E]">/180</span>
-                      <span className="ml-1.5 text-[11px] font-bold text-[#57534E]">
+                      <span className="text-xs font-semibold text-[#57534E] dark:text-[#B5AEA4]">
+                        /180
+                      </span>
+                      <span className="ml-1.5 text-[11px] font-bold text-[#57534E] dark:text-[#B5AEA4]">
                         ({row.sectionsScoreText})
                       </span>
                     </div>
                   ) : (
-                    <span className="text-xs font-bold text-[#57534E] tabular-nums">
+                    <span className="text-xs font-bold text-[#57534E] tabular-nums dark:text-[#B5AEA4]">
                       {row.mobileProgressText}
                     </span>
                   )}
 
                   {row.isSubmitted ? (
                     row.isPassed ? (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-[#059669] bg-[#D1FAE5] px-2.5 py-0.5 text-xs font-extrabold text-[#065F46]">
+                      <span className="inline-flex items-center gap-1 rounded-full border border-[#059669] bg-[#D1FAE5] px-2.5 py-0.5 text-xs font-extrabold text-[#065F46] dark:border-emerald-700/60 dark:bg-emerald-950/50 dark:text-emerald-300">
                         <Award className="h-3.5 w-3.5 shrink-0" />
                         ĐẠT
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-[#DC2626] bg-[#FEE2E2] px-2.5 py-0.5 text-xs font-extrabold text-[#991B1B]">
+                      <span className="inline-flex items-center gap-1 rounded-full border border-[#DC2626] bg-[#FEE2E2] px-2.5 py-0.5 text-xs font-extrabold text-[#991B1B] dark:border-red-700/60 dark:bg-red-950/50 dark:text-red-300">
                         <XCircle className="h-3.5 w-3.5 shrink-0" />
                         {row.failedSectionMin ? 'KHÔNG ĐẠT (Liệt)' : 'KHÔNG ĐẠT'}
                       </span>
                     )
                   ) : (
-                    <span className="inline-flex rounded-full border border-[#B45309] bg-[#FEF3C7] px-2.5 py-0.5 text-xs font-extrabold text-[#92400E]">
+                    <span className="inline-flex rounded-full border border-[#B45309] bg-[#FEF3C7] px-2.5 py-0.5 text-xs font-extrabold text-[#92400E] dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-300">
                       Đang làm dở
                     </span>
                   )}
@@ -603,10 +607,10 @@ const ExamHistorySection = memo(function ExamHistorySection({
 
                 <Link
                   href={row.actionHref}
-                  className={`mt-3 inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-[#1E293B] px-3 py-2 text-xs font-extrabold text-[#1E293B] transition-colors duration-150 ${
+                  className={`mt-3 inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-[#1E293B] px-3 py-2 text-xs font-extrabold transition-colors duration-150 dark:border-[#5C5349] ${
                     row.isSubmitted
-                      ? 'bg-white hover:bg-[#FBF2D5]'
-                      : 'bg-[#FACC15] hover:bg-[#FDE047]'
+                      ? 'bg-white text-[#1E293B] hover:bg-[#FBF2D5] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:hover:bg-[#2F2A24]'
+                      : 'bg-[#FACC15] text-[#1E293B] hover:bg-[#FDE047]'
                   }`}
                 >
                   {row.actionLabel}
@@ -621,7 +625,7 @@ const ExamHistorySection = memo(function ExamHistorySection({
             <div className="overflow-x-auto">
               <table className="w-full min-w-[680px] border-collapse text-left text-sm">
                 <thead>
-                  <tr className="border-b-[1.5px] border-[#1E293B] bg-[#FBF2D5] text-xs font-extrabold text-[#1E293B] uppercase">
+                  <tr className="border-b-[1.5px] border-[#1E293B] bg-[#FBF2D5] text-xs font-extrabold text-[#1E293B] uppercase dark:border-[#5C5349] dark:bg-[#2D2516] dark:text-[#F3EFE6]">
                     <th className="px-4 py-3">Đề thi</th>
                     <th className="px-4 py-3">Chế độ</th>
                     <th className="px-4 py-3">Điểm 3 phần</th>
@@ -631,68 +635,74 @@ const ExamHistorySection = memo(function ExamHistorySection({
                     <th className="px-4 py-3 text-right">Chi tiết</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#EFE8D5]">
+                <tbody className="divide-y divide-[#EFE8D5] dark:divide-[#36302A]">
                   {formattedRows.map((row) => (
-                    <tr key={row.id} className="hover:bg-[#FCF9F0]">
+                    <tr key={row.id} className="hover:bg-[#FCF9F0] dark:hover:bg-[#2F2A24]">
                       <td className="px-4 py-3.5">
                         <div className="flex items-center gap-2">
                           <JlptBadge level={row.attemptLevel} />
-                          <span className="font-bold text-[#1E293B]">{row.attemptTitle}</span>
+                          <span className="font-bold text-[#1E293B] dark:text-[#F3EFE6]">
+                            {row.attemptTitle}
+                          </span>
                         </div>
                       </td>
                       <td className="px-4 py-3.5">
                         <span
                           className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-extrabold ${
                             row.isStrict
-                              ? 'border-[#1E293B] bg-[#1E293B] text-white'
-                              : 'border-[#1E293B] bg-[#FEF3C7] text-[#92400E]'
+                              ? 'border-[#1E293B] bg-[#1E293B] text-white dark:border-[#F3EFE6] dark:bg-[#F3EFE6] dark:text-[#141210]'
+                              : 'border-[#1E293B] bg-[#FEF3C7] text-[#92400E] dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-300'
                           }`}
                         >
                           {row.modeLabel}
                         </span>
                       </td>
-                      <td className="px-4 py-3.5 text-xs font-bold text-[#57534E] tabular-nums">
+                      <td className="px-4 py-3.5 text-xs font-bold text-[#57534E] tabular-nums dark:text-[#B5AEA4]">
                         {row.isSubmitted ? row.sectionsScoreText : row.desktopProgressText}
                       </td>
                       <td className="px-4 py-3.5 tabular-nums">
                         {row.isSubmitted ? (
-                          <span className="text-base font-extrabold text-[#1E293B]">
+                          <span className="text-base font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
                             {row.totalScore}
-                            <span className="text-xs font-semibold text-[#57534E]">/180</span>
+                            <span className="text-xs font-semibold text-[#57534E] dark:text-[#B5AEA4]">
+                              /180
+                            </span>
                           </span>
                         ) : (
-                          <span className="text-xs font-semibold text-[#A8A29E]">—</span>
+                          <span className="text-xs font-semibold text-[#A8A29E] dark:text-[#8E867B]">
+                            —
+                          </span>
                         )}
                       </td>
                       <td className="px-4 py-3.5">
                         {row.isSubmitted ? (
                           row.isPassed ? (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-[#059669] bg-[#D1FAE5] px-2.5 py-0.5 text-xs font-extrabold text-[#065F46]">
+                            <span className="inline-flex items-center gap-1 rounded-full border border-[#059669] bg-[#D1FAE5] px-2.5 py-0.5 text-xs font-extrabold text-[#065F46] dark:border-emerald-700/60 dark:bg-emerald-950/50 dark:text-emerald-300">
                               <Award className="h-3.5 w-3.5" />
                               ĐẠT
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-[#DC2626] bg-[#FEE2E2] px-2.5 py-0.5 text-xs font-extrabold text-[#991B1B]">
+                            <span className="inline-flex items-center gap-1 rounded-full border border-[#DC2626] bg-[#FEE2E2] px-2.5 py-0.5 text-xs font-extrabold text-[#991B1B] dark:border-red-700/60 dark:bg-red-950/50 dark:text-red-300">
                               <XCircle className="h-3.5 w-3.5" />
                               {row.failedSectionMin ? 'KHÔNG ĐẠT (Liệt)' : 'KHÔNG ĐẠT'}
                             </span>
                           )
                         ) : (
-                          <span className="inline-flex rounded-full border border-[#B45309] bg-[#FEF3C7] px-2.5 py-0.5 text-xs font-extrabold text-[#92400E]">
+                          <span className="inline-flex rounded-full border border-[#B45309] bg-[#FEF3C7] px-2.5 py-0.5 text-xs font-extrabold text-[#92400E] dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-300">
                             Đang làm dở
                           </span>
                         )}
                       </td>
-                      <td className="px-4 py-3.5 text-xs font-medium text-[#57534E] tabular-nums">
+                      <td className="px-4 py-3.5 text-xs font-medium text-[#57534E] tabular-nums dark:text-[#B5AEA4]">
                         {row.formattedDate}
                       </td>
                       <td className="px-4 py-3.5 text-right">
                         <Link
                           href={row.actionHref}
-                          className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-[#1E293B] px-3 py-1.5 text-xs font-extrabold text-[#1E293B] transition-colors duration-150 ${
+                          className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-colors duration-150 dark:border-[#5C5349] ${
                             row.isSubmitted
-                              ? 'bg-white hover:bg-[#FBF2D5]'
-                              : 'bg-[#FACC15] hover:bg-[#FDE047]'
+                              ? 'bg-white text-[#1E293B] hover:bg-[#FBF2D5] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:hover:bg-[#2F2A24]'
+                              : 'bg-[#FACC15] text-[#1E293B] hover:bg-[#FDE047]'
                           }`}
                         >
                           {row.actionLabel}
@@ -725,15 +735,15 @@ const ExamHistorySection = memo(function ExamHistorySection({
 
 function ExamHubFallback() {
   return (
-    <div className="min-h-screen bg-[#FCF9F0] text-[#1E293B]">
+    <div className="min-h-screen bg-[#FCF9F0] text-[#1E293B] dark:bg-[#141210] dark:text-[#F3EFE6]">
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
-        <div className="mb-6 h-52 animate-pulse rounded-2xl border-[1.5px] border-[#E7E0CC] bg-[#FBF2D5] sm:mb-8" />
-        <div className="mb-6 h-40 animate-pulse rounded-2xl border-[1.5px] border-[#E7E0CC] bg-white" />
+        <div className="mb-6 h-52 animate-pulse rounded-2xl border-[1.5px] border-[#E7E0CC] bg-[#FBF2D5] sm:mb-8 dark:border-[#36302A] dark:bg-[#26221E]" />
+        <div className="mb-6 h-40 animate-pulse rounded-2xl border-[1.5px] border-[#E7E0CC] bg-white dark:border-[#36302A] dark:bg-[#2F2A24]" />
         <div className="grid gap-5 sm:gap-6 md:grid-cols-2 lg:grid-cols-3">
           {Array.from({ length: 6 }).map((_, idx) => (
             <div
               key={idx}
-              className="h-80 animate-pulse rounded-2xl border-[1.5px] border-[#E7E0CC] bg-white"
+              className="h-80 animate-pulse rounded-2xl border-[1.5px] border-[#E7E0CC] bg-white dark:border-[#36302A] dark:bg-[#2F2A24]"
             />
           ))}
         </div>
@@ -1081,48 +1091,52 @@ function ExamHubContent() {
   }, [attempts, safeAttemptsPage]);
 
   return (
-    <div className="min-h-screen bg-[#FCF9F0] text-[#1E293B]">
+    <div className="min-h-screen bg-[#FCF9F0] text-[#1E293B] dark:bg-[#141210] dark:text-[#F3EFE6]">
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
         {/* Hero Header */}
-        <section className="kf-card kf-shadow mb-6 overflow-hidden bg-[#FBF2D5] p-4 sm:mb-8 sm:p-6 lg:p-8">
+        <section className="kf-card kf-shadow mb-6 overflow-hidden bg-[#FBF2D5] p-4 sm:mb-8 sm:p-6 lg:p-8 dark:bg-[#2D2516]">
           <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-center lg:gap-6">
             <div className="min-w-0 max-w-2xl">
-              <span className="inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-full border-[1.25px] border-[#1E293B] bg-[#FACC15] px-3 py-1 text-[11px] font-extrabold text-[#1E293B] sm:text-xs">
+              <span className="inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-full border-[1.25px] border-[#1E293B] bg-[#FACC15] px-3 py-1 text-[11px] font-extrabold text-[#1E293B] sm:text-xs dark:border-[#5C5349]">
                 <ClipboardCheck className="h-3.5 w-3.5 shrink-0" />
                 <span>JLPT MOCK EXAM ENGINE · N5–N2</span>
               </span>
-              <h1 className="mt-3 text-2xl font-extrabold tracking-tight text-[#1E293B] sm:text-4xl">
+              <h1 className="mt-3 text-2xl font-extrabold tracking-tight text-[#1E293B] sm:text-4xl dark:text-[#F3EFE6]">
                 Phòng Thi Thử JLPT Chuẩn Đề Thật
               </h1>
-              <p className="mt-2 text-sm leading-relaxed text-[#57534E]">
+              <p className="mt-2 text-sm leading-relaxed text-[#57534E] dark:text-[#B5AEA4]">
                 Luyện đề chuẩn JLPT N5–N2 (Từ vựng/Kanji · Ngữ pháp/Đọc hiểu · Nghe hiểu), tự động
-                chấm thang <strong className="text-[#1E293B]">180 điểm</strong> kèm kiểm tra{' '}
-                <strong className="text-[#DC2626]">điểm liệt chuẩn JLPT</strong> và đưa câu sai vào
-                bộ thẻ <strong className="text-[#1E293B]">FSRS-5</strong> chỉ với 1 click.
+                chấm thang <strong className="text-[#1E293B] dark:text-[#F3EFE6]">180 điểm</strong> kèm kiểm tra{' '}
+                <strong className="text-[#DC2626] dark:text-red-400">điểm liệt chuẩn JLPT</strong> và đưa câu sai vào
+                bộ thẻ <strong className="text-[#1E293B] dark:text-[#F3EFE6]">FSRS-5</strong> chỉ với 1 click.
               </p>
             </div>
 
             {/* Quick Stats + Default Mode */}
             <div className="flex w-full min-w-0 flex-col gap-3 lg:w-auto lg:min-w-[290px]">
               <div className="grid grid-cols-2 gap-2.5">
-                <div className="rounded-2xl border-[1.5px] border-[#1E293B] bg-white px-3.5 py-2.5 sm:px-4 sm:py-3">
-                  <div className="text-[11px] font-bold text-[#57534E]">Lượt đã nộp</div>
-                  <div className="mt-0.5 text-xl font-extrabold text-[#1E293B] tabular-nums sm:text-2xl">
+                <div className="rounded-2xl border-[1.5px] border-[#1E293B] bg-white px-3.5 py-2.5 sm:px-4 sm:py-3 dark:border-[#5C5349] dark:bg-[#1D1A17]">
+                  <div className="text-[11px] font-bold text-[#57534E] dark:text-[#B5AEA4]">
+                    Lượt đã nộp
+                  </div>
+                  <div className="mt-0.5 text-xl font-extrabold text-[#1E293B] tabular-nums sm:text-2xl dark:text-[#F3EFE6]">
                     {submittedCount}
                   </div>
                 </div>
-                <div className="rounded-2xl border-[1.5px] border-[#1E293B] bg-[#D1FAE5] px-3.5 py-2.5 sm:px-4 sm:py-3">
-                  <div className="text-[11px] font-bold text-[#065F46]">Số lần ĐẠT</div>
-                  <div className="mt-0.5 text-xl font-extrabold text-[#065F46] tabular-nums sm:text-2xl">
+                <div className="rounded-2xl border-[1.5px] border-[#1E293B] bg-[#D1FAE5] px-3.5 py-2.5 sm:px-4 sm:py-3 dark:border-emerald-700/60 dark:bg-emerald-950/50">
+                  <div className="text-[11px] font-bold text-[#065F46] dark:text-emerald-300">
+                    Số lần ĐẠT
+                  </div>
+                  <div className="mt-0.5 text-xl font-extrabold text-[#065F46] tabular-nums sm:text-2xl dark:text-emerald-300">
                     {passedCount}
                   </div>
                 </div>
               </div>
 
-              <div className="rounded-2xl border-[1.5px] border-[#1E293B] bg-white p-3">
-                <div className="mb-1.5 flex items-center justify-between text-[11px] font-extrabold text-[#57534E]">
+              <div className="rounded-2xl border-[1.5px] border-[#1E293B] bg-white p-3 dark:border-[#5C5349] dark:bg-[#1D1A17]">
+                <div className="mb-1.5 flex items-center justify-between text-[11px] font-extrabold text-[#57534E] dark:text-[#B5AEA4]">
                   <span>CHẾ ĐỘ MẶC ĐỊNH</span>
-                  <Sparkles className="h-3.5 w-3.5 text-[#B45309]" />
+                  <Sparkles className="h-3.5 w-3.5 text-[#B45309] dark:text-amber-400" />
                 </div>
                 <div className="grid grid-cols-2 gap-1.5">
                   <button
@@ -1133,8 +1147,8 @@ function ExamHubContent() {
                     }}
                     className={`min-h-[40px] rounded-lg border px-2 py-1.5 text-center text-[11px] font-extrabold leading-tight transition-[background-color,border-color,color] duration-150 sm:min-h-0 sm:px-2.5 sm:text-xs ${
                       globalMode === 'strict'
-                        ? 'border-[#1E293B] bg-[#1E293B] text-white'
-                        : 'border-[#E7E0CC] bg-[#FCF9F0] text-[#57534E] hover:bg-[#FBF2D5]'
+                        ? 'border-[#1E293B] bg-[#1E293B] text-white dark:border-[#F3EFE6] dark:bg-[#F3EFE6] dark:text-[#141210]'
+                        : 'border-[#E7E0CC] bg-[#FCF9F0] text-[#57534E] hover:bg-[#FBF2D5] dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#B5AEA4] dark:hover:bg-[#2F2A24] dark:hover:text-[#F3EFE6]'
                     }`}
                   >
                     Thi thật (Strict)
@@ -1147,14 +1161,14 @@ function ExamHubContent() {
                     }}
                     className={`min-h-[40px] rounded-lg border px-2 py-1.5 text-center text-[11px] font-extrabold leading-tight transition-[background-color,border-color,color] duration-150 sm:min-h-0 sm:px-2.5 sm:text-xs ${
                       globalMode === 'practice'
-                        ? 'border-[#1E293B] bg-[#FACC15] text-[#1E293B]'
-                        : 'border-[#E7E0CC] bg-[#FCF9F0] text-[#57534E] hover:bg-[#FBF2D5]'
+                        ? 'border-[#1E293B] bg-[#FACC15] text-[#1E293B] dark:border-[#5C5349]'
+                        : 'border-[#E7E0CC] bg-[#FCF9F0] text-[#57534E] hover:bg-[#FBF2D5] dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#B5AEA4] dark:hover:bg-[#2F2A24] dark:hover:text-[#F3EFE6]'
                     }`}
                   >
                     Luyện tập (Practice)
                   </button>
                 </div>
-                <p className="mt-1.5 text-[11px] leading-snug text-[#57534E]">
+                <p className="mt-1.5 text-[11px] leading-snug text-[#57534E] dark:text-[#B5AEA4]">
                   {globalMode === 'strict'
                     ? 'Băng nghe chỉ phát 1 lần duy nhất như phòng thi thật.'
                     : 'Tự do tua, tạm dừng và chỉnh tốc độ audio 0.85x–1.25x.'}
@@ -1166,10 +1180,10 @@ function ExamHubContent() {
 
         {/* Exam Catalog Anchor + Search, Filter & Sort Toolbar */}
         <div id="exams-grid-top" className="scroll-mt-24">
-          <div className="mb-5 space-y-3 rounded-2xl border-[1.5px] border-[#1E293B] bg-white p-3.5 shadow-[3px_3px_0_#1E293B] sm:mb-6 sm:p-4">
+          <div className="mb-5 space-y-3 rounded-2xl border-[1.5px] border-[#1E293B] bg-white p-3.5 shadow-[3px_3px_0_#1E293B] sm:mb-6 sm:p-4 dark:border-[#5C5349] dark:bg-[#1D1A17] dark:shadow-[3px_3px_0_#070605]">
             {/* Row 1: Level Chips with exact counts */}
             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-              <span className="mr-0.5 text-[11px] font-extrabold tracking-wider text-[#57534E] uppercase">
+              <span className="mr-0.5 text-[11px] font-extrabold tracking-wider text-[#57534E] uppercase dark:text-[#B5AEA4]">
                 Cấp JLPT:
               </span>
               {LEVEL_FILTERS.map((chip) => {
@@ -1181,18 +1195,18 @@ function ExamHubContent() {
                     type="button"
                     aria-pressed={active}
                     onClick={() => handleLevelChange(chip.key)}
-                    className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-[background-color,color,box-shadow] duration-150 sm:min-h-0 sm:px-3.5 ${
+                    className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-[background-color,color,box-shadow] duration-150 sm:min-h-0 sm:px-3.5 dark:border-[#5C5349] ${
                       active
-                        ? 'bg-[#1E293B] text-white shadow-[2px_2px_0_#FACC15]'
-                        : 'bg-[#FCF9F0] text-[#1E293B] hover:bg-[#FBF2D5]'
+                        ? 'bg-[#1E293B] text-white shadow-[2px_2px_0_#FACC15] dark:border-[#F3EFE6] dark:bg-[#F3EFE6] dark:text-[#141210]'
+                        : 'bg-[#FCF9F0] text-[#1E293B] hover:bg-[#FBF2D5] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:hover:bg-[#2F2A24]'
                     }`}
                   >
                     <span>{chip.label}</span>
                     <span
                       className={`inline-flex min-w-[20px] justify-center rounded-md px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums ${
                         active
-                          ? 'bg-white/15 text-[#FACC15]'
-                          : 'bg-[#1E293B]/10 text-[#57534E]'
+                          ? 'bg-white/15 text-[#FACC15] dark:bg-[#141210]/15 dark:text-[#92400E]'
+                          : 'bg-[#1E293B]/10 text-[#57534E] dark:bg-white/10 dark:text-[#B5AEA4]'
                       }`}
                     >
                       {examsQuery.isLoading ? '…' : count}
@@ -1203,23 +1217,23 @@ function ExamHubContent() {
             </div>
 
             {/* Row 2: Search input + Sort dropdown */}
-            <div className="flex flex-col gap-2.5 border-t border-[#EFE8D5] pt-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-2.5 border-t border-[#EFE8D5] pt-3 sm:flex-row sm:items-center sm:justify-between dark:border-[#36302A]">
               <div className="relative min-w-0 flex-1">
-                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#78716C]" />
+                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#78716C] dark:text-[#8E867B]" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => handleSearchChange(e.target.value)}
                   placeholder="Tìm đề theo năm, tháng hoặc từ khóa... VD: 2025, 2024-07, N3"
                   aria-label="Tìm kiếm đề thi JLPT"
-                  className="min-h-[44px] w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] py-2 pr-10 pl-9 text-base font-semibold text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:bg-white focus:ring-2 focus:ring-[#FACC15] sm:min-h-[38px] sm:text-sm"
+                  className="min-h-[44px] w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] py-2 pr-10 pl-9 text-base font-semibold text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:bg-white focus:ring-2 focus:ring-[#FACC15] sm:min-h-[38px] sm:text-sm dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:placeholder:text-[#8E867B] dark:focus:bg-[#1D1A17]"
                 />
                 {searchQuery && (
                   <button
                     type="button"
                     onClick={() => handleSearchChange('')}
                     aria-label="Xóa từ khóa tìm kiếm"
-                    className="absolute top-1/2 right-1.5 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-[#78716C] transition-colors duration-150 hover:bg-[#FBF2D5] hover:text-[#1E293B]"
+                    className="absolute top-1/2 right-1.5 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-[#78716C] transition-colors duration-150 hover:bg-[#FBF2D5] hover:text-[#1E293B] dark:text-[#B5AEA4] dark:hover:bg-[#2F2A24] dark:hover:text-[#F3EFE6]"
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -1229,7 +1243,7 @@ function ExamHubContent() {
               <div className="flex shrink-0 items-center gap-2">
                 <label
                   htmlFor="exam-sort-select"
-                  className="inline-flex shrink-0 items-center gap-1 text-xs font-extrabold text-[#57534E]"
+                  className="inline-flex shrink-0 items-center gap-1 text-xs font-extrabold text-[#57534E] dark:text-[#B5AEA4]"
                 >
                   <ArrowUpDown className="h-3.5 w-3.5 shrink-0" />
                   <span>Sắp xếp:</span>
@@ -1238,7 +1252,7 @@ function ExamHubContent() {
                   id="exam-sort-select"
                   value={sortBy}
                   onChange={(e) => handleSortChange(e.target.value as ExamSortKey)}
-                  className="min-h-[42px] min-w-0 flex-1 rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] px-3 py-1.5 text-base font-extrabold text-[#1E293B] outline-none focus:bg-white focus:ring-2 focus:ring-[#FACC15] sm:min-h-[38px] sm:flex-none sm:text-xs"
+                  className="min-h-[42px] min-w-0 flex-1 rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] px-3 py-1.5 text-base font-extrabold text-[#1E293B] outline-none focus:bg-white focus:ring-2 focus:ring-[#FACC15] sm:min-h-[38px] sm:flex-none sm:text-xs dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:focus:bg-[#1D1A17]"
                 >
                   <option value="newest">Mới nhất</option>
                   <option value="oldest">Cũ nhất</option>
@@ -1248,27 +1262,27 @@ function ExamHubContent() {
             </div>
 
             {/* Row 3: Quick Filters (Audio toggle + Status filter + Reset) & Status Summary */}
-            <div className="flex flex-col gap-2.5 border-t border-[#EFE8D5] pt-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-col gap-2.5 border-t border-[#EFE8D5] pt-3 lg:flex-row lg:items-center lg:justify-between dark:border-[#36302A]">
               <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 <button
                   type="button"
                   onClick={handleToggleAudio}
                   aria-pressed={hasAudioOnly}
-                  className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-[background-color,color,box-shadow] duration-150 sm:min-h-0 ${
+                  className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-[background-color,color,box-shadow] duration-150 sm:min-h-0 dark:border-[#5C5349] ${
                     hasAudioOnly
-                      ? 'bg-[#D1FAE5] text-[#065F46] shadow-[2px_2px_0_#1E293B]'
-                      : 'bg-white text-[#57534E] hover:bg-[#FEF6D8] hover:text-[#1E293B]'
+                      ? 'bg-[#D1FAE5] text-[#065F46] shadow-[2px_2px_0_#1E293B] dark:border-emerald-700/60 dark:bg-emerald-950/50 dark:text-emerald-300 dark:shadow-[2px_2px_0_#070605]'
+                      : 'bg-white text-[#57534E] hover:bg-[#FEF6D8] hover:text-[#1E293B] dark:bg-[#26221E] dark:text-[#B5AEA4] dark:hover:bg-[#2F2A24] dark:hover:text-[#F3EFE6]'
                   }`}
                 >
                   <Headphones className="h-3.5 w-3.5 shrink-0" />
                   <span>Có Audio Nghe</span>
-                  <span className="inline-flex min-w-[20px] justify-center rounded-md bg-black/5 px-1.5 py-0.5 text-[10px] tabular-nums">
+                  <span className="inline-flex min-w-[20px] justify-center rounded-md bg-black/5 px-1.5 py-0.5 text-[10px] tabular-nums dark:bg-white/10">
                     {examsQuery.isLoading ? '…' : audioCount}
                   </span>
                 </button>
 
                 <span
-                  className="hidden h-5 w-px bg-[#E7E0CC] sm:inline-block"
+                  className="hidden h-5 w-px bg-[#E7E0CC] sm:inline-block dark:bg-[#36302A]"
                   aria-hidden="true"
                 />
 
@@ -1285,10 +1299,10 @@ function ExamHubContent() {
                         type="button"
                         aria-pressed={active}
                         onClick={() => handleStatusChange(st.key)}
-                        className={`min-h-[38px] rounded-xl border-[1.5px] border-[#1E293B] px-2.5 py-1.5 text-xs font-extrabold transition-[background-color,color,box-shadow] duration-150 sm:min-h-0 sm:px-3 ${
+                        className={`min-h-[38px] rounded-xl border-[1.5px] border-[#1E293B] px-2.5 py-1.5 text-xs font-extrabold transition-[background-color,color,box-shadow] duration-150 sm:min-h-0 sm:px-3 dark:border-[#5C5349] ${
                           active
-                            ? 'bg-[#FACC15] text-[#1E293B] shadow-[2px_2px_0_#1E293B]'
-                            : 'bg-white text-[#57534E] hover:bg-[#FCF9F0] hover:text-[#1E293B]'
+                            ? 'bg-[#FACC15] text-[#1E293B] shadow-[2px_2px_0_#1E293B] dark:shadow-[2px_2px_0_#070605]'
+                            : 'bg-white text-[#57534E] hover:bg-[#FCF9F0] hover:text-[#1E293B] dark:bg-[#26221E] dark:text-[#B5AEA4] dark:hover:bg-[#2F2A24] dark:hover:text-[#F3EFE6]'
                         }`}
                       >
                         {st.label}
@@ -1301,7 +1315,7 @@ function ExamHubContent() {
                   <button
                     type="button"
                     onClick={handleResetFilters}
-                    className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-[#1E293B]/35 bg-[#FCF9F0] px-3 py-1.5 text-xs font-extrabold text-[#57534E] transition-colors duration-150 hover:border-[#1E293B] hover:bg-[#FBF2D5] hover:text-[#1E293B] sm:min-h-0"
+                    className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-[#1E293B]/35 bg-[#FCF9F0] px-3 py-1.5 text-xs font-extrabold text-[#57534E] transition-colors duration-150 hover:border-[#1E293B] hover:bg-[#FBF2D5] hover:text-[#1E293B] sm:min-h-0 dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#B5AEA4] dark:hover:border-[#5C5349] dark:hover:bg-[#2F2A24] dark:hover:text-[#F3EFE6]"
                   >
                     <X className="h-3.5 w-3.5 shrink-0" />
                     <span>Xóa lọc</span>
@@ -1309,7 +1323,7 @@ function ExamHubContent() {
                 )}
               </div>
 
-              <div className="text-xs font-bold text-[#57534E] tabular-nums">
+              <div className="text-xs font-bold text-[#57534E] tabular-nums dark:text-[#B5AEA4]">
                 {examsQuery.isLoading ? (
                   'Đang tải danh sách đề thi...'
                 ) : filteredExams.length === 0 ? (
@@ -1317,14 +1331,19 @@ function ExamHubContent() {
                 ) : (
                   <span>
                     Trang{' '}
-                    <strong className="font-extrabold text-[#1E293B]">{safeCurrentPage}</strong> /{' '}
-                    <strong className="font-extrabold text-[#1E293B]">{totalPages}</strong> · Hiển
-                    thị{' '}
-                    <strong className="font-extrabold text-[#1E293B]">
+                    <strong className="font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
+                      {safeCurrentPage}
+                    </strong>{' '}
+                    /{' '}
+                    <strong className="font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
+                      {totalPages}
+                    </strong>{' '}
+                    · Hiển thị{' '}
+                    <strong className="font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
                       {pageRangeStart}–{pageRangeEnd}
                     </strong>{' '}
                     /{' '}
-                    <strong className="font-extrabold text-[#1E293B]">
+                    <strong className="font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
                       {filteredExams.length}
                     </strong>{' '}
                     đề thi
@@ -1340,13 +1359,13 @@ function ExamHubContent() {
               {Array.from({ length: 6 }).map((_, idx) => (
                 <div
                   key={idx}
-                  className="h-80 animate-pulse rounded-2xl border-[1.5px] border-[#E7E0CC] bg-white"
+                  className="h-80 animate-pulse rounded-2xl border-[1.5px] border-[#E7E0CC] bg-white dark:border-[#36302A] dark:bg-[#2F2A24]"
                 />
               ))}
             </div>
           ) : examsQuery.isError ? (
-            <div className="kf-card border-[#DC2626] bg-[#FEE2E2]/40 p-6 text-center">
-              <p className="text-sm font-bold text-[#DC2626]">
+            <div className="kf-card border-[#DC2626] bg-[#FEE2E2]/40 p-6 text-center dark:border-red-700/60 dark:bg-red-950/40">
+              <p className="text-sm font-bold text-[#DC2626] dark:text-red-300">
                 Không thể tải danh sách đề thi. Vui lòng kiểm tra kết nối máy chủ và thử lại.
               </p>
               <button
@@ -1359,11 +1378,11 @@ function ExamHubContent() {
             </div>
           ) : filteredExams.length === 0 ? (
             <div className="kf-card p-8 text-center sm:p-10">
-              <ClipboardCheck className="mx-auto h-10 w-10 text-[#A8A29E]" />
-              <h2 className="mt-3 text-lg font-extrabold text-[#1E293B]">
+              <ClipboardCheck className="mx-auto h-10 w-10 text-[#A8A29E] dark:text-[#8E867B]" />
+              <h2 className="mt-3 text-lg font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
                 Không tìm thấy đề thi phù hợp
               </h2>
-              <p className="mt-1 text-sm text-[#57534E]">
+              <p className="mt-1 text-sm text-[#57534E] dark:text-[#B5AEA4]">
                 {allExams.length > 0
                   ? `Thử điều chỉnh từ khóa, trạng thái hoặc xóa bộ lọc để xem toàn bộ ${allExams.length} đề thi JLPT.`
                   : 'Hiện chưa có đề thi nào khả dụng.'}

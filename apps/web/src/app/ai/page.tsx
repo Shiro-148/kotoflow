@@ -33,9 +33,9 @@ function AiResultPanelSkeleton() {
       className="kf-card kf-shadow min-h-[240px] space-y-4 p-4 sm:min-h-[380px] sm:p-6"
       aria-label="Đang tải khung kết quả AI"
     >
-      <div className="h-14 w-56 rounded-xl bg-[#FBF2D5]" />
-      <div className="h-28 rounded-xl border border-[#E7E0CC] bg-[#FCF9F0]" />
-      <div className="h-24 rounded-xl border border-[#E7E0CC] bg-[#FCF9F0]" />
+      <div className="h-14 w-56 animate-pulse rounded-xl bg-[#FBF2D5] dark:bg-[#2F2A24]" />
+      <div className="h-28 animate-pulse rounded-xl border border-[#E7E0CC] bg-[#FCF9F0] dark:border-[#36302A] dark:bg-[#2F2A24]" />
+      <div className="h-24 animate-pulse rounded-xl border border-[#E7E0CC] bg-[#FCF9F0] dark:border-[#36302A] dark:bg-[#2F2A24]" />
     </div>
   );
 }
@@ -383,48 +383,50 @@ function AiTutorContent() {
       : null;
 
   return (
-    <div className="min-h-screen bg-[#FCF9F0] text-[#1E293B]">
+    <div className="min-h-screen bg-[#FCF9F0] text-[#1E293B] dark:bg-[#141210] dark:text-[#F3EFE6]">
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-7">
         {/* Top Hero & Quota Banner */}
-        <section className="kf-card kf-shadow mb-6 bg-[#FBF2D5] p-4 sm:p-6">
+        <section className="kf-card kf-shadow mb-6 bg-[#FBF2D5] p-4 sm:p-6 dark:bg-[#2D2516]">
           <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border-[1.25px] border-[#1E293B] bg-[#FACC15] px-3 py-0.5 text-xs font-extrabold text-[#1E293B]">
+                <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border-[1.25px] border-[#1E293B] bg-[#FACC15] px-3 py-0.5 text-xs font-extrabold text-[#1E293B] dark:border-[#5C5349]">
                   <Bot className="h-3.5 w-3.5 shrink-0" />
                   <span>KotoFlow AI Tutor Studio</span>
                 </span>
                 {quota?.aiMode === 'live' ? (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-[#059669] bg-[#D1FAE5] px-2.5 py-0.5 text-[11px] font-extrabold text-[#065F46]">
+                  <span className="inline-flex items-center gap-1 rounded-full border border-[#059669] bg-[#D1FAE5] px-2.5 py-0.5 text-[11px] font-extrabold text-[#065F46] dark:border-emerald-700/60 dark:bg-emerald-950/50 dark:text-emerald-300">
                     <Sparkles className="h-3 w-3 shrink-0" />
                     AI Live
                   </span>
                 ) : (
-                  <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-[#1E293B] bg-white px-2.5 py-0.5 text-[11px] font-extrabold text-[#92400E]">
+                  <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-[#1E293B] bg-white px-2.5 py-0.5 text-[11px] font-extrabold text-[#92400E] dark:border-[#5C5349] dark:bg-[#1D1A17] dark:text-amber-300">
                     <Sparkles className="h-3 w-3 shrink-0" />
                     <span>Chế độ Demo (SudachiPy nội bộ)</span>
                   </span>
                 )}
                 <Link
                   href="/reading?tab=roleplay"
-                  className="inline-flex min-h-[34px] max-w-full items-center gap-1.5 rounded-full border-[1.25px] border-[#1E293B] bg-[#E0F2FE] px-3 py-1 text-[11px] font-extrabold text-[#075985] shadow-[2px_2px_0_#1E293B] transition-[transform,background-color] duration-150 hover:-translate-y-0.5 hover:bg-[#BAE6FD] sm:min-h-0 sm:py-0.5"
+                  className="inline-flex min-h-[34px] max-w-full items-center gap-1.5 rounded-full border-[1.25px] border-[#1E293B] bg-[#E0F2FE] px-3 py-1 text-[11px] font-extrabold text-[#075985] shadow-[2px_2px_0_#1E293B] transition-[transform,background-color] duration-150 hover:-translate-y-0.5 hover:bg-[#BAE6FD] sm:min-h-0 sm:py-0.5 dark:border-sky-700/60 dark:bg-sky-950/60 dark:text-sky-300 dark:shadow-[2px_2px_0_#070605] dark:hover:bg-sky-900/60"
                 >
                   <Headphones className="h-3 w-3 shrink-0" />
                   <span>Hội thoại nhập vai → Đọc &amp; Shadowing</span>
                 </Link>
               </div>
-              <h1 className="mt-2.5 break-words text-xl font-extrabold tracking-tight text-[#1E293B] sm:text-3xl">
+              <h1 className="mt-2.5 break-words text-xl font-extrabold tracking-tight text-[#1E293B] sm:text-3xl dark:text-[#F3EFE6]">
                 Gia sư AI Tiếng Nhật N5–N2
               </h1>
-              <p className="mt-1 text-sm text-[#57534E]">
+              <p className="mt-1 text-sm text-[#57534E] dark:text-[#B5AEA4]">
                 Chấm sửa bài viết chi tiết theo chuẩn JLPT và giải phẫu ngữ pháp, sắc thái mọi câu tiếng Nhật khó.
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
               {/* Furigana quick toggle */}
-              <div className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-xl border-[1.5px] border-[#1E293B] bg-white p-1">
-                <span className="px-2 text-[11px] font-extrabold text-[#57534E]">Furigana</span>
+              <div className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-xl border-[1.5px] border-[#1E293B] bg-white p-1 dark:border-[#5C5349] dark:bg-[#1D1A17]">
+                <span className="px-2 text-[11px] font-extrabold text-[#57534E] dark:text-[#B5AEA4]">
+                  Furigana
+                </span>
                 {FURIGANA_OPTIONS.map((opt) => (
                   <button
                     key={opt.value}
@@ -435,8 +437,8 @@ function AiTutorContent() {
                     }}
                     className={`min-h-[34px] rounded-lg px-2 py-1 text-[11px] font-extrabold transition-colors duration-150 sm:min-h-0 ${
                       furiganaMode === opt.value
-                        ? 'bg-[#1E293B] text-white'
-                        : 'text-[#57534E] hover:bg-[#FBF2D5] hover:text-[#1E293B]'
+                        ? 'bg-[#1E293B] text-white dark:bg-[#F3EFE6] dark:text-[#141210]'
+                        : 'text-[#57534E] hover:bg-[#FBF2D5] hover:text-[#1E293B] dark:text-[#B5AEA4] dark:hover:bg-[#2F2A24] dark:hover:text-[#F3EFE6]'
                     }`}
                   >
                     {opt.label}
@@ -445,8 +447,8 @@ function AiTutorContent() {
               </div>
 
               {/* Daily Quota Pill */}
-              <div className="inline-flex min-w-[168px] max-w-full items-center gap-2 rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3 py-2 text-xs font-extrabold tabular-nums text-[#1E293B] shadow-[2px_2px_0_#1E293B] sm:px-3.5">
-                <Sparkles className="h-4 w-4 shrink-0 text-[#B45309]" />
+              <div className="inline-flex min-w-[168px] max-w-full items-center gap-2 rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3 py-2 text-xs font-extrabold tabular-nums text-[#1E293B] shadow-[2px_2px_0_#1E293B] sm:px-3.5 dark:border-[#5C5349] dark:bg-[#1D1A17] dark:text-[#F3EFE6] dark:shadow-[2px_2px_0_#070605]">
+                <Sparkles className="h-4 w-4 shrink-0 text-[#B45309] dark:text-amber-400" />
                 {quotaQuery.isLoading ? (
                   <span>Đang kiểm tra lượt...</span>
                 ) : (
@@ -454,7 +456,9 @@ function AiTutorContent() {
                     Còn{' '}
                     <strong
                       className={
-                        (quota?.remaining ?? 0) <= 3 ? 'text-[#DC2626]' : 'text-[#065F46]'
+                        (quota?.remaining ?? 0) <= 3
+                          ? 'text-[#DC2626] dark:text-red-400'
+                          : 'text-[#065F46] dark:text-emerald-400'
                       }
                     >
                       {quota?.remaining ?? 0}/{quota?.dailyLimit ?? 20}
@@ -469,7 +473,7 @@ function AiTutorContent() {
 
         {/* Redirect hint if user landed via legacy ?tab=roleplay link */}
         {tabParam === 'roleplay' && (
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border-[1.5px] border-[#1E293B] bg-[#E0F2FE] px-4 py-3 text-sm font-bold text-[#075985]">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border-[1.5px] border-[#1E293B] bg-[#E0F2FE] px-4 py-3 text-sm font-bold text-[#075985] dark:border-sky-700/60 dark:bg-sky-950/50 dark:text-sky-300">
             <span className="flex min-w-0 items-center gap-2">
               <Headphones className="h-4 w-4 shrink-0" />
               <span>
@@ -478,7 +482,7 @@ function AiTutorContent() {
             </span>
             <Link
               href="/reading?tab=roleplay"
-              className="inline-flex min-h-[36px] items-center rounded-lg border-[1.25px] border-[#1E293B] bg-white px-3 py-1 text-xs font-extrabold text-[#1E293B] hover:bg-[#FACC15]"
+              className="inline-flex min-h-[36px] items-center rounded-lg border-[1.25px] border-[#1E293B] bg-white px-3 py-1 text-xs font-extrabold text-[#1E293B] hover:bg-[#FACC15] dark:border-[#5C5349] dark:bg-[#1D1A17] dark:text-[#F3EFE6] dark:hover:bg-[#FACC15] dark:hover:text-[#1E293B]"
             >
               Mở ngay →
             </Link>
@@ -487,7 +491,7 @@ function AiTutorContent() {
 
         {/* Global Toast Notice */}
         {globalNotice && (
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border-[1.5px] border-[#1E293B] bg-[#D1FAE5] px-3.5 py-2.5 text-sm font-bold text-[#065F46] sm:px-4">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border-[1.5px] border-[#1E293B] bg-[#D1FAE5] px-3.5 py-2.5 text-sm font-bold text-[#065F46] sm:px-4 dark:border-emerald-700/60 dark:bg-emerald-950/50 dark:text-emerald-300">
             <span className="flex min-w-0 flex-1 items-center gap-2 break-words">
               <Check className="h-4 w-4 shrink-0" />
               <span>{globalNotice}</span>
@@ -529,15 +533,15 @@ function AiTutorContent() {
                 onClick={() => handleSelectTab(tab.id)}
                 className={`flex min-h-[68px] min-w-0 flex-col items-start gap-2 rounded-2xl border-[1.5px] border-[#1E293B] p-3 text-left transition-[transform,background-color,color,box-shadow] duration-150 sm:min-h-0 sm:flex-row sm:items-center sm:gap-3.5 sm:px-4 sm:py-3.5 ${
                   active
-                    ? 'bg-[#1E293B] text-white shadow-[3px_3px_0_#FACC15]'
-                    : 'bg-white text-[#1E293B] hover:bg-[#FEF9E7]'
+                    ? 'bg-[#1E293B] text-white shadow-[3px_3px_0_#FACC15] dark:border-[#FACC15] dark:bg-[#2D2516] dark:text-[#F3EFE6]'
+                    : 'bg-white text-[#1E293B] hover:bg-[#FEF9E7] dark:border-[#5C5349] dark:bg-[#1D1A17] dark:text-[#F3EFE6] dark:hover:bg-[#2F2A24]'
                 }`}
               >
                 <span
                   className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-[1.25px] sm:h-10 sm:w-10 ${
                     active
                       ? 'border-[#FACC15] bg-[#FACC15] text-[#1E293B]'
-                      : 'border-[#1E293B] bg-[#FBF2D5] text-[#1E293B]'
+                      : 'border-[#1E293B] bg-[#FBF2D5] text-[#1E293B] dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#FACC15]'
                   }`}
                 >
                   <Icon className="h-4.5 w-4.5 sm:h-5 sm:w-5" />
@@ -548,7 +552,7 @@ function AiTutorContent() {
                   </div>
                   <div
                     className={`mt-0.5 line-clamp-2 text-[11px] font-semibold leading-snug sm:mt-0 sm:truncate sm:text-xs ${
-                      active ? 'text-[#CBD5E1]' : 'text-[#57534E]'
+                      active ? 'text-[#CBD5E1] dark:text-[#B5AEA4]' : 'text-[#57534E] dark:text-[#B5AEA4]'
                     }`}
                   >
                     {tab.desc}
@@ -566,11 +570,11 @@ function AiTutorContent() {
           <div className="grid grid-cols-1 gap-5 sm:gap-6 lg:grid-cols-[1fr_1.1fr]">
             {/* Left Form */}
             <section className="kf-card kf-shadow min-w-0 p-4 sm:p-6">
-              <h2 className="flex items-center gap-2 text-base font-extrabold text-[#1E293B] sm:text-lg">
-                <PenLine className="h-5 w-5 shrink-0 text-[#92400E]" />
+              <h2 className="flex items-center gap-2 text-base font-extrabold text-[#1E293B] sm:text-lg dark:text-[#F3EFE6]">
+                <PenLine className="h-5 w-5 shrink-0 text-[#92400E] dark:text-amber-400" />
                 <span>Gửi đoạn văn tiếng Nhật để chấm chữa</span>
               </h2>
-              <p className="mt-1 text-xs font-medium text-[#57534E]">
+              <p className="mt-1 text-xs font-medium text-[#57534E] dark:text-[#B5AEA4]">
                 AI sẽ chấm thang điểm 0–100, viết lại tự nhiên hơn theo cấp độ JLPT và liệt kê từng lỗi trợ từ, chia thể, kính ngữ.
               </p>
 
@@ -586,7 +590,7 @@ function AiTutorContent() {
                       setWritingText(sample.text);
                       setWritingError(null);
                     }}
-                    className="min-h-[34px] rounded-full border border-[#1E293B]/35 bg-[#FCF9F0] px-3 py-1 text-[11px] font-bold text-[#1E293B] hover:border-[#1E293B] hover:bg-[#FACC15] sm:min-h-0"
+                    className="min-h-[34px] rounded-full border border-[#1E293B]/35 bg-[#FCF9F0] px-3 py-1 text-[11px] font-bold text-[#1E293B] hover:border-[#1E293B] hover:bg-[#FACC15] sm:min-h-0 dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:hover:border-[#FACC15] dark:hover:bg-[#FACC15] dark:hover:text-[#1E293B]"
                   >
                     {sample.label}
                   </button>
@@ -595,7 +599,7 @@ function AiTutorContent() {
 
               <form onSubmit={handleWritingSubmit} className="mt-5 space-y-4">
                 <div>
-                  <label className="mb-1.5 block text-xs font-extrabold uppercase tracking-wider text-[#57534E]">
+                  <label className="mb-1.5 block text-xs font-extrabold uppercase tracking-wider text-[#57534E] dark:text-[#B5AEA4]">
                     Cấp độ JLPT mục tiêu
                   </label>
                   <div className="grid grid-cols-4 gap-2">
@@ -604,10 +608,10 @@ function AiTutorContent() {
                         key={lv}
                         type="button"
                         onClick={() => setWritingLevel(lv)}
-                        className={`min-h-[42px] rounded-xl border-[1.5px] border-[#1E293B] py-2 text-xs font-extrabold transition-[background-color,color,box-shadow] duration-150 sm:min-h-[38px] ${
+                        className={`min-h-[42px] rounded-xl border-[1.5px] border-[#1E293B] py-2 text-xs font-extrabold transition-[background-color,color,box-shadow] duration-150 sm:min-h-[38px] dark:border-[#5C5349] ${
                           writingLevel === lv
-                            ? 'bg-[#1E293B] text-white shadow-[2px_2px_0_#FACC15]'
-                            : 'bg-white text-[#1E293B] hover:bg-[#FBF2D5]'
+                            ? 'bg-[#1E293B] text-white shadow-[2px_2px_0_#FACC15] dark:border-[#F3EFE6] dark:bg-[#F3EFE6] dark:text-[#141210]'
+                            : 'bg-white text-[#1E293B] hover:bg-[#FBF2D5] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:hover:bg-[#2F2A24]'
                         }`}
                       >
                         {lv}
@@ -619,7 +623,7 @@ function AiTutorContent() {
                 <div>
                   <label
                     htmlFor="writingTopic"
-                    className="mb-1.5 block text-xs font-extrabold text-[#1E293B]"
+                    className="mb-1.5 block text-xs font-extrabold text-[#1E293B] dark:text-[#F3EFE6]"
                   >
                     Chủ đề / Ngữ cảnh (tùy chọn)
                   </label>
@@ -636,7 +640,7 @@ function AiTutorContent() {
                     }}
                     {...writingIme.imeProps}
                     placeholder="VD: Email xin nghỉ phép, Nhật ký cuối tuần, Báo cáo dự án..."
-                    className="min-h-[44px] w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] px-3.5 py-2.5 text-base font-medium text-[#1E293B] outline-none focus:bg-white focus:ring-2 focus:ring-[#FACC15] sm:text-sm"
+                    className="min-h-[44px] w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] px-3.5 py-2.5 text-base font-medium text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:bg-white focus:ring-2 focus:ring-[#FACC15] sm:text-sm dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:placeholder:text-[#8E867B] dark:focus:bg-[#1D1A17]"
                   />
                 </div>
 
@@ -644,11 +648,11 @@ function AiTutorContent() {
                   <div className="mb-1.5 flex items-center justify-between gap-2">
                     <label
                       htmlFor="writingText"
-                      className="text-xs font-extrabold text-[#1E293B]"
+                      className="text-xs font-extrabold text-[#1E293B] dark:text-[#F3EFE6]"
                     >
                       Đoạn văn tiếng Nhật *
                     </label>
-                    <span className="shrink-0 text-[11px] font-bold text-[#57534E]">
+                    <span className="shrink-0 text-[11px] font-bold text-[#57534E] dark:text-[#B5AEA4]">
                       {writingText.length}/2000 ký tự
                     </span>
                   </div>
@@ -665,14 +669,14 @@ function AiTutorContent() {
                     }}
                     {...writingIme.imeProps}
                     placeholder="Viết đoạn văn tiếng Nhật của bạn tại đây..."
-                    className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] p-3.5 text-base font-medium leading-relaxed text-[#1E293B] outline-none focus:bg-white focus:ring-2 focus:ring-[#FACC15] sm:text-sm"
+                    className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] p-3.5 text-base font-medium leading-relaxed text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:bg-white focus:ring-2 focus:ring-[#FACC15] sm:text-sm dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:placeholder:text-[#8E867B] dark:focus:bg-[#1D1A17]"
                   />
                 </div>
 
                 {writingError && (
                   <div
                     role="alert"
-                    className="break-words rounded-xl border-[1.5px] border-[#DC2626] bg-[#FEE2E2] px-3.5 py-2.5 text-xs font-bold text-[#991B1B]"
+                    className="break-words rounded-xl border-[1.5px] border-[#DC2626] bg-[#FEE2E2] px-3.5 py-2.5 text-xs font-bold text-[#991B1B] dark:border-red-700/60 dark:bg-red-950/50 dark:text-red-300"
                   >
                     {writingError}
                   </div>
@@ -702,13 +706,13 @@ function AiTutorContent() {
             <section className="min-w-0 space-y-4">
               {!writingResult ? (
                 <div className="kf-card kf-shadow flex min-h-[240px] flex-col items-center justify-center p-6 text-center sm:min-h-[380px] sm:p-8">
-                  <div className="flex h-16 w-16 items-center justify-center rounded-2xl border-[1.5px] border-dashed border-[#1E293B]/35 bg-[#FCF9F0] text-3xl font-extrabold text-[#A8A29E]">
+                  <div className="flex h-16 w-16 items-center justify-center rounded-2xl border-[1.5px] border-dashed border-[#1E293B]/35 bg-[#FCF9F0] text-3xl font-extrabold text-[#A8A29E] dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#8E867B]">
                     添
                   </div>
-                  <h3 className="mt-4 text-base font-extrabold text-[#1E293B]">
+                  <h3 className="mt-4 text-base font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
                     Kết quả chấm chữa sẽ hiển thị tại đây
                   </h3>
-                  <p className="mt-1.5 max-w-sm text-xs leading-relaxed text-[#57534E]">
+                  <p className="mt-1.5 max-w-sm text-xs leading-relaxed text-[#57534E] dark:text-[#B5AEA4]">
                     Nhập đoạn văn tiếng Nhật hoặc chọn một bài mẫu bên trái để xem điểm tự nhiên, bản sửa hoàn chỉnh và giải thích chi tiết từng lỗi.
                   </p>
                 </div>
@@ -740,11 +744,11 @@ function AiTutorContent() {
           <div className="grid grid-cols-1 gap-5 sm:gap-6 lg:grid-cols-[1fr_1.15fr]">
             {/* Left Form */}
             <section className="kf-card kf-shadow min-w-0 p-4 sm:p-6">
-              <h2 className="flex items-center gap-2 text-base font-extrabold text-[#1E293B] sm:text-lg">
-                <Languages className="h-5 w-5 shrink-0 text-[#0369A1]" />
+              <h2 className="flex items-center gap-2 text-base font-extrabold text-[#1E293B] sm:text-lg dark:text-[#F3EFE6]">
+                <Languages className="h-5 w-5 shrink-0 text-[#0369A1] dark:text-sky-400" />
                 <span>Giải phẫu ngữ pháp &amp; sắc thái câu tiếng Nhật</span>
               </h2>
-              <p className="mt-1 text-xs font-medium text-[#57534E]">
+              <p className="mt-1 text-xs font-medium text-[#57534E] dark:text-[#B5AEA4]">
                 Dán bất kỳ câu tiếng Nhật nào để xem tách từ SudachiPy + Furigana, bản dịch tiếng Việt, các cấu trúc ngữ pháp và sắc thái sử dụng.
               </p>
 
@@ -760,7 +764,7 @@ function AiTutorContent() {
                       setExplainContext(sample.context || '');
                       setExplainError(null);
                     }}
-                    className="min-h-[34px] rounded-full border border-[#1E293B]/35 bg-[#FCF9F0] px-3 py-1 text-[11px] font-bold text-[#1E293B] hover:border-[#1E293B] hover:bg-[#FACC15] sm:min-h-0"
+                    className="min-h-[34px] rounded-full border border-[#1E293B]/35 bg-[#FCF9F0] px-3 py-1 text-[11px] font-bold text-[#1E293B] hover:border-[#1E293B] hover:bg-[#FACC15] sm:min-h-0 dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:hover:border-[#FACC15] dark:hover:bg-[#FACC15] dark:hover:text-[#1E293B]"
                   >
                     {sample.label}
                   </button>
@@ -769,7 +773,7 @@ function AiTutorContent() {
 
               <form onSubmit={handleExplainSubmit} className="mt-5 space-y-4">
                 <div>
-                  <label className="mb-1.5 block text-xs font-extrabold uppercase tracking-wider text-[#57534E]">
+                  <label className="mb-1.5 block text-xs font-extrabold uppercase tracking-wider text-[#57534E] dark:text-[#B5AEA4]">
                     Trình độ giải thích
                   </label>
                   <div className="grid grid-cols-4 gap-2">
@@ -778,10 +782,10 @@ function AiTutorContent() {
                         key={lv}
                         type="button"
                         onClick={() => setExplainLevel(lv)}
-                        className={`min-h-[42px] rounded-xl border-[1.5px] border-[#1E293B] py-2 text-xs font-extrabold transition-[background-color,color,box-shadow] duration-150 sm:min-h-[38px] ${
+                        className={`min-h-[42px] rounded-xl border-[1.5px] border-[#1E293B] py-2 text-xs font-extrabold transition-[background-color,color,box-shadow] duration-150 sm:min-h-[38px] dark:border-[#5C5349] ${
                           explainLevel === lv
-                            ? 'bg-[#1E293B] text-white shadow-[2px_2px_0_#FACC15]'
-                            : 'bg-white text-[#1E293B] hover:bg-[#FBF2D5]'
+                            ? 'bg-[#1E293B] text-white shadow-[2px_2px_0_#FACC15] dark:border-[#F3EFE6] dark:bg-[#F3EFE6] dark:text-[#141210]'
+                            : 'bg-white text-[#1E293B] hover:bg-[#FBF2D5] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:hover:bg-[#2F2A24]'
                         }`}
                       >
                         {lv}
@@ -794,11 +798,11 @@ function AiTutorContent() {
                   <div className="mb-1.5 flex items-center justify-between gap-2">
                     <label
                       htmlFor="explainSentence"
-                      className="text-xs font-extrabold text-[#1E293B]"
+                      className="text-xs font-extrabold text-[#1E293B] dark:text-[#F3EFE6]"
                     >
                       Câu tiếng Nhật cần giải thích *
                     </label>
-                    <span className="shrink-0 text-[11px] font-bold text-[#57534E]">
+                    <span className="shrink-0 text-[11px] font-bold text-[#57534E] dark:text-[#B5AEA4]">
                       {explainSentence.length}/500 ký tự
                     </span>
                   </div>
@@ -815,14 +819,14 @@ function AiTutorContent() {
                     }}
                     {...explainIme.imeProps}
                     placeholder="VD: 大雨が降っているにもかかわらず、多くの参加者が到着した。"
-                    className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] p-3.5 text-base font-semibold leading-relaxed text-[#1E293B] outline-none focus:bg-white focus:ring-2 focus:ring-[#FACC15] sm:text-sm"
+                    className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] p-3.5 text-base font-semibold leading-relaxed text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:bg-white focus:ring-2 focus:ring-[#FACC15] sm:text-sm dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:placeholder:text-[#8E867B] dark:focus:bg-[#1D1A17]"
                   />
                 </div>
 
                 <div>
                   <label
                     htmlFor="explainContext"
-                    className="mb-1.5 block text-xs font-extrabold text-[#1E293B]"
+                    className="mb-1.5 block text-xs font-extrabold text-[#1E293B] dark:text-[#F3EFE6]"
                   >
                     Ngữ cảnh đi kèm (tùy chọn)
                   </label>
@@ -839,14 +843,14 @@ function AiTutorContent() {
                     }}
                     {...explainIme.imeProps}
                     placeholder="VD: Câu trích từ đề đọc hiểu JLPT N2 hoặc hội thoại công ty..."
-                    className="min-h-[44px] w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] px-3.5 py-2.5 text-base font-medium text-[#1E293B] outline-none focus:bg-white focus:ring-2 focus:ring-[#FACC15] sm:text-sm"
+                    className="min-h-[44px] w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] px-3.5 py-2.5 text-base font-medium text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:bg-white focus:ring-2 focus:ring-[#FACC15] sm:text-sm dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:placeholder:text-[#8E867B] dark:focus:bg-[#1D1A17]"
                   />
                 </div>
 
                 {explainError && (
                   <div
                     role="alert"
-                    className="break-words rounded-xl border-[1.5px] border-[#DC2626] bg-[#FEE2E2] px-3.5 py-2.5 text-xs font-bold text-[#991B1B]"
+                    className="break-words rounded-xl border-[1.5px] border-[#DC2626] bg-[#FEE2E2] px-3.5 py-2.5 text-xs font-bold text-[#991B1B] dark:border-red-700/60 dark:bg-red-950/50 dark:text-red-300"
                   >
                     {explainError}
                   </div>
@@ -876,13 +880,13 @@ function AiTutorContent() {
             <section className="min-w-0 space-y-4">
               {!explainResult ? (
                 <div className="kf-card kf-shadow flex min-h-[240px] flex-col items-center justify-center p-6 text-center sm:min-h-[380px] sm:p-8">
-                  <div className="flex h-16 w-16 items-center justify-center rounded-2xl border-[1.5px] border-dashed border-[#1E293B]/35 bg-[#FCF9F0] text-3xl font-extrabold text-[#A8A29E]">
+                  <div className="flex h-16 w-16 items-center justify-center rounded-2xl border-[1.5px] border-dashed border-[#1E293B]/35 bg-[#FCF9F0] text-3xl font-extrabold text-[#A8A29E] dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#8E867B]">
                     解
                   </div>
-                  <h3 className="mt-4 text-base font-extrabold text-[#1E293B]">
+                  <h3 className="mt-4 text-base font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
                     Phân tích ngữ pháp &amp; Furigana sẽ xuất hiện ở đây
                   </h3>
-                  <p className="mt-1.5 max-w-sm text-xs leading-relaxed text-[#57534E]">
+                  <p className="mt-1.5 max-w-sm text-xs leading-relaxed text-[#57534E] dark:text-[#B5AEA4]">
                     Các câu đã từng giải thích sẽ được lưu trong bộ nhớ đệm Redis để trả lời tức thì và không tốn lượt AI của bạn.
                   </p>
                 </div>
@@ -907,19 +911,19 @@ function AiTutorContent() {
         )}
         {/* Calm Butter-Cream Demo Mode Notice (below 2-tab workspace to prevent above-the-fold CLS) */}
         {quota?.aiMode === 'demo_mock' && (
-          <div className="mt-6 flex items-start gap-2.5 rounded-xl border-[1.5px] border-[#D97706]/50 bg-[#FEF9E7] px-3.5 py-2.5 text-xs font-semibold leading-relaxed text-[#78350F] sm:px-4 sm:py-3">
-            <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#B45309]" />
+          <div className="mt-6 flex items-start gap-2.5 rounded-xl border-[1.5px] border-[#D97706]/50 bg-[#FEF9E7] px-3.5 py-2.5 text-xs font-semibold leading-relaxed text-[#78350F] sm:px-4 sm:py-3 dark:border-amber-700/60 dark:bg-[#2D2516] dark:text-amber-200">
+            <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#B45309] dark:text-amber-400" />
             <span className="min-w-0 break-words">
               Đang chạy chế độ Demo (SudachiPy nội bộ) — khi bạn thêm{' '}
-              <code className="break-all rounded border border-[#D97706]/30 bg-white px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#1E293B]">
+              <code className="break-all rounded border border-[#D97706]/30 bg-white px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#1E293B] dark:border-amber-700/50 dark:bg-[#1D1A17] dark:text-[#F3EFE6]">
                 DEEPSEEK_API_KEY
               </code>{' '}
               hoặc{' '}
-              <code className="break-all rounded border border-[#D97706]/30 bg-white px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#1E293B]">
+              <code className="break-all rounded border border-[#D97706]/30 bg-white px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#1E293B] dark:border-amber-700/50 dark:bg-[#1D1A17] dark:text-[#F3EFE6]">
                 GEMINI_API_KEY
               </code>{' '}
               vào{' '}
-              <code className="break-all rounded border border-[#D97706]/30 bg-white px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#1E293B]">
+              <code className="break-all rounded border border-[#D97706]/30 bg-white px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#1E293B] dark:border-amber-700/50 dark:bg-[#1D1A17] dark:text-[#F3EFE6]">
                 apps/ai-nlp/.env
               </code>{' '}
               — AI thật sẽ tự kích hoạt.
@@ -933,16 +937,16 @@ function AiTutorContent() {
 
 function AiTutorFallback() {
   return (
-    <div className="min-h-screen bg-[#FCF9F0] text-[#1E293B]">
+    <div className="min-h-screen bg-[#FCF9F0] text-[#1E293B] dark:bg-[#141210] dark:text-[#F3EFE6]">
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-7">
-        <div className="kf-card kf-shadow mb-6 h-36 animate-pulse bg-[#FBF2D5]" />
+        <div className="kf-card kf-shadow mb-6 h-36 animate-pulse bg-[#FBF2D5] dark:bg-[#26221E]" />
         <div className="mb-6 grid grid-cols-2 gap-2.5 sm:gap-3">
-          <div className="h-[68px] animate-pulse rounded-2xl border-[1.5px] border-[#E7E0CC] bg-white" />
-          <div className="h-[68px] animate-pulse rounded-2xl border-[1.5px] border-[#E7E0CC] bg-white" />
+          <div className="h-[68px] animate-pulse rounded-2xl border-[1.5px] border-[#E7E0CC] bg-white dark:border-[#36302A] dark:bg-[#2F2A24]" />
+          <div className="h-[68px] animate-pulse rounded-2xl border-[1.5px] border-[#E7E0CC] bg-white dark:border-[#36302A] dark:bg-[#2F2A24]" />
         </div>
         <div className="grid grid-cols-1 gap-5 sm:gap-6 lg:grid-cols-[1fr_1.1fr]">
-          <div className="h-96 animate-pulse rounded-2xl border-[1.5px] border-[#E7E0CC] bg-white" />
-          <div className="h-96 animate-pulse rounded-2xl border-[1.5px] border-[#E7E0CC] bg-white" />
+          <div className="h-96 animate-pulse rounded-2xl border-[1.5px] border-[#E7E0CC] bg-white dark:border-[#36302A] dark:bg-[#2F2A24]" />
+          <div className="h-96 animate-pulse rounded-2xl border-[1.5px] border-[#E7E0CC] bg-white dark:border-[#36302A] dark:bg-[#2F2A24]" />
         </div>
       </main>
     </div>

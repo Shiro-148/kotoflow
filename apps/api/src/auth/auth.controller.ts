@@ -77,6 +77,8 @@ export class AuthController {
 
   @Post('logout')
   @HttpCode(HttpStatus.OK)
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowSec: 60, max: 30, keyPrefix: 'auth:logout' })
   @ApiOperation({ summary: 'Thu hồi chuỗi Refresh Token hiện tại và xóa cookie' })
   async logout(
     @Req() req: Request,

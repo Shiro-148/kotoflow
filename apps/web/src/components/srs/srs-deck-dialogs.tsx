@@ -37,10 +37,10 @@ const RETENTION_OPTIONS: readonly { value: number; label: string; desc: string }
 const DIALOG_CLOSEDBY_ATTR = { closedby: 'any' } as Record<string, string>;
 
 const DIALOG_CLASS_MD =
-  'm-auto max-h-[90dvh] w-[calc(100vw-1.5rem)] max-w-md overflow-y-auto rounded-2xl border-2 border-[#1E293B] bg-[#FCF9F0] p-0 text-[#1E293B] shadow-[6px_6px_0_#1E293B] backdrop:bg-[#1E293B]/45 sm:w-full';
+  'm-auto max-h-[90dvh] w-[calc(100vw-1.5rem)] max-w-md overflow-y-auto rounded-2xl border-2 border-[#1E293B] bg-[#FCF9F0] p-0 text-[#1E293B] shadow-[6px_6px_0_#1E293B] backdrop:bg-[#1E293B]/45 sm:w-full dark:border-[#5C5349] dark:bg-[#1D1A17] dark:text-[#F3EFE6] dark:shadow-[6px_6px_0_#070605] dark:backdrop:bg-black/70';
 
 const DIALOG_CLASS_LG =
-  'm-auto max-h-[90dvh] w-[calc(100vw-1.5rem)] max-w-lg overflow-y-auto rounded-2xl border-2 border-[#1E293B] bg-[#FCF9F0] p-0 text-[#1E293B] shadow-[6px_6px_0_#1E293B] backdrop:bg-[#1E293B]/45 sm:w-full';
+  'm-auto max-h-[90dvh] w-[calc(100vw-1.5rem)] max-w-lg overflow-y-auto rounded-2xl border-2 border-[#1E293B] bg-[#FCF9F0] p-0 text-[#1E293B] shadow-[6px_6px_0_#1E293B] backdrop:bg-[#1E293B]/45 sm:w-full dark:border-[#5C5349] dark:bg-[#1D1A17] dark:text-[#F3EFE6] dark:shadow-[6px_6px_0_#070605] dark:backdrop:bg-black/70';
 
 function parseTagsInput(raw: string): string[] {
   const seen = new Set<string>();
@@ -174,17 +174,17 @@ const CreateDeckDialog = memo(
         {...DIALOG_CLOSEDBY_ATTR}
         className={DIALOG_CLASS_MD}
       >
-        <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b-[1.5px] border-[#1E293B] bg-[#FBF2D5] px-4 py-3.5 sm:px-6 sm:py-4">
+        <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b-[1.5px] border-[#1E293B] bg-[#FBF2D5] px-4 py-3.5 sm:px-6 sm:py-4 dark:border-[#5C5349] dark:bg-[#2D2516]">
           <div className="flex min-w-0 items-center gap-2">
-            <FolderPlus className="h-4.5 w-4.5 shrink-0 text-[#92400E]" />
-            <h2 className="truncate text-base font-extrabold text-[#1E293B] sm:text-lg">
+            <FolderPlus className="h-4.5 w-4.5 shrink-0 text-[#92400E] dark:text-[#FACC15]" />
+            <h2 className="truncate text-base font-extrabold text-[#1E293B] sm:text-lg dark:text-[#F3EFE6]">
               Tạo bộ thẻ mới
             </h2>
           </div>
           <button
             type="button"
             onClick={() => dialogRef.current?.close()}
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#1E293B] bg-white text-[#1E293B] transition-[background-color] duration-150 hover:bg-[#FEE2E2] sm:h-7 sm:w-7"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#1E293B] bg-white text-[#1E293B] transition-[background-color] duration-150 hover:bg-[#FEE2E2] sm:h-7 sm:w-7 dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:hover:bg-red-950/60 dark:hover:text-red-300"
             aria-label="Đóng hộp thoại tạo bộ thẻ"
           >
             <X className="h-4 w-4" />
@@ -193,13 +193,13 @@ const CreateDeckDialog = memo(
 
         <form onSubmit={handleSubmit} className="space-y-4 p-4 sm:p-6">
           {createDeckError && (
-            <div className="rounded-xl border border-[#DC2626] bg-[#FEE2E2] px-3.5 py-2.5 text-xs font-bold text-[#991B1B]">
+            <div className="rounded-xl border border-[#DC2626] bg-[#FEE2E2] px-3.5 py-2.5 text-xs font-bold text-[#991B1B] dark:border-red-700/60 dark:bg-red-950/50 dark:text-red-300">
               {createDeckError}
             </div>
           )}
 
           <div>
-            <label htmlFor="newDeckName" className="mb-1 block text-xs font-extrabold text-[#1E293B]">
+            <label htmlFor="newDeckName" className="mb-1 block text-xs font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
               Tên bộ thẻ *
             </label>
             <input
@@ -212,12 +212,12 @@ const CreateDeckDialog = memo(
               onKeyDown={handleImeKeyDown}
               {...imeProps}
               placeholder="VD: Từ vựng N2 Công sở, Kanji Kinh tế..."
-              className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3.5 py-2.5 text-base font-bold outline-none focus:ring-2 focus:ring-[#FACC15] sm:text-sm"
+              className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3.5 py-2.5 text-base font-bold text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:ring-2 focus:ring-[#FACC15] sm:text-sm dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:placeholder:text-[#8E867B]"
             />
           </div>
 
           <fieldset>
-            <legend className="mb-1.5 block text-xs font-extrabold text-[#1E293B]">
+            <legend className="mb-1.5 block text-xs font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
               Mục tiêu xác suất ghi nhớ (FSRS Retention)
             </legend>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -229,16 +229,18 @@ const CreateDeckDialog = memo(
                     type="button"
                     aria-pressed={selected}
                     onClick={() => setNewDeckRetention(opt.value)}
-                    className={`rounded-xl border-[1.5px] border-[#1E293B] p-2.5 text-left transition-[background-color,color,box-shadow] duration-150 ${
+                    className={`rounded-xl border-[1.5px] border-[#1E293B] p-2.5 text-left transition-[background-color,color,box-shadow] duration-150 dark:border-[#5C5349] ${
                       selected
-                        ? 'bg-[#1E293B] text-white shadow-[2px_2px_0_#FACC15]'
-                        : 'bg-white text-[#1E293B] hover:bg-[#FEF9E7]'
+                        ? 'bg-[#1E293B] text-white shadow-[2px_2px_0_#FACC15] dark:border-[#F3EFE6] dark:bg-[#F3EFE6] dark:text-[#141210]'
+                        : 'bg-white text-[#1E293B] hover:bg-[#FEF9E7] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:hover:bg-[#2F2A24]'
                     }`}
                   >
                     <div className="text-xs font-extrabold">{opt.label}</div>
                     <div
                       className={`mt-0.5 text-[10px] font-semibold ${
-                        selected ? 'text-[#CBD5E1]' : 'text-[#57534E]'
+                        selected
+                          ? 'text-[#CBD5E1] dark:text-[#57534E]'
+                          : 'text-[#57534E] dark:text-[#B5AEA4]'
                       }`}
                     >
                       {opt.desc}
@@ -249,12 +251,12 @@ const CreateDeckDialog = memo(
             </div>
           </fieldset>
 
-          <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-[#57534E]">
+          <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-[#57534E] dark:text-[#B5AEA4]">
             <input
               type="checkbox"
               checked={openDeckAfterCreate}
               onChange={(e) => setOpenDeckAfterCreate(e.target.checked)}
-              className="h-4 w-4 rounded border-[#1E293B] accent-[#1E293B]"
+              className="h-4 w-4 rounded border-[#1E293B] accent-[#1E293B] dark:border-[#5C5349] dark:accent-[#FACC15]"
             />
             Mở bộ thẻ ngay sau khi tạo
           </label>
@@ -379,17 +381,17 @@ const RenameDeckDialog = memo(
         {...DIALOG_CLOSEDBY_ATTR}
         className={DIALOG_CLASS_MD}
       >
-        <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b-[1.5px] border-[#1E293B] bg-[#FBF2D5] px-4 py-3.5 sm:px-6 sm:py-4">
+        <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b-[1.5px] border-[#1E293B] bg-[#FBF2D5] px-4 py-3.5 sm:px-6 sm:py-4 dark:border-[#5C5349] dark:bg-[#2D2516]">
           <div className="flex min-w-0 items-center gap-2">
-            <Pencil className="h-4 w-4 shrink-0 text-[#92400E]" />
-            <h2 className="truncate text-base font-extrabold text-[#1E293B] sm:text-lg">
+            <Pencil className="h-4 w-4 shrink-0 text-[#92400E] dark:text-[#FACC15]" />
+            <h2 className="truncate text-base font-extrabold text-[#1E293B] sm:text-lg dark:text-[#F3EFE6]">
               Đổi tên bộ thẻ
             </h2>
           </div>
           <button
             type="button"
             onClick={() => dialogRef.current?.close()}
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#1E293B] bg-white text-[#1E293B] transition-[background-color] duration-150 hover:bg-[#FEE2E2] sm:h-7 sm:w-7"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#1E293B] bg-white text-[#1E293B] transition-[background-color] duration-150 hover:bg-[#FEE2E2] sm:h-7 sm:w-7 dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:hover:bg-red-950/60 dark:hover:text-red-300"
             aria-label="Đóng hộp thoại đổi tên bộ thẻ"
           >
             <X className="h-4 w-4" />
@@ -398,7 +400,7 @@ const RenameDeckDialog = memo(
 
         <form onSubmit={handleSubmit} className="space-y-4 p-4 sm:p-6">
           {renameDeckError && (
-            <div className="rounded-xl border border-[#DC2626] bg-[#FEE2E2] px-3.5 py-2.5 text-xs font-bold text-[#991B1B]">
+            <div className="rounded-xl border border-[#DC2626] bg-[#FEE2E2] px-3.5 py-2.5 text-xs font-bold text-[#991B1B] dark:border-red-700/60 dark:bg-red-950/50 dark:text-red-300">
               {renameDeckError}
             </div>
           )}
@@ -406,7 +408,7 @@ const RenameDeckDialog = memo(
           <div>
             <label
               htmlFor="renameDeckName"
-              className="mb-1 block text-xs font-extrabold text-[#1E293B]"
+              className="mb-1 block text-xs font-extrabold text-[#1E293B] dark:text-[#F3EFE6]"
             >
               Tên bộ thẻ mới *
             </label>
@@ -419,12 +421,12 @@ const RenameDeckDialog = memo(
               onChange={(e) => setRenameDeckName(e.target.value)}
               onKeyDown={handleImeKeyDown}
               {...imeProps}
-              className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3.5 py-2.5 text-base font-bold outline-none focus:ring-2 focus:ring-[#FACC15] sm:text-sm"
+              className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3.5 py-2.5 text-base font-bold text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:ring-2 focus:ring-[#FACC15] sm:text-sm dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:placeholder:text-[#8E867B]"
             />
           </div>
 
           <fieldset>
-            <legend className="mb-1.5 block text-xs font-extrabold text-[#1E293B]">
+            <legend className="mb-1.5 block text-xs font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
               Mục tiêu xác suất ghi nhớ (FSRS Retention)
             </legend>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -436,16 +438,18 @@ const RenameDeckDialog = memo(
                     type="button"
                     aria-pressed={selected}
                     onClick={() => setRenameDeckRetention(opt.value)}
-                    className={`rounded-xl border-[1.5px] border-[#1E293B] p-2.5 text-left transition-[background-color,color,box-shadow] duration-150 ${
+                    className={`rounded-xl border-[1.5px] border-[#1E293B] p-2.5 text-left transition-[background-color,color,box-shadow] duration-150 dark:border-[#5C5349] ${
                       selected
-                        ? 'bg-[#1E293B] text-white shadow-[2px_2px_0_#FACC15]'
-                        : 'bg-white text-[#1E293B] hover:bg-[#FEF9E7]'
+                        ? 'bg-[#1E293B] text-white shadow-[2px_2px_0_#FACC15] dark:border-[#F3EFE6] dark:bg-[#F3EFE6] dark:text-[#141210]'
+                        : 'bg-white text-[#1E293B] hover:bg-[#FEF9E7] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:hover:bg-[#2F2A24]'
                     }`}
                   >
                     <div className="text-xs font-extrabold">{opt.label}</div>
                     <div
                       className={`mt-0.5 text-[10px] font-semibold ${
-                        selected ? 'text-[#CBD5E1]' : 'text-[#57534E]'
+                        selected
+                          ? 'text-[#CBD5E1] dark:text-[#57534E]'
+                          : 'text-[#57534E] dark:text-[#B5AEA4]'
                       }`}
                     >
                       {opt.desc}
@@ -563,17 +567,17 @@ const DeleteDeckDialog = memo(
         {...DIALOG_CLOSEDBY_ATTR}
         className={DIALOG_CLASS_MD}
       >
-        <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b-[1.5px] border-[#1E293B] bg-[#FEE2E2] px-4 py-3.5 sm:px-6 sm:py-4">
+        <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b-[1.5px] border-[#1E293B] bg-[#FEE2E2] px-4 py-3.5 sm:px-6 sm:py-4 dark:border-[#5C5349] dark:bg-[#2B1618]">
           <div className="flex min-w-0 items-center gap-2">
-            <Trash2 className="h-4.5 w-4.5 shrink-0 text-[#DC2626]" />
-            <h2 className="truncate text-base font-extrabold text-[#991B1B] sm:text-lg">
+            <Trash2 className="h-4.5 w-4.5 shrink-0 text-[#DC2626] dark:text-red-400" />
+            <h2 className="truncate text-base font-extrabold text-[#991B1B] sm:text-lg dark:text-red-300">
               Xóa bộ thẻ
             </h2>
           </div>
           <button
             type="button"
             onClick={() => dialogRef.current?.close()}
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#1E293B] bg-white text-[#1E293B] transition-[background-color] duration-150 hover:bg-[#FEE2E2] sm:h-7 sm:w-7"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#1E293B] bg-white text-[#1E293B] transition-[background-color] duration-150 hover:bg-[#FEE2E2] sm:h-7 sm:w-7 dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:hover:bg-red-950/60 dark:hover:text-red-300"
             aria-label="Đóng hộp thoại xóa bộ thẻ"
           >
             <X className="h-4 w-4" />
@@ -582,12 +586,12 @@ const DeleteDeckDialog = memo(
 
         <form onSubmit={handleSubmit} className="space-y-4 p-4 sm:p-6">
           {deleteDeckError && (
-            <div className="rounded-xl border border-[#DC2626] bg-[#FEE2E2] px-3.5 py-2.5 text-xs font-bold text-[#991B1B]">
+            <div className="rounded-xl border border-[#DC2626] bg-[#FEE2E2] px-3.5 py-2.5 text-xs font-bold text-[#991B1B] dark:border-red-700/60 dark:bg-red-950/50 dark:text-red-300">
               {deleteDeckError}
             </div>
           )}
 
-          <p className="break-words text-sm font-semibold text-[#1E293B]">
+          <p className="break-words text-sm font-semibold text-[#1E293B] dark:text-[#F3EFE6]">
             Bạn sắp xóa bộ thẻ{' '}
             <strong className="font-extrabold">&ldquo;{deletingDeck?.name}&rdquo;</strong>{' '}
             (hiện có{' '}
@@ -601,8 +605,8 @@ const DeleteDeckDialog = memo(
             <label
               className={`flex cursor-pointer items-start gap-3 rounded-xl border-[1.5px] p-3.5 transition-[background-color,border-color,box-shadow] duration-150 ${
                 deleteDeckMode === 'move'
-                  ? 'border-[#1E293B] bg-[#FEF9E7] shadow-[2px_2px_0_#1E293B]'
-                  : 'border-[#E7E0CC] bg-white hover:border-[#1E293B]/50'
+                  ? 'border-[#1E293B] bg-[#FEF9E7] shadow-[2px_2px_0_#1E293B] dark:border-[#FACC15] dark:bg-[#2D2516] dark:shadow-[2px_2px_0_#070605]'
+                  : 'border-[#E7E0CC] bg-white hover:border-[#1E293B]/50 dark:border-[#36302A] dark:bg-[#26221E] dark:hover:border-[#5C5349]'
               }`}
             >
               <input
@@ -611,13 +615,13 @@ const DeleteDeckDialog = memo(
                 value="move"
                 checked={deleteDeckMode === 'move'}
                 onChange={() => setDeleteDeckMode('move')}
-                className="mt-0.5 h-4 w-4 shrink-0 accent-[#1E293B]"
+                className="mt-0.5 h-4 w-4 shrink-0 accent-[#1E293B] dark:accent-[#FACC15]"
               />
               <div>
-                <div className="text-xs font-extrabold text-[#1E293B]">
+                <div className="text-xs font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
                   Chuyển toàn bộ thẻ về Bộ thẻ mặc định rồi xóa bộ
                 </div>
-                <div className="mt-0.5 text-[11px] font-medium text-[#57534E]">
+                <div className="mt-0.5 text-[11px] font-medium text-[#57534E] dark:text-[#B5AEA4]">
                   Khuyên dùng — giữ nguyên toàn bộ thẻ và lịch sử ôn tập FSRS-5 của bạn.
                 </div>
               </div>
@@ -626,8 +630,8 @@ const DeleteDeckDialog = memo(
             <label
               className={`flex cursor-pointer items-start gap-3 rounded-xl border-[1.5px] p-3.5 transition-[background-color,border-color,box-shadow] duration-150 ${
                 deleteDeckMode === 'delete_cards'
-                  ? 'border-[#DC2626] bg-[#FEE2E2]/80 shadow-[2px_2px_0_#DC2626]'
-                  : 'border-[#E7E0CC] bg-white hover:border-[#DC2626]/50'
+                  ? 'border-[#DC2626] bg-[#FEE2E2]/80 shadow-[2px_2px_0_#DC2626] dark:border-red-500/80 dark:bg-red-950/50 dark:shadow-[2px_2px_0_#7F1D1D]'
+                  : 'border-[#E7E0CC] bg-white hover:border-[#DC2626]/50 dark:border-[#36302A] dark:bg-[#26221E] dark:hover:border-red-700/60'
               }`}
             >
               <input
@@ -636,13 +640,13 @@ const DeleteDeckDialog = memo(
                 value="delete_cards"
                 checked={deleteDeckMode === 'delete_cards'}
                 onChange={() => setDeleteDeckMode('delete_cards')}
-                className="mt-0.5 h-4 w-4 shrink-0 accent-[#DC2626]"
+                className="mt-0.5 h-4 w-4 shrink-0 accent-[#DC2626] dark:accent-red-500"
               />
               <div>
-                <div className="text-xs font-extrabold text-[#991B1B]">
+                <div className="text-xs font-extrabold text-[#991B1B] dark:text-red-300">
                   Xóa luôn cả thẻ trong bộ
                 </div>
-                <div className="mt-0.5 text-[11px] font-medium text-[#991B1B]/80">
+                <div className="mt-0.5 text-[11px] font-medium text-[#991B1B]/80 dark:text-red-300/85">
                   Hành động này không thể hoàn tác — toàn bộ {deletingDeck?.cardCount ?? 0} thẻ trong
                   bộ sẽ bị xóa vĩnh viễn.
                 </div>
@@ -661,7 +665,7 @@ const DeleteDeckDialog = memo(
             <button
               type="submit"
               disabled={deleteDeckMutation.isPending}
-              className="min-h-[44px] w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#DC2626] px-5 py-2 text-xs font-extrabold text-white shadow-[2px_2px_0_#1E293B] transition-[background-color,opacity] duration-150 hover:bg-[#B91C1C] disabled:opacity-60 sm:min-h-[38px] sm:w-auto"
+              className="min-h-[44px] w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#DC2626] px-5 py-2 text-xs font-extrabold text-white shadow-[2px_2px_0_#1E293B] transition-[background-color,opacity] duration-150 hover:bg-[#B91C1C] disabled:opacity-60 sm:min-h-[38px] sm:w-auto dark:border-red-500/70 dark:shadow-[2px_2px_0_#070605]"
             >
               {deleteDeckMutation.isPending ? 'Đang xóa...' : 'Xác nhận xóa bộ thẻ'}
             </button>
@@ -804,14 +808,14 @@ const CreateCardDialog = memo(
         {...DIALOG_CLOSEDBY_ATTR}
         className={DIALOG_CLASS_LG}
       >
-        <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b-[1.5px] border-[#1E293B] bg-[#FBF2D5] px-4 py-3.5 sm:px-6 sm:py-4">
-          <h2 className="truncate text-base font-extrabold text-[#1E293B] sm:text-lg">
+        <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b-[1.5px] border-[#1E293B] bg-[#FBF2D5] px-4 py-3.5 sm:px-6 sm:py-4 dark:border-[#5C5349] dark:bg-[#2D2516]">
+          <h2 className="truncate text-base font-extrabold text-[#1E293B] sm:text-lg dark:text-[#F3EFE6]">
             Tạo thẻ Flashcard FSRS mới
           </h2>
           <button
             type="button"
             onClick={() => dialogRef.current?.close()}
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#1E293B] bg-white text-[#1E293B] transition-[background-color] duration-150 hover:bg-[#FEE2E2] sm:h-7 sm:w-7"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#1E293B] bg-white text-[#1E293B] transition-[background-color] duration-150 hover:bg-[#FEE2E2] sm:h-7 sm:w-7 dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:hover:bg-red-950/60 dark:hover:text-red-300"
             aria-label="Đóng hộp thoại tạo thẻ"
           >
             <X className="h-4 w-4" />
@@ -820,7 +824,7 @@ const CreateCardDialog = memo(
 
         <form onSubmit={handleSubmit} className="space-y-4 p-4 sm:p-6">
           {createCardError && (
-            <div className="rounded-xl border border-[#DC2626] bg-[#FEE2E2] px-3.5 py-2.5 text-xs font-bold text-[#991B1B]">
+            <div className="rounded-xl border border-[#DC2626] bg-[#FEE2E2] px-3.5 py-2.5 text-xs font-bold text-[#991B1B] dark:border-red-700/60 dark:bg-red-950/50 dark:text-red-300">
               {createCardError}
             </div>
           )}
@@ -828,7 +832,7 @@ const CreateCardDialog = memo(
           <div>
             <label
               htmlFor="createCardDeck"
-              className="mb-1 block text-xs font-extrabold text-[#1E293B]"
+              className="mb-1 block text-xs font-extrabold text-[#1E293B] dark:text-[#F3EFE6]"
             >
               Bộ thẻ
             </label>
@@ -836,7 +840,7 @@ const CreateCardDialog = memo(
               id="createCardDeck"
               value={createCardDeckId}
               onChange={(e) => setCreateCardDeckId(e.target.value)}
-              className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3.5 py-2.5 text-base font-bold text-[#1E293B] outline-none focus:ring-2 focus:ring-[#FACC15] sm:text-sm"
+              className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3.5 py-2.5 text-base font-bold text-[#1E293B] outline-none focus:ring-2 focus:ring-[#FACC15] sm:text-sm dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6]"
             >
               {decks.map((d) => (
                 <option key={d.id} value={d.id}>
@@ -847,7 +851,7 @@ const CreateCardDialog = memo(
           </div>
 
           <div>
-            <label htmlFor="cardFront" className="mb-1 block text-xs font-extrabold text-[#1E293B]">
+            <label htmlFor="cardFront" className="mb-1 block text-xs font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
               Mặt trước (Tiếng Nhật / Kanji) *
             </label>
             <input
@@ -859,14 +863,14 @@ const CreateCardDialog = memo(
               onKeyDown={handleImeKeyDown}
               {...imeProps}
               placeholder="VD: 図書館"
-              className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3.5 py-2.5 text-base font-bold outline-none focus:ring-2 focus:ring-[#FACC15] sm:text-sm"
+              className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3.5 py-2.5 text-base font-bold text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:ring-2 focus:ring-[#FACC15] sm:text-sm dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:placeholder:text-[#8E867B]"
             />
           </div>
 
           <div>
             <label
               htmlFor="cardReading"
-              className="mb-1 block text-xs font-extrabold text-[#1E293B]"
+              className="mb-1 block text-xs font-extrabold text-[#1E293B] dark:text-[#F3EFE6]"
             >
               Cách đọc (Hiragana / Furigana)
             </label>
@@ -878,14 +882,14 @@ const CreateCardDialog = memo(
               onKeyDown={handleImeKeyDown}
               {...imeProps}
               placeholder="VD: としょかん"
-              className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3.5 py-2.5 text-base font-medium outline-none focus:ring-2 focus:ring-[#FACC15] sm:text-sm"
+              className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3.5 py-2.5 text-base font-medium text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:ring-2 focus:ring-[#FACC15] sm:text-sm dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:placeholder:text-[#8E867B]"
             />
           </div>
 
           <div>
             <label
               htmlFor="cardMeaning"
-              className="mb-1 block text-xs font-extrabold text-[#1E293B]"
+              className="mb-1 block text-xs font-extrabold text-[#1E293B] dark:text-[#F3EFE6]"
             >
               Nghĩa tiếng Việt *
             </label>
@@ -898,14 +902,14 @@ const CreateCardDialog = memo(
               onKeyDown={handleImeKeyDown}
               {...imeProps}
               placeholder="VD: Thư viện"
-              className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3.5 py-2.5 text-base font-medium outline-none focus:ring-2 focus:ring-[#FACC15] sm:text-sm"
+              className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3.5 py-2.5 text-base font-medium text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:ring-2 focus:ring-[#FACC15] sm:text-sm dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:placeholder:text-[#8E867B]"
             />
           </div>
 
           <div>
             <label
               htmlFor="cardContext"
-              className="mb-1 block text-xs font-extrabold text-[#1E293B]"
+              className="mb-1 block text-xs font-extrabold text-[#1E293B] dark:text-[#F3EFE6]"
             >
               Câu ví dụ ngữ cảnh (Tùy chọn)
             </label>
@@ -917,12 +921,12 @@ const CreateCardDialog = memo(
               onKeyDown={handleImeKeyDown}
               {...imeProps}
               placeholder="VD: 毎日図書館で勉強します。(Mỗi ngày tôi học ở thư viện.)"
-              className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3.5 py-2 text-base font-medium outline-none focus:ring-2 focus:ring-[#FACC15] sm:text-sm"
+              className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3.5 py-2 text-base font-medium text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:ring-2 focus:ring-[#FACC15] sm:text-sm dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:placeholder:text-[#8E867B]"
             />
           </div>
 
           <div>
-            <label htmlFor="cardTags" className="mb-1 block text-xs font-extrabold text-[#1E293B]">
+            <label htmlFor="cardTags" className="mb-1 block text-xs font-extrabold text-[#1E293B] dark:text-[#F3EFE6]">
               Nhãn (Tags, cách nhau bởi dấu phẩy)
             </label>
             <input
@@ -933,7 +937,7 @@ const CreateCardDialog = memo(
               onKeyDown={handleImeKeyDown}
               {...imeProps}
               placeholder="VD: N2, tu-vung, ghi-chu"
-              className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3.5 py-2 text-base font-medium outline-none focus:ring-2 focus:ring-[#FACC15] sm:text-sm"
+              className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3.5 py-2 text-base font-medium text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:ring-2 focus:ring-[#FACC15] sm:text-sm dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:placeholder:text-[#8E867B]"
             />
           </div>
 
@@ -1094,17 +1098,17 @@ const EditCardDialog = memo(
         {...DIALOG_CLOSEDBY_ATTR}
         className={DIALOG_CLASS_LG}
       >
-        <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b-[1.5px] border-[#1E293B] bg-[#FBF2D5] px-4 py-3.5 sm:px-6 sm:py-4">
+        <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b-[1.5px] border-[#1E293B] bg-[#FBF2D5] px-4 py-3.5 sm:px-6 sm:py-4 dark:border-[#5C5349] dark:bg-[#2D2516]">
           <div className="flex min-w-0 items-center gap-2">
-            <Pencil className="h-4 w-4 shrink-0 text-[#92400E]" />
-            <h2 className="truncate text-base font-extrabold text-[#1E293B] sm:text-lg">
+            <Pencil className="h-4 w-4 shrink-0 text-[#92400E] dark:text-[#FACC15]" />
+            <h2 className="truncate text-base font-extrabold text-[#1E293B] sm:text-lg dark:text-[#F3EFE6]">
               Chỉnh sửa thẻ Flashcard
             </h2>
           </div>
           <button
             type="button"
             onClick={() => dialogRef.current?.close()}
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#1E293B] bg-white text-[#1E293B] transition-[background-color] duration-150 hover:bg-[#FEE2E2] sm:h-7 sm:w-7"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#1E293B] bg-white text-[#1E293B] transition-[background-color] duration-150 hover:bg-[#FEE2E2] sm:h-7 sm:w-7 dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:hover:bg-red-950/60 dark:hover:text-red-300"
             aria-label="Đóng hộp thoại chỉnh sửa thẻ"
           >
             <X className="h-4 w-4" />
@@ -1113,7 +1117,7 @@ const EditCardDialog = memo(
 
         <form onSubmit={handleSubmit} className="space-y-4 p-4 sm:p-6">
           {editCardError && (
-            <div className="rounded-xl border border-[#DC2626] bg-[#FEE2E2] px-3.5 py-2.5 text-xs font-bold text-[#991B1B]">
+            <div className="rounded-xl border border-[#DC2626] bg-[#FEE2E2] px-3.5 py-2.5 text-xs font-bold text-[#991B1B] dark:border-red-700/60 dark:bg-red-950/50 dark:text-red-300">
               {editCardError}
             </div>
           )}
@@ -1121,7 +1125,7 @@ const EditCardDialog = memo(
           <div>
             <label
               htmlFor="editCardDeck"
-              className="mb-1 block text-xs font-extrabold text-[#1E293B]"
+              className="mb-1 block text-xs font-extrabold text-[#1E293B] dark:text-[#F3EFE6]"
             >
               Bộ thẻ
             </label>
@@ -1129,7 +1133,7 @@ const EditCardDialog = memo(
               id="editCardDeck"
               value={editCardDeckId}
               onChange={(e) => setEditCardDeckId(e.target.value)}
-              className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3.5 py-2.5 text-base font-bold text-[#1E293B] outline-none focus:ring-2 focus:ring-[#FACC15] sm:text-sm"
+              className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3.5 py-2.5 text-base font-bold text-[#1E293B] outline-none focus:ring-2 focus:ring-[#FACC15] sm:text-sm dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6]"
             >
               {decks.map((d) => (
                 <option key={d.id} value={d.id}>
@@ -1142,7 +1146,7 @@ const EditCardDialog = memo(
           <div>
             <label
               htmlFor="editCardFront"
-              className="mb-1 block text-xs font-extrabold text-[#1E293B]"
+              className="mb-1 block text-xs font-extrabold text-[#1E293B] dark:text-[#F3EFE6]"
             >
               Mặt trước (Tiếng Nhật / Kanji) *
             </label>
@@ -1154,14 +1158,14 @@ const EditCardDialog = memo(
               onChange={(e) => setEditFrontText(e.target.value)}
               onKeyDown={handleImeKeyDown}
               {...imeProps}
-              className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3.5 py-2.5 text-base font-bold outline-none focus:ring-2 focus:ring-[#FACC15] sm:text-sm"
+              className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3.5 py-2.5 text-base font-bold text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:ring-2 focus:ring-[#FACC15] sm:text-sm dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:placeholder:text-[#8E867B]"
             />
           </div>
 
           <div>
             <label
               htmlFor="editCardReading"
-              className="mb-1 block text-xs font-extrabold text-[#1E293B]"
+              className="mb-1 block text-xs font-extrabold text-[#1E293B] dark:text-[#F3EFE6]"
             >
               Cách đọc (Hiragana / Furigana)
             </label>
@@ -1173,14 +1177,14 @@ const EditCardDialog = memo(
               onKeyDown={handleImeKeyDown}
               {...imeProps}
               placeholder="VD: もうしこむ"
-              className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3.5 py-2.5 text-base font-medium outline-none focus:ring-2 focus:ring-[#FACC15] sm:text-sm"
+              className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3.5 py-2.5 text-base font-medium text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:ring-2 focus:ring-[#FACC15] sm:text-sm dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:placeholder:text-[#8E867B]"
             />
           </div>
 
           <div>
             <label
               htmlFor="editCardMeaning"
-              className="mb-1 block text-xs font-extrabold text-[#1E293B]"
+              className="mb-1 block text-xs font-extrabold text-[#1E293B] dark:text-[#F3EFE6]"
             >
               Nghĩa tiếng Việt *
             </label>
@@ -1193,14 +1197,14 @@ const EditCardDialog = memo(
               onKeyDown={handleImeKeyDown}
               {...imeProps}
               placeholder="VD: Đăng ký, nộp đơn"
-              className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3.5 py-2.5 text-base font-medium outline-none focus:ring-2 focus:ring-[#FACC15] sm:text-sm"
+              className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3.5 py-2.5 text-base font-medium text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:ring-2 focus:ring-[#FACC15] sm:text-sm dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:placeholder:text-[#8E867B]"
             />
           </div>
 
           <div>
             <label
               htmlFor="editCardContext"
-              className="mb-1 block text-xs font-extrabold text-[#1E293B]"
+              className="mb-1 block text-xs font-extrabold text-[#1E293B] dark:text-[#F3EFE6]"
             >
               Câu ví dụ ngữ cảnh
             </label>
@@ -1212,14 +1216,14 @@ const EditCardDialog = memo(
               onKeyDown={handleImeKeyDown}
               {...imeProps}
               placeholder="Câu trích từ đề thi JLPT hoặc ví dụ cá nhân..."
-              className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3.5 py-2 text-base font-medium outline-none focus:ring-2 focus:ring-[#FACC15] sm:text-sm"
+              className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3.5 py-2 text-base font-medium text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:ring-2 focus:ring-[#FACC15] sm:text-sm dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:placeholder:text-[#8E867B]"
             />
           </div>
 
           <div>
             <label
               htmlFor="editCardTags"
-              className="mb-1 block text-xs font-extrabold text-[#1E293B]"
+              className="mb-1 block text-xs font-extrabold text-[#1E293B] dark:text-[#F3EFE6]"
             >
               Nhãn (Tags, cách nhau bởi dấu phẩy)
             </label>
@@ -1231,14 +1235,14 @@ const EditCardDialog = memo(
               onKeyDown={handleImeKeyDown}
               {...imeProps}
               placeholder="VD: exam:jlpt-n2-2025-12, N2, exam_note"
-              className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3.5 py-2 text-base font-medium outline-none focus:ring-2 focus:ring-[#FACC15] sm:text-sm"
+              className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3.5 py-2 text-base font-medium text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:ring-2 focus:ring-[#FACC15] sm:text-sm dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:placeholder:text-[#8E867B]"
             />
             {editPreviewTags.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {editPreviewTags.map((tag) => (
                   <span
                     key={tag}
-                    className="inline-flex items-center gap-0.5 rounded-md border border-[#1E293B]/30 bg-white px-2 py-0.5 text-[10px] font-bold text-[#57534E]"
+                    className="inline-flex items-center gap-0.5 rounded-md border border-[#1E293B]/30 bg-white px-2 py-0.5 text-[10px] font-bold text-[#57534E] dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#B5AEA4]"
                   >
                     <Tag className="h-2.5 w-2.5" />
                     {tag}
@@ -1375,7 +1379,7 @@ export const SrsBulkMoveBar = memo(function SrsBulkMoveBar({
     <div
       role="region"
       aria-label="Thanh chuyển bộ thẻ hàng loạt"
-      className="fixed right-3 bottom-3 left-3 z-40 mx-auto mb-[env(safe-area-inset-bottom)] max-w-[46rem] rounded-2xl border-2 border-[#1E293B] bg-[#1E293B] px-3.5 py-3 text-white shadow-[4px_4px_0_#FACC15] sm:right-auto sm:bottom-5 sm:left-1/2 sm:w-[min(95vw,46rem)] sm:-translate-x-1/2 sm:px-4"
+      className="fixed right-3 bottom-3 left-3 z-40 mx-auto mb-[env(safe-area-inset-bottom)] max-w-[46rem] rounded-2xl border-2 border-[#1E293B] bg-[#1E293B] px-3.5 py-3 text-white shadow-[4px_4px_0_#FACC15] sm:right-auto sm:bottom-5 sm:left-1/2 sm:w-[min(95vw,46rem)] sm:-translate-x-1/2 sm:px-4 dark:border-[#FACC15] dark:bg-[#26221E] dark:text-[#F3EFE6]"
     >
       <div className="flex flex-col justify-between gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
         <div className="flex items-center justify-between gap-2.5 sm:justify-start">
@@ -1386,7 +1390,7 @@ export const SrsBulkMoveBar = memo(function SrsBulkMoveBar({
           <button
             type="button"
             onClick={onClearSelection}
-            className="text-xs font-bold text-[#CBD5E1] underline hover:text-white"
+            className="text-xs font-bold text-[#CBD5E1] underline hover:text-white dark:text-[#B5AEA4] dark:hover:text-[#F3EFE6]"
           >
             Bỏ chọn
           </button>
@@ -1394,14 +1398,14 @@ export const SrsBulkMoveBar = memo(function SrsBulkMoveBar({
 
         {otherDecks.length > 0 ? (
           <div className="flex w-full min-w-0 flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
-            <label htmlFor="bulkTargetDeck" className="text-xs font-bold text-[#E2E8F0]">
+            <label htmlFor="bulkTargetDeck" className="text-xs font-bold text-[#E2E8F0] dark:text-[#F3EFE6]">
               Chuyển sang bộ:
             </label>
             <select
               id="bulkTargetDeck"
               value={targetDeckId}
               onChange={(e) => onTargetDeckChange(e.target.value)}
-              className="min-h-[40px] w-full min-w-0 max-w-full rounded-xl border border-[#FACC15] bg-white px-3 py-1.5 text-base font-extrabold text-[#1E293B] outline-none focus:ring-2 focus:ring-[#FACC15] sm:min-h-0 sm:w-auto sm:max-w-[220px] sm:text-xs"
+              className="min-h-[40px] w-full min-w-0 max-w-full rounded-xl border border-[#FACC15] bg-white px-3 py-1.5 text-base font-extrabold text-[#1E293B] outline-none focus:ring-2 focus:ring-[#FACC15] sm:min-h-0 sm:w-auto sm:max-w-[220px] sm:text-xs dark:bg-[#1D1A17] dark:text-[#F3EFE6]"
             >
               {otherDecks.map((d) => (
                 <option key={d.id} value={d.id}>
@@ -1413,14 +1417,14 @@ export const SrsBulkMoveBar = memo(function SrsBulkMoveBar({
               type="button"
               disabled={!targetDeckId || isMoving}
               onClick={onMoveCards}
-              className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl border border-[#1E293B] bg-[#FACC15] px-4 py-1.5 text-xs font-extrabold text-[#1E293B] transition-[background-color,opacity] duration-150 hover:bg-[#FDE047] disabled:opacity-60 sm:min-h-0 sm:w-auto"
+              className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl border border-[#1E293B] bg-[#FACC15] px-4 py-1.5 text-xs font-extrabold text-[#1E293B] transition-[background-color,opacity] duration-150 hover:bg-[#FDE047] disabled:opacity-60 sm:min-h-0 sm:w-auto dark:border-[#5C5349]"
             >
               {isMoving ? 'Đang chuyển...' : 'Chuyển bộ thẻ'}
             </button>
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs text-[#CBD5E1]">Chưa có bộ thẻ khác để chuyển.</span>
+            <span className="text-xs text-[#CBD5E1] dark:text-[#B5AEA4]">Chưa có bộ thẻ khác để chuyển.</span>
             <button
               type="button"
               onClick={onOpenCreateDeck}

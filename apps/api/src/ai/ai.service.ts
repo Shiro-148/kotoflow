@@ -1,8 +1,18 @@
-import { HttpStatus, Injectable, Logger } from '@nestjs/common';
+import {
+  ForbiddenException,
+  HttpStatus,
+  Injectable,
+  Logger,
+} from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import type { AiMessage, AiScenario, AiSession, Prisma } from '@prisma/client';
 import type { Request, Response } from 'express';
-import { computeNextStreak, getLocalDateForDb } from '../common/date.util';
+import { getInternalApiKey } from '../auth/auth-secrets';
+import {
+  computeNextStreak,
+  getDateStringInTimezone,
+  getLocalDateForDb,
+} from '../common/date.util';
 import { ApiException } from '../common/http-exception.filter';
 import { GamificationService } from '../gamification/gamification.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -24,6 +34,8 @@ import {
   AiSessionDto,
   AiSuggestedReplyDto,
   AiWritingGradeResponseDto,
+  AssistantChatDto,
+  AssistantChatResponseDto,
   CreateAiSessionDto,
   ExplainSentenceDto,
   GradeWritingDto,
@@ -32,7 +44,8 @@ import {
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const DEFAULT_TIMEZONE = 'Asia/Ho_Chi_Minh';
+export const AI_QUOTA_TIMEZONE = 'Asia/Ho_Chi_Minh';
+const DEFAULT_TIMEZONE = AI_QUOTA_TIMEZONE;
 const AI_ROLEPLAY_XP = 5;
 const AI_ROLEPLAY_STUDY_SECONDS = 30;
 const HEALTH_CACHE_TTL_MS = 1500;
@@ -40,6 +53,21 @@ const HEALTH_TIMEOUT_MS = 1500;
 const AI_REQUEST_TIMEOUT_MS = 45_000;
 const WRITING_CACHE_TTL_SECONDS = 24 * 60 * 60; // 24 hours
 const EXPLAIN_CACHE_TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days
+
+export function getAiDailyLimit(): number {
+  const parsed = Number(process.env.AI_DAILY_LIMIT || 20);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.trunc(parsed) : 20;
+}
+
+type AiQuotaColumn = 'roleplay_turns' | 'writing_evals' | 'explain_calls';
+
+interface QuotaReservation {
+  usageDateStr: string;
+  usageDate: Date;
+  dailyLimit: number;
+  usedToday: number;
+  remaining: number;
+}
 
 const JLPT_LEVEL_RANK: Record<AiJlptLevel, number> = {
   N5: 1,
@@ -104,6 +132,15 @@ interface FastApiExplainResponse {
   nuance_vi?: string;
   tokens_json?: unknown[];
   mode?: AiServiceMode;
+  usage?: FastApiUsage;
+}
+
+interface FastApiAssistantChatResponse {
+  reply?: string;
+  suggestions?: unknown[];
+  spoiler_protected?: boolean;
+  ai_mode?: 'live' | 'demo';
+  provider?: string;
   usage?: FastApiUsage;
 }
 
@@ -216,13 +253,8 @@ export class AiService {
     );
   }
 
-  private getInternalApiKey(): string {
-    return process.env.INTERNAL_API_KEY || 'dev-internal-shared-secret';
-  }
-
   private getDailyLimit(): number {
-    const parsed = Number(process.env.AI_DAILY_LIMIT || 20);
-    return Number.isFinite(parsed) && parsed > 0 ? Math.trunc(parsed) : 20;
+    return getAiDailyLimit();
   }
 
   async listScenarios(): Promise<AiScenarioDto[]> {
@@ -343,17 +375,133 @@ export class AiService {
     };
   }
 
-  private async assertQuotaAvailable(userId: string): Promise<AiQuotaDto> {
-    const quota = await this.getQuota(userId);
-    if (quota.remaining <= 0) {
+  private async hasActiveStrictExamAttempt(userId: string): Promise<boolean> {
+    const activeStrict = await this.prisma.examAttempt.findFirst({
+      where: {
+        userId,
+        mode: 'strict',
+        status: 'in_progress',
+      },
+      select: { id: true },
+    });
+    return Boolean(activeStrict);
+  }
+
+  /**
+   * Atomically reserves 1 unit from the user's combined daily AI quota in PostgreSQL
+   * BEFORE calling FastAPI, preventing TOCTOU burst bypasses and mid-stream SSE disconnect abuse.
+   */
+  private async reserveQuotaUnit(
+    userId: string,
+    column: AiQuotaColumn,
+  ): Promise<QuotaReservation> {
+    const now = new Date();
+    const usageDateStr = getDateStringInTimezone(AI_QUOTA_TIMEZONE, now);
+    const usageDate = new Date(`${usageDateStr}T00:00:00.000Z`);
+    const dailyLimit = this.getDailyLimit();
+
+    await this.prisma.$executeRaw`
+      INSERT INTO ai_usage_daily (user_id, usage_date, roleplay_turns, writing_evals, explain_calls, total_tokens)
+      VALUES (${userId}::uuid, ${usageDateStr}::date, 0, 0, 0, 0)
+      ON CONFLICT (user_id, usage_date) DO NOTHING
+    `;
+
+    type QuotaRow = {
+      roleplay_turns: number;
+      writing_evals: number;
+      explain_calls: number;
+    };
+
+    let rows: QuotaRow[];
+    if (column === 'roleplay_turns') {
+      rows = await this.prisma.$queryRaw<QuotaRow[]>`
+        UPDATE ai_usage_daily
+        SET roleplay_turns = roleplay_turns + 1
+        WHERE user_id = ${userId}::uuid
+          AND usage_date = ${usageDateStr}::date
+          AND (roleplay_turns + writing_evals + explain_calls) < ${dailyLimit}::int
+        RETURNING roleplay_turns, writing_evals, explain_calls
+      `;
+    } else if (column === 'writing_evals') {
+      rows = await this.prisma.$queryRaw<QuotaRow[]>`
+        UPDATE ai_usage_daily
+        SET writing_evals = writing_evals + 1
+        WHERE user_id = ${userId}::uuid
+          AND usage_date = ${usageDateStr}::date
+          AND (roleplay_turns + writing_evals + explain_calls) < ${dailyLimit}::int
+        RETURNING roleplay_turns, writing_evals, explain_calls
+      `;
+    } else {
+      rows = await this.prisma.$queryRaw<QuotaRow[]>`
+        UPDATE ai_usage_daily
+        SET explain_calls = explain_calls + 1
+        WHERE user_id = ${userId}::uuid
+          AND usage_date = ${usageDateStr}::date
+          AND (roleplay_turns + writing_evals + explain_calls) < ${dailyLimit}::int
+        RETURNING roleplay_turns, writing_evals, explain_calls
+      `;
+    }
+
+    if (rows.length === 0) {
+      const quota = await this.getQuota(userId);
       throw new ApiException(
         'AI_QUOTA_EXCEEDED',
-        `Bạn đã sử dụng hết ${quota.dailyLimit} lượt AI Tutor hôm nay. Vui lòng quay lại vào ngày mai.`,
+        `Bạn đã sử dụng hết ${dailyLimit} lượt AI Tutor hôm nay. Vui lòng quay lại vào ngày mai.`,
         HttpStatus.TOO_MANY_REQUESTS,
         { quota },
       );
     }
-    return quota;
+
+    const row = rows[0];
+    const usedToday =
+      Number(row.roleplay_turns) +
+      Number(row.writing_evals) +
+      Number(row.explain_calls);
+
+    return {
+      usageDateStr,
+      usageDate,
+      dailyLimit,
+      usedToday,
+      remaining: Math.max(0, dailyLimit - usedToday),
+    };
+  }
+
+  private async refundQuotaUnit(
+    userId: string,
+    usageDateStr: string,
+    column: AiQuotaColumn,
+  ): Promise<void> {
+    try {
+      if (column === 'roleplay_turns') {
+        await this.prisma.$executeRaw`
+          UPDATE ai_usage_daily
+          SET roleplay_turns = GREATEST(0, roleplay_turns - 1)
+          WHERE user_id = ${userId}::uuid
+            AND usage_date = ${usageDateStr}::date
+        `;
+      } else if (column === 'writing_evals') {
+        await this.prisma.$executeRaw`
+          UPDATE ai_usage_daily
+          SET writing_evals = GREATEST(0, writing_evals - 1)
+          WHERE user_id = ${userId}::uuid
+            AND usage_date = ${usageDateStr}::date
+        `;
+      } else {
+        await this.prisma.$executeRaw`
+          UPDATE ai_usage_daily
+          SET explain_calls = GREATEST(0, explain_calls - 1)
+          WHERE user_id = ${userId}::uuid
+            AND usage_date = ${usageDateStr}::date
+        `;
+      }
+    } catch (err) {
+      this.logger.warn(
+        `Failed refunding AI quota (${column}) for user ${userId}: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+    }
   }
 
   private serializeSession(
@@ -471,7 +619,7 @@ export class AiService {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'X-Internal-API-Key': this.getInternalApiKey(),
+          'X-Internal-API-Key': getInternalApiKey(),
         },
         body: JSON.stringify({
           text,
@@ -654,8 +802,6 @@ export class AiService {
       );
     }
 
-    await this.assertQuotaAvailable(userId);
-
     const recentMessagesDesc = await this.prisma.aiMessage.findMany({
       where: { sessionId: session.id },
       orderBy: { createdAt: 'desc' },
@@ -719,9 +865,16 @@ export class AiService {
     userContent: string;
     usedSuggestionStyle?: string;
     aiResult: FastApiRoleplayResponse;
+    usageDate: Date;
   }): Promise<AiSendMessageResponseDto> {
-    const { userId, sessionId, userContent, usedSuggestionStyle, aiResult } =
-      params;
+    const {
+      userId,
+      sessionId,
+      userContent,
+      usedSuggestionStyle,
+      aiResult,
+      usageDate,
+    } = params;
 
     const replyJp = (aiResult.reply_jp || '').trim();
     const replyVi = (aiResult.reply_vi || '').trim() || null;
@@ -740,7 +893,6 @@ export class AiService {
     );
 
     const now = new Date();
-    const usageDate = getLocalDateForDb(DEFAULT_TIMEZONE, now);
 
     const { userMessageRow, assistantMessageRow } =
       await this.prisma.$transaction(async (tx) => {
@@ -775,24 +927,26 @@ export class AiService {
           },
         });
 
-        await tx.aiUsageDaily.upsert({
-          where: {
-            userId_usageDate: {
+        // Quota unit was already reserved atomically before calling FastAPI; record token usage only
+        if (tokenUsage > 0) {
+          await tx.aiUsageDaily.upsert({
+            where: {
+              userId_usageDate: {
+                userId,
+                usageDate,
+              },
+            },
+            create: {
               userId,
               usageDate,
+              roleplayTurns: 0,
+              totalTokens: tokenUsage,
             },
-          },
-          create: {
-            userId,
-            usageDate,
-            roleplayTurns: 1,
-            totalTokens: tokenUsage,
-          },
-          update: {
-            roleplayTurns: { increment: 1 },
-            totalTokens: { increment: tokenUsage },
-          },
-        });
+            update: {
+              totalTokens: { increment: tokenUsage },
+            },
+          });
+        }
 
         const existingProfile = await tx.userProfile.findUnique({
           where: { userId },
@@ -927,10 +1081,22 @@ export class AiService {
       dto,
     );
 
-    const aiResult = await this.callAiNlpPost<FastApiRoleplayResponse>(
-      '/internal/ai/roleplay',
-      fastApiPayload,
-    );
+    const reservation = await this.reserveQuotaUnit(userId, 'roleplay_turns');
+
+    let aiResult: FastApiRoleplayResponse;
+    try {
+      aiResult = await this.callAiNlpPost<FastApiRoleplayResponse>(
+        '/internal/ai/roleplay',
+        fastApiPayload,
+      );
+    } catch (err) {
+      await this.refundQuotaUnit(
+        userId,
+        reservation.usageDateStr,
+        'roleplay_turns',
+      );
+      throw err;
+    }
 
     return this.persistRoleplayTurn({
       userId,
@@ -938,6 +1104,7 @@ export class AiService {
       userContent: dto.content,
       usedSuggestionStyle: dto.usedSuggestionStyle,
       aiResult,
+      usageDate: reservation.usageDate,
     });
   }
 
@@ -948,12 +1115,13 @@ export class AiService {
     req: Request,
     res: Response,
   ): Promise<void> {
-    // 1. Validate session ownership & daily quota BEFORE opening SSE stream
+    // 1. Validate session ownership & atomically reserve daily quota BEFORE calling FastAPI
     const { session, fastApiPayload } = await this.prepareRoleplayContext(
       userId,
       sessionId,
       dto,
     );
+    const reservation = await this.reserveQuotaUnit(userId, 'roleplay_turns');
 
     // 2. Connect to upstream FastAPI SSE stream BEFORE setting response headers
     const abortController = new AbortController();
@@ -977,7 +1145,7 @@ export class AiService {
         headers: {
           'Content-Type': 'application/json',
           Accept: 'text/event-stream',
-          'X-Internal-API-Key': this.getInternalApiKey(),
+          'X-Internal-API-Key': getInternalApiKey(),
         },
         body: JSON.stringify(fastApiPayload),
         signal: abortController.signal,
@@ -985,6 +1153,13 @@ export class AiService {
     } catch (err) {
       clearTimeout(timeoutId);
       res.off('close', onClientClose);
+      if (!clientClosed) {
+        await this.refundQuotaUnit(
+          userId,
+          reservation.usageDateStr,
+          'roleplay_turns',
+        );
+      }
       this.logger.error(
         `AI roleplay stream connect failed: ${err instanceof Error ? err.message : String(err)}`,
       );
@@ -998,6 +1173,11 @@ export class AiService {
     if (!upstream.ok || !upstream.body) {
       clearTimeout(timeoutId);
       res.off('close', onClientClose);
+      await this.refundQuotaUnit(
+        userId,
+        reservation.usageDateStr,
+        'roleplay_turns',
+      );
       const errBody = await upstream.text().catch(() => '');
       this.logger.error(
         `AI roleplay stream upstream error HTTP ${upstream.status}: ${errBody.slice(0, 300)}`,
@@ -1094,6 +1274,7 @@ export class AiService {
         userContent: dto.content,
         usedSuggestionStyle: dto.usedSuggestionStyle,
         aiResult: donePayload,
+        usageDate: reservation.usageDate,
       });
 
       if (!clientClosed && !res.writableEnded) {
@@ -1146,16 +1327,26 @@ export class AiService {
       };
     }
 
-    await this.assertQuotaAvailable(userId);
+    const reservation = await this.reserveQuotaUnit(userId, 'writing_evals');
 
-    const raw = await this.callAiNlpPost<FastApiWritingGradeResponse>(
-      '/internal/ai/writing/grade',
-      {
-        text: dto.text,
-        jlpt_level: dto.jlptLevel,
-        ...(normalizedTopic ? { topic: normalizedTopic } : {}),
-      },
-    );
+    let raw: FastApiWritingGradeResponse;
+    try {
+      raw = await this.callAiNlpPost<FastApiWritingGradeResponse>(
+        '/internal/ai/writing/grade',
+        {
+          text: dto.text,
+          jlpt_level: dto.jlptLevel,
+          ...(normalizedTopic ? { topic: normalizedTopic } : {}),
+        },
+      );
+    } catch (err) {
+      await this.refundQuotaUnit(
+        userId,
+        reservation.usageDateStr,
+        'writing_evals',
+      );
+      throw err;
+    }
 
     const mapped: CachedWritingPayload = {
       originalText: raw.original_text ?? dto.text,
@@ -1178,24 +1369,25 @@ export class AiService {
         (raw.usage?.input_tokens ?? 0) + (raw.usage?.output_tokens ?? 0),
       ),
     );
-    const usageDate = getLocalDateForDb(DEFAULT_TIMEZONE, new Date());
+    const usageDate = reservation.usageDate;
 
     await this.prisma.$transaction(async (tx) => {
-      await tx.aiUsageDaily.upsert({
-        where: {
-          userId_usageDate: { userId, usageDate },
-        },
-        create: {
-          userId,
-          usageDate,
-          writingEvals: 1,
-          totalTokens: tokenUsage,
-        },
-        update: {
-          writingEvals: { increment: 1 },
-          totalTokens: { increment: tokenUsage },
-        },
-      });
+      if (tokenUsage > 0) {
+        await tx.aiUsageDaily.upsert({
+          where: {
+            userId_usageDate: { userId, usageDate },
+          },
+          create: {
+            userId,
+            usageDate,
+            writingEvals: 0,
+            totalTokens: tokenUsage,
+          },
+          update: {
+            totalTokens: { increment: tokenUsage },
+          },
+        });
+      }
 
       await tx.aiWritingSubmission.create({
         data: {
@@ -1228,6 +1420,14 @@ export class AiService {
     userId: string,
     dto: ExplainSentenceDto,
   ): Promise<AiExplainResponseDto> {
+    if (await this.hasActiveStrictExamAttempt(userId)) {
+      throw new ForbiddenException({
+        code: 'EXAM_STRICT_MODE_BLOCKED',
+        message:
+          'Không thể dùng AI Giải thích câu khi đang thi thử ở chế độ Nghiêm túc (Strict).',
+      });
+    }
+
     const normalizedSentence = normalizeCacheText(dto.sentence);
     const normalizedContext = dto.context ? normalizeCacheText(dto.context) : '';
     const cacheInput = normalizedContext
@@ -1245,16 +1445,26 @@ export class AiService {
       };
     }
 
-    await this.assertQuotaAvailable(userId);
+    const reservation = await this.reserveQuotaUnit(userId, 'explain_calls');
 
-    const raw = await this.callAiNlpPost<FastApiExplainResponse>(
-      '/internal/ai/explain',
-      {
-        sentence: dto.sentence,
-        jlpt_level: dto.jlptLevel,
-        ...(normalizedContext ? { context: normalizedContext } : {}),
-      },
-    );
+    let raw: FastApiExplainResponse;
+    try {
+      raw = await this.callAiNlpPost<FastApiExplainResponse>(
+        '/internal/ai/explain',
+        {
+          sentence: dto.sentence,
+          jlpt_level: dto.jlptLevel,
+          ...(normalizedContext ? { context: normalizedContext } : {}),
+        },
+      );
+    } catch (err) {
+      await this.refundQuotaUnit(
+        userId,
+        reservation.usageDateStr,
+        'explain_calls',
+      );
+      throw err;
+    }
 
     const mapped: CachedExplainPayload = {
       sentence: raw.sentence ?? dto.sentence,
@@ -1275,23 +1485,24 @@ export class AiService {
         (raw.usage?.input_tokens ?? 0) + (raw.usage?.output_tokens ?? 0),
       ),
     );
-    const usageDate = getLocalDateForDb(DEFAULT_TIMEZONE, new Date());
+    const usageDate = reservation.usageDate;
 
-    await this.prisma.aiUsageDaily.upsert({
-      where: {
-        userId_usageDate: { userId, usageDate },
-      },
-      create: {
-        userId,
-        usageDate,
-        explainCalls: 1,
-        totalTokens: tokenUsage,
-      },
-      update: {
-        explainCalls: { increment: 1 },
-        totalTokens: { increment: tokenUsage },
-      },
-    });
+    if (tokenUsage > 0) {
+      await this.prisma.aiUsageDaily.upsert({
+        where: {
+          userId_usageDate: { userId, usageDate },
+        },
+        create: {
+          userId,
+          usageDate,
+          explainCalls: 0,
+          totalTokens: tokenUsage,
+        },
+        update: {
+          totalTokens: { increment: tokenUsage },
+        },
+      });
+    }
 
     await this.aiRedis.setJson(cacheKey, mapped, EXPLAIN_CACHE_TTL_SECONDS);
     const quota = await this.getQuota(userId);
@@ -1303,6 +1514,143 @@ export class AiService {
     };
   }
 
+  async assistantChat(
+    userId: string,
+    dto: AssistantChatDto,
+  ): Promise<AssistantChatResponseDto> {
+    const hasActiveStrict = await this.hasActiveStrictExamAttempt(userId);
+    const reservation = await this.reserveQuotaUnit(userId, 'explain_calls');
+
+    let resolvedLevel: AiJlptLevel | undefined = dto.level ?? dto.context?.level;
+    if (!resolvedLevel) {
+      const profile = await this.prisma.userProfile.findUnique({
+        where: { userId },
+        select: { currentLevel: true, targetLevel: true },
+      });
+      resolvedLevel = normalizeJlptLevel(
+        profile?.currentLevel || profile?.targetLevel || 'N4',
+      );
+    }
+
+    const ctx = dto.context;
+    const effectiveContext =
+      ctx || hasActiveStrict
+        ? {
+            page_type: hasActiveStrict
+              ? 'exam_taking'
+              : (ctx?.pageType ?? 'general'),
+            ...(ctx?.title ? { title: ctx.title } : {}),
+            ...(ctx?.level ? { level: ctx.level } : {}),
+            ...(ctx?.sectionName ? { section_name: ctx.sectionName } : {}),
+            ...(ctx?.questionNumber !== undefined
+              ? { question_number: ctx.questionNumber }
+              : {}),
+            ...(ctx?.questionPrompt
+              ? { question_prompt: ctx.questionPrompt }
+              : {}),
+            ...(ctx?.passage ? { passage: ctx.passage } : {}),
+            ...(ctx?.options && ctx.options.length > 0
+              ? {
+                  options: ctx.options.map((opt) => ({
+                    key: opt.key,
+                    text: opt.text,
+                  })),
+                }
+              : {}),
+            ...(ctx?.userAnswer !== undefined
+              ? { user_answer: ctx.userAnswer }
+              : {}),
+            // Anti-cheat: during active strict exam, NEVER pass correctAnswer and ALWAYS force spoiler_safe=true
+            ...(!hasActiveStrict && ctx?.correctAnswer !== undefined
+              ? { correct_answer: ctx.correctAnswer }
+              : {}),
+            ...(hasActiveStrict
+              ? { spoiler_safe: true }
+              : ctx?.spoilerSafe !== undefined
+                ? { spoiler_safe: ctx.spoilerSafe }
+                : {}),
+          }
+        : undefined;
+
+    const fastApiPayload = {
+      message: dto.message,
+      level: resolvedLevel,
+      history: (dto.history ?? []).slice(-12).map((item) => ({
+        role: item.role,
+        content: item.content,
+      })),
+      ...(effectiveContext ? { context: effectiveContext } : {}),
+    };
+
+    let raw: FastApiAssistantChatResponse;
+    try {
+      raw = await this.callAiNlpPost<FastApiAssistantChatResponse>(
+        '/internal/ai/assistant/chat',
+        fastApiPayload,
+      );
+    } catch (err) {
+      await this.refundQuotaUnit(
+        userId,
+        reservation.usageDateStr,
+        'explain_calls',
+      );
+      throw err;
+    }
+
+    const tokenUsage = Math.max(
+      0,
+      Math.trunc(
+        (raw.usage?.input_tokens ?? 0) + (raw.usage?.output_tokens ?? 0),
+      ),
+    );
+    const usageDate = reservation.usageDate;
+
+    if (tokenUsage > 0) {
+      await this.prisma.aiUsageDaily.upsert({
+        where: {
+          userId_usageDate: { userId, usageDate },
+        },
+        create: {
+          userId,
+          usageDate,
+          explainCalls: 0,
+          totalTokens: tokenUsage,
+        },
+        update: {
+          totalTokens: { increment: tokenUsage },
+        },
+      });
+    }
+
+    const quota = await this.getQuota(userId);
+    const aiMode: 'live' | 'demo' = raw.ai_mode === 'live' ? 'live' : 'demo';
+    const suggestions = Array.isArray(raw.suggestions)
+      ? raw.suggestions
+          .filter((item): item is string => typeof item === 'string')
+          .map((item) => item.trim())
+          .filter((item) => item.length > 0)
+          .slice(0, 4)
+      : [];
+
+    return {
+      reply:
+        (raw.reply || '').trim() ||
+        'Xin lỗi, mình chưa nhận được câu trả lời rõ ràng. Bạn thử hỏi lại cụ thể hơn nhé!',
+      suggestions,
+      spoilerProtected: hasActiveStrict ? true : Boolean(raw.spoiler_protected),
+      aiMode,
+      provider:
+        typeof raw.provider === 'string' && raw.provider.trim().length > 0
+          ? raw.provider.trim()
+          : aiMode,
+      quota: {
+        used: quota.usedToday,
+        limit: quota.dailyLimit,
+        remaining: quota.remaining,
+      },
+    };
+  }
+
   private async callAiNlpPost<T>(path: string, payload: unknown): Promise<T> {
     const url = `${this.getAiNlpUrl()}${path}`;
     try {
@@ -1310,7 +1658,7 @@ export class AiService {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'X-Internal-API-Key': this.getInternalApiKey(),
+          'X-Internal-API-Key': getInternalApiKey(),
         },
         body: JSON.stringify(payload),
         signal: AbortSignal.timeout(AI_REQUEST_TIMEOUT_MS),
@@ -1326,6 +1674,16 @@ export class AiService {
       this.logger.error(
         `AI-NLP POST ${path} failed: ${err instanceof Error ? err.message : String(err)}`,
       );
+      const isTimeout =
+        err instanceof Error &&
+        (err.name === 'TimeoutError' || err.name === 'AbortError');
+      if (isTimeout) {
+        throw new ApiException(
+          'AI_SERVICE_TIMEOUT',
+          'Trợ lý AI phản hồi quá thời gian quy định. Vui lòng thử lại sau.',
+          HttpStatus.GATEWAY_TIMEOUT,
+        );
+      }
       throw new ApiException(
         'AI_SERVICE_UNAVAILABLE',
         'Dịch vụ AI Tutor tạm thời gián đoạn. Vui lòng thử lại sau.',

@@ -30,7 +30,8 @@ COPY apps/api ./apps/api
 RUN pnpm --filter @kotoflow/shared-types build \
   && pnpm --filter @kotoflow/api prisma:generate \
   && pnpm --filter @kotoflow/api build \
-  && pnpm prune --prod --no-optional
+  && pnpm prune --prod --no-optional \
+  && rm -f /app/apps/api/prisma/seed.ts
 
 # ----------------------------------------------
 # Stage 3: Minimal production runtime (non-root node user)

@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import logging
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -11,10 +13,16 @@ from typing import Any
 
 import edge_tts
 
+logger = logging.getLogger("kotoflow.tts")
+
 DEFAULT_VOICE = "ja-JP-NanamiNeural"
 DEFAULT_GAP_MS = 350
 TARGET_SAMPLE_RATE = 24000
 TARGET_BITRATE = "48k"
+VOICE_NAME_RE = re.compile(r"^[a-z]{2,3}-[A-Z]{2}-[A-Za-z0-9]+Neural$")
+ARTICLE_TOTAL_TIMEOUT_SECONDS = 120.0
+SINGLE_TOTAL_TIMEOUT_SECONDS = 60.0
+MAX_OUTPUT_AUDIO_BYTES = 15 * 1024 * 1024  # 15 MiB
 
 
 class TtsSynthesisError(Exception):
@@ -29,9 +37,43 @@ class TtsSynthesisError(Exception):
 class TtsService:
     """Synthesizes Japanese speech using Microsoft Edge TTS and stitches clips via FFmpeg."""
 
-    def __init__(self, max_concurrency: int = 3, clip_timeout_s: float = 25.0) -> None:
+    def __init__(
+        self,
+        max_concurrency: int = 3,
+        clip_timeout_s: float = 25.0,
+        article_timeout_s: float = ARTICLE_TOTAL_TIMEOUT_SECONDS,
+        single_timeout_s: float = SINGLE_TOTAL_TIMEOUT_SECONDS,
+        max_output_bytes: int = MAX_OUTPUT_AUDIO_BYTES,
+    ) -> None:
         self._max_concurrency = max_concurrency
         self._clip_timeout_s = clip_timeout_s
+        self._article_timeout_s = article_timeout_s
+        self._single_timeout_s = single_timeout_s
+        self._max_output_bytes = max_output_bytes
+
+    @staticmethod
+    def _validate_voice(voice: str) -> None:
+        if not isinstance(voice, str) or not VOICE_NAME_RE.fullmatch(voice):
+            raise TtsSynthesisError("Invalid TTS voice identifier.", status_code=422)
+
+    @staticmethod
+    def _read_and_encode_audio(file_path: str, max_bytes: int = MAX_OUTPUT_AUDIO_BYTES) -> str:
+        file_size = os.path.getsize(file_path)
+        if file_size <= 0:
+            raise TtsSynthesisError("Synthesized audio output is empty.", status_code=500)
+        if file_size > max_bytes:
+            logger.warning(
+                "TTS output exceeded max size limit (%d > %d bytes)",
+                file_size,
+                max_bytes,
+            )
+            raise TtsSynthesisError(
+                "Synthesized audio exceeds maximum allowed size.",
+                status_code=413,
+            )
+        with open(file_path, "rb") as fh:
+            audio_bytes = fh.read()
+        return base64.b64encode(audio_bytes).decode("ascii")
 
     @staticmethod
     def is_ffmpeg_available() -> bool:
@@ -70,9 +112,20 @@ class TtsService:
             if duration_sec <= 0:
                 raise ValueError(f"Non-positive duration: {duration_sec}")
             return max(1, round(duration_sec * 1000))
-        except Exception as exc:
+        except subprocess.CalledProcessError as exc:
+            logger.error(
+                "ffprobe failed (returncode=%s): %s",
+                exc.returncode,
+                (exc.stderr or "").strip()[:500],
+            )
             raise TtsSynthesisError(
-                f"Failed to probe audio duration with ffprobe: {exc}",
+                "Failed to inspect synthesized audio duration.",
+                status_code=500,
+            ) from exc
+        except Exception as exc:
+            logger.error("ffprobe failed (%s): %s", type(exc).__name__, exc)
+            raise TtsSynthesisError(
+                "Failed to inspect synthesized audio duration.",
                 status_code=500,
             ) from exc
 
@@ -88,13 +141,21 @@ class TtsService:
                 if not os.path.exists(output_path) or os.path.getsize(output_path) == 0:
                     raise RuntimeError("Edge-TTS produced an empty audio file.")
                 return
+            except asyncio.CancelledError:
+                raise
             except Exception as exc:
                 last_error = exc
                 if attempt == 0:
                     await asyncio.sleep(0.5)
 
+        logger.warning(
+            "Edge-TTS clip synthesis failed for voice=%s (%s): %s",
+            voice,
+            type(last_error).__name__,
+            last_error,
+        )
         raise TtsSynthesisError(
-            f"Edge-TTS synthesis failed (network unreachable, timeout, or invalid voice '{voice}'): {last_error}",
+            "Edge-TTS synthesis failed. Please try again later.",
             status_code=503,
         ) from last_error
 
@@ -156,13 +217,19 @@ class TtsService:
                 timeout=60,
             )
         except subprocess.CalledProcessError as exc:
+            logger.error(
+                "FFmpeg audio stitching failed (returncode=%s): %s",
+                exc.returncode,
+                (exc.stderr or "").strip()[:500],
+            )
             raise TtsSynthesisError(
-                f"FFmpeg audio stitching failed: {exc.stderr.strip() or exc}",
+                "Audio stitching failed.",
                 status_code=500,
             ) from exc
         except Exception as exc:
+            logger.error("FFmpeg audio stitching failed (%s): %s", type(exc).__name__, exc)
             raise TtsSynthesisError(
-                f"FFmpeg audio stitching failed: {exc}",
+                "Audio stitching failed.",
                 status_code=500,
             ) from exc
 
@@ -175,18 +242,29 @@ class TtsService:
         cleaned = text.strip()
         if not cleaned:
             raise TtsSynthesisError("text must be a non-empty string.", status_code=422)
+        self._validate_voice(voice)
 
         _, ffprobe_bin = self._ensure_ffmpeg()
 
-        with tempfile.TemporaryDirectory(prefix="kotoflow_tts_single_") as tmpdir:
-            clip_path = os.path.join(tmpdir, "clip.mp3")
-            await self._synthesize_clip(cleaned, voice, clip_path)
-            duration_ms = await asyncio.to_thread(self._probe_duration_ms, ffprobe_bin, clip_path)
-            with open(clip_path, "rb") as fh:
-                audio_bytes = fh.read()
+        try:
+            async with asyncio.timeout(self._single_timeout_s):
+                with tempfile.TemporaryDirectory(prefix="kotoflow_tts_single_") as tmpdir:
+                    clip_path = os.path.join(tmpdir, "clip.mp3")
+                    await self._synthesize_clip(cleaned, voice, clip_path)
+                    duration_ms = await asyncio.to_thread(
+                        self._probe_duration_ms, ffprobe_bin, clip_path
+                    )
+                    audio_b64 = await asyncio.to_thread(
+                        self._read_and_encode_audio,
+                        clip_path,
+                        self._max_output_bytes,
+                    )
+        except TimeoutError as exc:
+            logger.warning("TTS single synthesis timed out after %.1fs", self._single_timeout_s)
+            raise TtsSynthesisError("TTS synthesis timed out.", status_code=504) from exc
 
         return {
-            "audio_bytes_base64": base64.b64encode(audio_bytes).decode("ascii"),
+            "audio_bytes_base64": audio_b64,
             "duration_ms": duration_ms,
         }
 
@@ -205,54 +283,86 @@ class TtsService:
             )
         if gap_ms < 0:
             raise TtsSynthesisError("gap_ms must be non-negative.", status_code=422)
+        self._validate_voice(voice)
 
         ffmpeg_bin, ffprobe_bin = self._ensure_ffmpeg()
         semaphore = asyncio.Semaphore(self._max_concurrency)
 
-        with tempfile.TemporaryDirectory(prefix="kotoflow_tts_article_") as tmpdir:
-            clip_paths = [os.path.join(tmpdir, f"sent_{idx:03d}.mp3") for idx in range(len(cleaned_sentences))]
+        try:
+            async with asyncio.timeout(self._article_timeout_s):
+                with tempfile.TemporaryDirectory(prefix="kotoflow_tts_article_") as tmpdir:
+                    clip_paths = [
+                        os.path.join(tmpdir, f"sent_{idx:03d}.mp3")
+                        for idx in range(len(cleaned_sentences))
+                    ]
 
-            async def _worker(sentence_text: str, path: str) -> None:
-                async with semaphore:
-                    await self._synthesize_clip(sentence_text, voice, path)
+                    async def _worker(sentence_text: str, path: str) -> None:
+                        async with semaphore:
+                            await self._synthesize_clip(sentence_text, voice, path)
 
-            await asyncio.gather(
-                *(_worker(sent, path) for sent, path in zip(cleaned_sentences, clip_paths))
-            )
+                    try:
+                        async with asyncio.TaskGroup() as tg:
+                            for sent, path in zip(cleaned_sentences, clip_paths):
+                                tg.create_task(_worker(sent, path))
+                    except* TtsSynthesisError as eg:
+                        raise eg.exceptions[0] from eg
+                    except* Exception as eg:
+                        first = eg.exceptions[0]
+                        logger.error(
+                            "Unexpected TTS worker failure (%s): %s",
+                            type(first).__name__,
+                            first,
+                        )
+                        raise TtsSynthesisError(
+                            "Edge-TTS synthesis failed. Please try again later.",
+                            status_code=503,
+                        ) from eg
 
-            durations_ms: list[int] = []
-            for path in clip_paths:
-                dur_ms = await asyncio.to_thread(self._probe_duration_ms, ffprobe_bin, path)
-                durations_ms.append(dur_ms)
+                    durations_ms: list[int] = []
+                    for path in clip_paths:
+                        dur_ms = await asyncio.to_thread(
+                            self._probe_duration_ms, ffprobe_bin, path
+                        )
+                        durations_ms.append(dur_ms)
 
-            timestamps: list[dict[str, int]] = []
-            cursor_ms = 0
-            for idx, dur_ms in enumerate(durations_ms):
-                start_ms = cursor_ms
-                end_ms = start_ms + dur_ms
-                timestamps.append(
-                    {
-                        "index": idx,
-                        "start_ms": start_ms,
-                        "end_ms": end_ms,
-                    }
-                )
-                cursor_ms = end_ms + (gap_ms if idx < len(durations_ms) - 1 else 0)
+                    timestamps: list[dict[str, int]] = []
+                    cursor_ms = 0
+                    for idx, dur_ms in enumerate(durations_ms):
+                        start_ms = cursor_ms
+                        end_ms = start_ms + dur_ms
+                        timestamps.append(
+                            {
+                                "index": idx,
+                                "start_ms": start_ms,
+                                "end_ms": end_ms,
+                            }
+                        )
+                        cursor_ms = end_ms + (gap_ms if idx < len(durations_ms) - 1 else 0)
 
-            if len(clip_paths) == 1:
-                final_path = clip_paths[0]
-                total_duration_ms = durations_ms[0]
-            else:
-                final_path = os.path.join(tmpdir, "article.mp3")
-                await asyncio.to_thread(self._stitch_clips, ffmpeg_bin, clip_paths, gap_ms, final_path)
-                probed_total = await asyncio.to_thread(self._probe_duration_ms, ffprobe_bin, final_path)
-                total_duration_ms = max(probed_total, timestamps[-1]["end_ms"])
+                    if len(clip_paths) == 1:
+                        final_path = clip_paths[0]
+                        total_duration_ms = durations_ms[0]
+                    else:
+                        final_path = os.path.join(tmpdir, "article.mp3")
+                        await asyncio.to_thread(
+                            self._stitch_clips, ffmpeg_bin, clip_paths, gap_ms, final_path
+                        )
+                        probed_total = await asyncio.to_thread(
+                            self._probe_duration_ms, ffprobe_bin, final_path
+                        )
+                        total_duration_ms = max(probed_total, timestamps[-1]["end_ms"])
 
-            with open(final_path, "rb") as fh:
-                audio_bytes = fh.read()
+                    audio_b64 = await asyncio.to_thread(
+                        self._read_and_encode_audio,
+                        final_path,
+                        self._max_output_bytes,
+                    )
+        except TimeoutError as exc:
+            logger.warning("TTS article synthesis timed out after %.1fs", self._article_timeout_s)
+            raise TtsSynthesisError("TTS synthesis timed out.", status_code=504) from exc
 
         return {
-            "audio_bytes_base64": base64.b64encode(audio_bytes).decode("ascii"),
+            "audio_bytes_base64": audio_b64,
             "total_duration_ms": total_duration_ms,
             "timestamps": timestamps,
         }

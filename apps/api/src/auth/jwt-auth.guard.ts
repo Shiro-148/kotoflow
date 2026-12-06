@@ -7,12 +7,16 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import type { Request } from 'express';
 import { ApiException } from '../common/http-exception.filter';
+import { AuthRevocationService } from './auth-revocation.service';
 import { getJwtAccessSecret } from './auth-secrets';
 import type { AuthUser, JwtPayload } from './auth.types';
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
-  constructor(private readonly jwtService: JwtService) {}
+  constructor(
+    private readonly jwtService: JwtService,
+    private readonly authRevocation: AuthRevocationService,
+  ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<Request & { user?: AuthUser }>();
@@ -26,17 +30,12 @@ export class JwtAuthGuard implements CanActivate {
       );
     }
 
+    let payload: JwtPayload;
     try {
-      const payload = await this.jwtService.verifyAsync<JwtPayload>(token, {
+      payload = await this.jwtService.verifyAsync<JwtPayload>(token, {
         secret: getJwtAccessSecret(),
+        algorithms: ['HS256'],
       });
-
-      request.user = {
-        id: payload.sub,
-        email: payload.email,
-        role: payload.role,
-      };
-      return true;
     } catch {
       throw new ApiException(
         'AUTH_001',
@@ -44,6 +43,21 @@ export class JwtAuthGuard implements CanActivate {
         HttpStatus.UNAUTHORIZED,
       );
     }
+
+    if (!payload?.sub || (await this.authRevocation.isUserRevoked(payload.sub))) {
+      throw new ApiException(
+        'AUTH_001',
+        'Access Token không hợp lệ hoặc đã hết hạn',
+        HttpStatus.UNAUTHORIZED,
+      );
+    }
+
+    request.user = {
+      id: payload.sub,
+      email: payload.email,
+      role: payload.role,
+    };
+    return true;
   }
 
   private extractBearerToken(request: Request): string | null {

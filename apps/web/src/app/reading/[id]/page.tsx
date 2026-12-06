@@ -27,6 +27,7 @@ import {
   User,
   Volume2,
 } from 'lucide-react';
+import { useRegisterAssistantContext } from '@/components/assistant/assistant-provider';
 import { useAuth } from '@/components/auth-provider';
 import {
   FuriganaToken,
@@ -36,11 +37,18 @@ import {
 import { JlptBadge } from '@/components/ui-helpers';
 import { ApiError, readingApi, resolveMediaUrl } from '@/lib/api';
 import type {
+  AssistantContextPayload,
   FuriganaMode,
+  JlptLevel,
   ReadingSentenceDto,
   ReadingTokenDto,
   ShadowingMode,
 } from '@/lib/types';
+
+function toJlptLevel(raw?: string | null): JlptLevel | undefined {
+  if (raw === 'N5' || raw === 'N4' || raw === 'N3' || raw === 'N2') return raw;
+  return undefined;
+}
 
 const SPEED_OPTIONS = [0.75, 0.85, 1.0, 1.25] as const;
 
@@ -188,8 +196,8 @@ const EchoCountdownBar = memo(function EchoCountdownBar({
   }, [echoSession]);
 
   return (
-    <div className="kf-fade-rise mt-3 rounded-xl border border-[#1E293B] bg-white px-3.5 py-2">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold text-[#92400E]">
+    <div className="kf-fade-rise mt-3 rounded-xl border border-[#1E293B] bg-white px-3.5 py-2 dark:border-[#5C5349] dark:bg-[#1D1A17]">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold text-[#92400E] dark:text-amber-300">
         <span className="tabular-nums">
           ⏳ Dừng chờ nhại (Câu {echoSession.sentenceIdx + 1}):{' '}
           <span ref={labelRef}>{(echoSession.totalMs / 1000).toFixed(1)}s</span>
@@ -197,12 +205,12 @@ const EchoCountdownBar = memo(function EchoCountdownBar({
         <button
           type="button"
           onClick={onCancel}
-          className="text-[11px] font-bold text-[#57534E] underline hover:text-[#1E293B]"
+          className="text-[11px] font-bold text-[#57534E] underline hover:text-[#1E293B] dark:text-[#B5AEA4] dark:hover:text-[#F3EFE6]"
         >
           Dừng đếm
         </button>
       </div>
-      <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full border border-[#1E293B] bg-[#FCF9F0]">
+      <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full border border-[#1E293B] bg-[#FCF9F0] dark:border-[#5C5349] dark:bg-[#26221E]">
         <div
           ref={barRef}
           className="h-full w-full origin-left bg-[#FACC15] will-change-transform"
@@ -229,7 +237,7 @@ const EchoSentenceBadge = memo(function EchoSentenceBadge({ deadline }: { deadli
   }, [deadline]);
 
   return (
-    <span className="inline-flex items-center gap-1 rounded-full border border-[#1E293B] bg-white px-2 py-0.5 text-[10px] font-extrabold tabular-nums text-[#92400E]">
+    <span className="inline-flex items-center gap-1 rounded-full border border-[#1E293B] bg-white px-2 py-0.5 text-[10px] font-extrabold tabular-nums text-[#92400E] dark:border-[#5C5349] dark:bg-[#1D1A17] dark:text-amber-300">
       ⏳ Dừng chờ nhại: <span ref={labelRef}>{Math.max(0, (deadline - Date.now()) / 1000).toFixed(1)}s</span>
     </span>
   );
@@ -293,29 +301,29 @@ const ReadingSentenceRow = memo(function ReadingSentenceRow({
       onClick={() => onSeekSentence(sIdx, false)}
       className={`kf-cv-row cursor-pointer rounded-xl border px-3 py-3 transition-[background-color,border-color] duration-150 sm:px-4 sm:py-3.5 ${
         isActive
-          ? 'border-[#1E293B] border-l-4 border-l-[#1E293B] bg-[#FEF3C7]'
-          : 'border-[#EFE8D5] bg-[#FCF9F0]/60 hover:border-[#1E293B]/40 hover:bg-[#FEF9E7]/70'
+          ? 'border-[#1E293B] border-l-4 border-l-[#1E293B] bg-[#FEF3C7] dark:border-[#FACC15]/70 dark:border-l-[#FACC15] dark:bg-[#2D2516]'
+          : 'border-[#EFE8D5] bg-[#FCF9F0]/60 hover:border-[#1E293B]/40 hover:bg-[#FEF9E7]/70 dark:border-[#36302A] dark:bg-[#26221E]/75 dark:hover:border-[#5C5349] dark:hover:bg-[#2F2A24]'
       }`}
     >
       {/* Sentence meta row */}
       <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
-          <span className="rounded-md border border-[#1E293B]/30 bg-white px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#57534E]">
+          <span className="rounded-md border border-[#1E293B]/30 bg-white px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#57534E] dark:border-[#5C5349] dark:bg-[#1D1A17] dark:text-[#B5AEA4]">
             #{sIdx + 1}
           </span>
           {sentence.speaker && (
-            <span className="rounded-md border border-[#1E293B] bg-[#FBF2D5] px-2 py-0.5 text-[11px] font-extrabold text-[#92400E]">
+            <span className="rounded-md border border-[#1E293B] bg-[#FBF2D5] px-2 py-0.5 text-[11px] font-extrabold text-[#92400E] dark:border-[#5C5349] dark:bg-[#2D2516] dark:text-amber-300">
               {sentence.speaker}
             </span>
           )}
           {isPlayingActive && (
-            <span className="inline-flex items-center gap-1 rounded-full border border-[#1E293B] bg-[#FACC15] px-2 py-0.5 text-[10px] font-extrabold text-[#1E293B]">
+            <span className="inline-flex items-center gap-1 rounded-full border border-[#1E293B] bg-[#FACC15] px-2 py-0.5 text-[10px] font-extrabold text-[#1E293B] dark:border-[#5C5349]">
               Đang Shadowing &raquo;
             </span>
           )}
           {echoDeadline !== null && <EchoSentenceBadge deadline={echoDeadline} />}
           {hasRec && (
-            <span className="inline-flex items-center gap-1 rounded-full border border-[#065F46] bg-[#D1FAE5] px-2 py-0.5 text-[10px] font-extrabold text-[#065F46]">
+            <span className="inline-flex items-center gap-1 rounded-full border border-[#065F46] bg-[#D1FAE5] px-2 py-0.5 text-[10px] font-extrabold text-[#065F46] dark:border-emerald-700/60 dark:bg-emerald-950/60 dark:text-emerald-300">
               <Mic className="h-2.5 w-2.5 shrink-0" />
               Đã ghi âm
               {typeof recording?.similarity === 'number' ? ` (${recording.similarity}%)` : ''}
@@ -331,7 +339,7 @@ const ReadingSentenceRow = memo(function ReadingSentenceRow({
               onSeekSentence(sIdx, true);
             }}
             title="Nghe từ câu này"
-            className="inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-lg border border-[#1E293B]/30 bg-white px-2.5 py-1 font-mono text-[10px] font-bold text-[#57534E] transition-colors duration-150 hover:border-[#1E293B] hover:bg-[#FACC15] hover:text-[#1E293B] sm:min-h-0 sm:px-2 sm:py-0.5"
+            className="inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-lg border border-[#1E293B]/30 bg-white px-2.5 py-1 font-mono text-[10px] font-bold text-[#57534E] transition-colors duration-150 hover:border-[#1E293B] hover:bg-[#FACC15] hover:text-[#1E293B] sm:min-h-0 sm:px-2 sm:py-0.5 dark:border-[#5C5349] dark:bg-[#1D1A17] dark:text-[#B5AEA4] dark:hover:border-[#FACC15] dark:hover:bg-[#FACC15] dark:hover:text-[#1E293B]"
           >
             <Play className="h-2.5 w-2.5 fill-current" />
             {formatClock(sentence.start_ms / 1000)}
@@ -340,7 +348,7 @@ const ReadingSentenceRow = memo(function ReadingSentenceRow({
       </div>
 
       {/* Interactive Furigana Sentence Body */}
-      <p className="jp-furigana break-words text-[17px] font-medium text-[#1E293B] sm:text-[19px]">
+      <p className="jp-furigana break-words text-[17px] font-medium text-[#1E293B] sm:text-[19px] dark:text-[#F3EFE6]">
         {Array.isArray(sentence.tokens) && sentence.tokens.length > 0
           ? sentence.tokens.map((tok, tIdx) => {
               const isTokSelected = selectedTokenKey === `${tok.surface}\0${tok.lemma}`;
@@ -361,7 +369,7 @@ const ReadingSentenceRow = memo(function ReadingSentenceRow({
       {/* Optional Vietnamese Translation */}
       {showTranslations && translation && (
         <p
-          className="mt-2 break-words border-t border-[#1E293B]/10 pt-2 text-xs font-medium leading-relaxed text-[#57534E]"
+          className="mt-2 break-words border-t border-[#1E293B]/10 pt-2 text-xs font-medium leading-relaxed text-[#57534E] dark:border-[#36302A] dark:text-[#B5AEA4]"
           style={{ fontFamily: 'var(--font-sans)' }}
         >
           {translation}
@@ -372,14 +380,14 @@ const ReadingSentenceRow = memo(function ReadingSentenceRow({
       {isActive && (
         <div
           onClick={(e) => e.stopPropagation()}
-          className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-[#1E293B]/15 pt-2.5 lg:hidden"
+          className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-[#1E293B]/15 pt-2.5 lg:hidden dark:border-[#36302A]"
           style={{ fontFamily: 'var(--font-sans)' }}
         >
           <button
             type="button"
             onClick={onPlaySample}
             disabled={!hasAudio}
-            className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border-[1.25px] border-[#1E293B] bg-[#E0F2FE] px-3 py-1.5 text-xs font-extrabold text-[#075985] transition-colors duration-150 hover:bg-[#BAE6FD] disabled:opacity-40"
+            className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border-[1.25px] border-[#1E293B] bg-[#E0F2FE] px-3 py-1.5 text-xs font-extrabold text-[#075985] transition-colors duration-150 hover:bg-[#BAE6FD] disabled:opacity-40 dark:border-sky-700/60 dark:bg-sky-950/60 dark:text-sky-300 dark:hover:bg-sky-900/60"
           >
             <Volume2 className="h-3.5 w-3.5 shrink-0" />
             Nghe câu
@@ -388,10 +396,10 @@ const ReadingSentenceRow = memo(function ReadingSentenceRow({
           <button
             type="button"
             onClick={onToggleMic}
-            className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border-[1.25px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-colors duration-150 ${
+            className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border-[1.25px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-colors duration-150 dark:border-[#5C5349] ${
               isRecordingActive
                 ? 'bg-[#DC2626] text-white'
-                : 'bg-white text-[#1E293B] hover:bg-[#FEE2E2]'
+                : 'bg-white text-[#1E293B] hover:bg-[#FEE2E2] dark:bg-[#1D1A17] dark:text-[#F3EFE6] dark:hover:bg-red-950/50 dark:hover:text-red-300'
             }`}
           >
             {isRecordingActive ? (
@@ -401,7 +409,7 @@ const ReadingSentenceRow = memo(function ReadingSentenceRow({
               </>
             ) : (
               <>
-                <Mic className="h-3.5 w-3.5 shrink-0 text-[#DC2626]" />
+                <Mic className="h-3.5 w-3.5 shrink-0 text-[#DC2626] dark:text-red-400" />
                 Ghi âm nhại giọng
               </>
             )}
@@ -413,8 +421,8 @@ const ReadingSentenceRow = memo(function ReadingSentenceRow({
               onClick={onPlayMyVoice}
               className={`inline-flex min-h-[40px] items-center gap-1 rounded-xl border-[1.25px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-colors duration-150 ${
                 isPlayingMyVoiceActive
-                  ? 'bg-[#059669] text-white'
-                  : 'bg-[#D1FAE5] text-[#065F46] hover:bg-[#A7F3D0]'
+                  ? 'bg-[#059669] text-white dark:border-emerald-400/60'
+                  : 'bg-[#D1FAE5] text-[#065F46] hover:bg-[#A7F3D0] dark:border-emerald-700/60 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-900/60'
               }`}
             >
               <User className="h-3.5 w-3.5 shrink-0" />
@@ -424,7 +432,7 @@ const ReadingSentenceRow = memo(function ReadingSentenceRow({
 
           {isRecordingActive && (
             <div
-              className="inline-flex h-8 items-end gap-[2px] overflow-hidden rounded-lg border border-[#DC2626]/40 bg-white px-2 py-1"
+              className="inline-flex h-8 items-end gap-[2px] overflow-hidden rounded-lg border border-[#DC2626]/40 bg-white px-2 py-1 dark:border-red-700/60 dark:bg-[#1D1A17]"
               aria-label="Sóng âm thanh đang ghi"
             >
               {DEFAULT_WAVEFORM.slice(0, 12).map((baseHeight, idx) => (
@@ -433,7 +441,7 @@ const ReadingSentenceRow = memo(function ReadingSentenceRow({
                   ref={(el) => {
                     mobileBarRefs.current[idx] = el;
                   }}
-                  className="h-full w-[3px] origin-bottom rounded-full bg-[#DC2626] will-change-transform"
+                  className="h-full w-[3px] origin-bottom rounded-full bg-[#DC2626] will-change-transform dark:bg-red-400"
                   style={{ transform: `scaleY(${(baseHeight / 100).toFixed(3)})` }}
                 />
               ))}
@@ -444,10 +452,10 @@ const ReadingSentenceRow = memo(function ReadingSentenceRow({
             <span
               className={`inline-flex min-h-[28px] items-center rounded-full border border-[#1E293B] px-2.5 py-0.5 text-[11px] font-extrabold ${
                 recording.similarity >= 75
-                  ? 'bg-[#D1FAE5] text-[#065F46]'
+                  ? 'bg-[#D1FAE5] text-[#065F46] dark:border-emerald-700/60 dark:bg-emerald-950/50 dark:text-emerald-300'
                   : recording.similarity >= 45
-                    ? 'bg-[#FEF3C7] text-[#92400E]'
-                    : 'bg-[#FEE2E2] text-[#991B1B]'
+                    ? 'bg-[#FEF3C7] text-[#92400E] dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-300'
+                    : 'bg-[#FEE2E2] text-[#991B1B] dark:border-red-700/60 dark:bg-red-950/50 dark:text-red-300'
               }`}
             >
               Độ khớp: {recording.similarity}%
@@ -507,7 +515,9 @@ export default function ReadingStudioPage() {
   const speechRecRef = useRef<BrowserSpeechRecognition | null>(null);
   const transcriptDraftRef = useRef<string>('');
   const recordingSentenceIdxRef = useRef<number>(0);
-  const recordedUrlsRef = useRef<string[]>([]);
+  const recordedUrlsRef = useRef<Map<number, string>>(new Map());
+  const unmountedRef = useRef<boolean>(false);
+  const micStartingRef = useRef<boolean>(false);
 
   // Session progress tracking (sessionSeconds driven via ref/DOM to avoid 1-Hz full-page re-renders)
   const [practicedSet, setPracticedSet] = useState<number[]>([]);
@@ -535,6 +545,19 @@ export default function ReadingStudioPage() {
   });
 
   const article = articleQuery.data;
+
+  const assistantContext = useMemo<AssistantContextPayload | null>(() => {
+    if (!article) return null;
+    return {
+      pageType: 'reading',
+      title: article.title,
+      level: toJlptLevel(article.jlptLevel),
+      sectionName: article.topic || undefined,
+      passage: article.rawContent ? article.rawContent.slice(0, 1500) : undefined,
+    };
+  }, [article]);
+
+  useRegisterAssistantContext(assistantContext);
 
   const sentences: ReadingSentenceDto[] = useMemo(() => {
     if (!article) return [];
@@ -668,20 +691,24 @@ export default function ReadingStudioPage() {
     return () => window.clearInterval(id);
   }, [isPlaying, isEchoActive, isRecording]);
 
-  // Clean up mic, timers, and blob URLs on unmount
+  // Clean up mic, voice playback, timers, and blob URLs on unmount
   useEffect(() => {
+    unmountedRef.current = false;
     return () => {
+      unmountedRef.current = true;
       if (echoTimeoutRef.current !== null) {
         window.clearTimeout(echoTimeoutRef.current);
       }
       if (waveformRafRef.current !== null) {
         cancelAnimationFrame(waveformRafRef.current);
+        waveformRafRef.current = null;
       }
       try {
         speechRecRef.current?.stop();
       } catch {
         // ignore
       }
+      speechRecRef.current = null;
       if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
         try {
           mediaRecorderRef.current.stop();
@@ -689,11 +716,27 @@ export default function ReadingStudioPage() {
           // ignore
         }
       }
+      mediaRecorderRef.current = null;
       mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
+      mediaStreamRef.current = null;
       if (audioCtxRef.current) {
         void audioCtxRef.current.close().catch(() => undefined);
+        audioCtxRef.current = null;
+      }
+      if (myVoiceAudioRef.current) {
+        myVoiceAudioRef.current.onended = null;
+        myVoiceAudioRef.current.onpause = null;
+        try {
+          myVoiceAudioRef.current.pause();
+          myVoiceAudioRef.current.currentTime = 0;
+          myVoiceAudioRef.current.src = '';
+        } catch {
+          // ignore
+        }
+        myVoiceAudioRef.current = null;
       }
       recordedUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
+      recordedUrlsRef.current.clear();
     };
   }, []);
 
@@ -912,10 +955,16 @@ export default function ReadingStudioPage() {
     const player = myVoiceAudioRef.current || new Audio();
     myVoiceAudioRef.current = player;
     player.src = curRec.url;
-    player.onended = () => setIsPlayingMyVoice(false);
-    player.onpause = () => setIsPlayingMyVoice(false);
+    player.onended = () => {
+      if (!unmountedRef.current) setIsPlayingMyVoice(false);
+    };
+    player.onpause = () => {
+      if (!unmountedRef.current) setIsPlayingMyVoice(false);
+    };
     setIsPlayingMyVoice(true);
-    void player.play().catch(() => setIsPlayingMyVoice(false));
+    void player.play().catch(() => {
+      if (!unmountedRef.current) setIsPlayingMyVoice(false);
+    });
   }, [clearEchoTimer]);
 
   const stopMicCapture = useCallback(() => {
@@ -937,6 +986,7 @@ export default function ReadingStudioPage() {
         // ignore
       }
     }
+    mediaRecorderRef.current = null;
     mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
     mediaStreamRef.current = null;
 
@@ -945,13 +995,18 @@ export default function ReadingStudioPage() {
       audioCtxRef.current = null;
     }
 
-    setIsRecording(false);
-    resetWaveformBars();
+    if (!unmountedRef.current) {
+      setIsRecording(false);
+      resetWaveformBars();
+    }
   }, [resetWaveformBars]);
 
   const toggleMicRecording = useCallback(async () => {
     if (isRecordingRef.current) {
       stopMicCapture();
+      return;
+    }
+    if (micStartingRef.current) {
       return;
     }
 
@@ -973,8 +1028,13 @@ export default function ReadingStudioPage() {
     }
     clearEchoTimer();
 
+    micStartingRef.current = true;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (unmountedRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       mediaStreamRef.current = stream;
 
       const targetIdx = activeSentenceIdxRef.current;
@@ -997,6 +1057,10 @@ export default function ReadingStudioPage() {
         const dataArray = new Uint8Array(analyser.frequencyBinCount);
 
         const updateWave = () => {
+          if (unmountedRef.current) {
+            waveformRafRef.current = null;
+            return;
+          }
           analyser.getByteFrequencyData(dataArray);
           const cBars = controllerBarRefs.current;
           const mBars = mobileBarRefs.current;
@@ -1025,6 +1089,7 @@ export default function ReadingStudioPage() {
           rec.continuous = true;
           rec.interimResults = true;
           rec.onresult = (event) => {
+            if (unmountedRef.current) return;
             let combined = '';
             for (let i = 0; i < event.results.length; i += 1) {
               combined += event.results[i]?.[0]?.transcript || '';
@@ -1053,10 +1118,19 @@ export default function ReadingStudioPage() {
       };
 
       recorder.onstop = () => {
-        if (chunks.length === 0) return;
+        if (unmountedRef.current || chunks.length === 0) return;
         const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
         const url = URL.createObjectURL(blob);
-        recordedUrlsRef.current.push(url);
+        const prevUrl = recordedUrlsRef.current.get(targetIdx);
+        if (prevUrl) {
+          if (myVoiceAudioRef.current && myVoiceAudioRef.current.src === prevUrl) {
+            myVoiceAudioRef.current.pause();
+            myVoiceAudioRef.current.src = '';
+            setIsPlayingMyVoice(false);
+          }
+          URL.revokeObjectURL(prevUrl);
+        }
+        recordedUrlsRef.current.set(targetIdx, url);
 
         const spoken = transcriptDraftRef.current.trim();
         const similarity = spoken ? computeTranscriptSimilarity(targetText, spoken) : undefined;
@@ -1075,17 +1149,21 @@ export default function ReadingStudioPage() {
       recorder.start();
       setIsRecording(true);
     } catch (err) {
-      const name = err instanceof Error ? err.name : '';
-      if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-        setMicError(
-          'Bạn chưa cấp quyền Micro. Cả 3 chế độ nghe Shadowing (Liên tục / Lặp câu / Echo) vẫn hoạt động bình thường — hãy bật quyền Micro trên thanh địa chỉ nếu muốn ghi âm so sánh giọng.',
-        );
-      } else {
-        setMicError(
-          'Không tìm thấy thiết bị Micro khả dụng. Bạn vẫn có thể sử dụng đầy đủ 3 chế độ nghe Shadowing.',
-        );
+      if (!unmountedRef.current) {
+        const name = err instanceof Error ? err.name : '';
+        if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+          setMicError(
+            'Bạn chưa cấp quyền Micro. Cả 3 chế độ nghe Shadowing (Liên tục / Lặp câu / Echo) vẫn hoạt động bình thường — hãy bật quyền Micro trên thanh địa chỉ nếu muốn ghi âm so sánh giọng.',
+          );
+        } else {
+          setMicError(
+            'Không tìm thấy thiết bị Micro khả dụng. Bạn vẫn có thể sử dụng đầy đủ 3 chế độ nghe Shadowing.',
+          );
+        }
       }
       stopMicCapture();
+    } finally {
+      micStartingRef.current = false;
     }
   }, [clearEchoTimer, markSentencePracticed, stopMicCapture]);
 
@@ -1191,21 +1269,23 @@ export default function ReadingStudioPage() {
   const isMobileSheetVisible = mobileSheetOpen && Boolean(selectedWord);
 
   return (
-    <div className="min-h-[calc(100dvh-4.1rem)] bg-[#FCF9F0] text-[#1E293B]">
+    <div className="min-h-[calc(100dvh-4.1rem)] bg-[#FCF9F0] text-[#1E293B] dark:bg-[#141210] dark:text-[#F3EFE6]">
       <main className="mx-auto max-w-6xl px-4 py-5 sm:px-6 sm:py-6">
         {articleQuery.isLoading ? (
           <div className="space-y-4">
-            <div className="h-24 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white" />
-            <div className="h-36 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-[#FBF2D5]" />
+            <div className="h-24 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white dark:border-[#36302A] dark:bg-[#2F2A24]" />
+            <div className="h-36 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-[#FBF2D5] dark:border-[#36302A] dark:bg-[#26221E]" />
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.45fr_1fr]">
-              <div className="h-96 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white" />
-              <div className="h-80 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white" />
+              <div className="h-96 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white dark:border-[#36302A] dark:bg-[#2F2A24]" />
+              <div className="h-80 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white dark:border-[#36302A] dark:bg-[#2F2A24]" />
             </div>
           </div>
         ) : articleQuery.error || !article ? (
           <div className="kf-card kf-shadow p-6 text-center sm:p-8">
-            <h1 className="text-xl font-extrabold text-[#DC2626]">Không tìm thấy bài đọc</h1>
-            <p className="mt-1 text-sm text-[#57534E]">
+            <h1 className="text-xl font-extrabold text-[#DC2626] dark:text-red-400">
+              Không tìm thấy bài đọc
+            </h1>
+            <p className="mt-1 text-sm text-[#57534E] dark:text-[#B5AEA4]">
               Bài đọc không tồn tại hoặc máy chủ API hiện chưa phản hồi.
             </p>
             <Link
@@ -1219,38 +1299,38 @@ export default function ReadingStudioPage() {
         ) : (
           <>
             {/* HEADER BAR */}
-            <header className="mb-4 rounded-2xl border-[1.5px] border-[#1E293B] bg-white p-3.5 shadow-[2px_2px_0_#1E293B] sm:p-5">
+            <header className="mb-4 rounded-2xl border-[1.5px] border-[#1E293B] bg-white p-3.5 shadow-[2px_2px_0_#1E293B] sm:p-5 dark:border-[#5C5349] dark:bg-[#1D1A17] dark:shadow-[2px_2px_0_#070605]">
               <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <Link
                       href="/reading"
-                      className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-[#1E293B] bg-[#FCF9F0] px-2.5 py-1 text-xs font-extrabold text-[#1E293B] hover:bg-[#FBF2D5] sm:min-h-0"
+                      className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-[#1E293B] bg-[#FCF9F0] px-2.5 py-1 text-xs font-extrabold text-[#1E293B] hover:bg-[#FBF2D5] sm:min-h-0 dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:hover:bg-[#2F2A24]"
                     >
                       <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
                       Thư viện
                     </Link>
                     <JlptBadge level={article.jlptLevel} prefix="JLPT " />
-                    <span className="inline-flex items-center gap-1 rounded-full border border-[#1E293B]/40 bg-[#FCF9F0] px-2.5 py-0.5 text-[11px] font-bold text-[#57534E]">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-[#1E293B]/40 bg-[#FCF9F0] px-2.5 py-0.5 text-[11px] font-bold text-[#57534E] dark:border-[#36302A] dark:bg-[#26221E] dark:text-[#B5AEA4]">
                       {article.contentFormat === 'dialogue' ? (
-                        <MessageCircle className="h-3 w-3 shrink-0 text-[#0369A1]" />
+                        <MessageCircle className="h-3 w-3 shrink-0 text-[#0369A1] dark:text-sky-400" />
                       ) : (
-                        <FileText className="h-3 w-3 shrink-0 text-[#92400E]" />
+                        <FileText className="h-3 w-3 shrink-0 text-[#92400E] dark:text-amber-400" />
                       )}
                       {article.contentFormat === 'dialogue' ? 'Hội thoại' : 'Bài đọc'}
                     </span>
                     {isCompleted && (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-[#065F46] bg-[#D1FAE5] px-2.5 py-0.5 text-[11px] font-extrabold text-[#065F46]">
+                      <span className="inline-flex items-center gap-1 rounded-full border border-[#065F46] bg-[#D1FAE5] px-2.5 py-0.5 text-[11px] font-extrabold text-[#065F46] dark:border-emerald-700/60 dark:bg-emerald-950/50 dark:text-emerald-300">
                         <CheckCircle2 className="h-3 w-3 shrink-0" />
                         Đã hoàn thành
                       </span>
                     )}
                   </div>
 
-                  <h1 className="mt-2.5 break-words text-lg font-extrabold leading-snug text-[#1E293B] sm:text-2xl">
+                  <h1 className="mt-2.5 break-words text-lg font-extrabold leading-snug text-[#1E293B] sm:text-2xl dark:text-[#F3EFE6]">
                     {article.title}
                   </h1>
-                  <p className="mt-0.5 break-words text-sm font-semibold text-[#57534E]">
+                  <p className="mt-0.5 break-words text-sm font-semibold text-[#57534E] dark:text-[#B5AEA4]">
                     {article.titleVi}
                   </p>
                 </div>
@@ -1258,8 +1338,8 @@ export default function ReadingStudioPage() {
                 {/* Reading Display Controls: 3-Mode Furigana, Font Toggle, Vietnamese Translation Toggle */}
                 <div className="flex flex-wrap items-center gap-2">
                   {/* Furigana Switch */}
-                  <div className="flex w-full max-w-full flex-wrap items-center gap-1 rounded-xl border-[1.25px] border-[#1E293B] bg-[#FCF9F0] p-1 sm:w-auto">
-                    <span className="px-1.5 text-[11px] font-extrabold text-[#57534E]">
+                  <div className="flex w-full max-w-full flex-wrap items-center gap-1 rounded-xl border-[1.25px] border-[#1E293B] bg-[#FCF9F0] p-1 sm:w-auto dark:border-[#5C5349] dark:bg-[#26221E]">
+                    <span className="px-1.5 text-[11px] font-extrabold text-[#57534E] dark:text-[#B5AEA4]">
                       Furigana:
                     </span>
                     {FURIGANA_OPTIONS.map((opt) => (
@@ -1274,8 +1354,8 @@ export default function ReadingStudioPage() {
                         }
                         className={`min-h-[40px] flex-1 rounded-lg px-2 py-1.5 text-xs font-extrabold transition-colors duration-150 sm:min-h-0 sm:flex-none sm:px-2.5 sm:py-1 ${
                           furiganaMode === opt.value
-                            ? 'bg-[#1E293B] text-white'
-                            : 'text-[#57534E] hover:text-[#1E293B]'
+                            ? 'bg-[#1E293B] text-white dark:bg-[#F3EFE6] dark:text-[#141210]'
+                            : 'text-[#57534E] hover:text-[#1E293B] dark:text-[#B5AEA4] dark:hover:text-[#F3EFE6]'
                         }`}
                       >
                         {opt.label}
@@ -1287,9 +1367,9 @@ export default function ReadingStudioPage() {
                   <button
                     type="button"
                     onClick={() => setFontStyle((f) => (f === 'sans' ? 'mincho' : 'sans'))}
-                    className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border-[1.25px] border-[#1E293B] bg-white px-3 py-1.5 text-xs font-extrabold text-[#1E293B] hover:bg-[#FBF2D5] sm:min-h-0 sm:flex-none"
+                    className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border-[1.25px] border-[#1E293B] bg-white px-3 py-1.5 text-xs font-extrabold text-[#1E293B] hover:bg-[#FBF2D5] sm:min-h-0 sm:flex-none dark:border-[#5C5349] dark:bg-[#26221E] dark:text-[#F3EFE6] dark:hover:bg-[#2F2A24]"
                   >
-                    <Type className="h-3.5 w-3.5 shrink-0 text-[#92400E]" />
+                    <Type className="h-3.5 w-3.5 shrink-0 text-[#92400E] dark:text-amber-400" />
                     <span>Font: {fontStyle === 'sans' ? 'Sans' : 'Mincho'}</span>
                   </button>
 
@@ -1297,14 +1377,14 @@ export default function ReadingStudioPage() {
                   <button
                     type="button"
                     onClick={() => setShowTranslations((v) => !v)}
-                    className={`inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border-[1.25px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-colors duration-150 sm:min-h-0 sm:flex-none ${
+                    className={`inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border-[1.25px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-colors duration-150 sm:min-h-0 sm:flex-none dark:border-[#5C5349] ${
                       showTranslations
-                        ? 'bg-[#FEF6D8] text-[#1E293B]'
-                        : 'bg-white text-[#57534E] hover:bg-[#FCF9F0]'
+                        ? 'bg-[#FEF6D8] text-[#1E293B] dark:bg-[#2D2516] dark:text-[#FACC15]'
+                        : 'bg-white text-[#57534E] hover:bg-[#FCF9F0] dark:bg-[#26221E] dark:text-[#B5AEA4] dark:hover:bg-[#2F2A24]'
                     }`}
                   >
                     {showTranslations ? (
-                      <Eye className="h-3.5 w-3.5 shrink-0 text-[#92400E]" />
+                      <Eye className="h-3.5 w-3.5 shrink-0 text-[#92400E] dark:text-amber-400" />
                     ) : (
                       <EyeOff className="h-3.5 w-3.5 shrink-0" />
                     )}
@@ -1319,15 +1399,15 @@ export default function ReadingStudioPage() {
               <div
                 className={`mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border-[1.5px] px-4 py-2.5 text-xs font-extrabold ${
                   toast.type === 'success'
-                    ? 'border-[#065F46] bg-[#D1FAE5] text-[#065F46]'
+                    ? 'border-[#065F46] bg-[#D1FAE5] text-[#065F46] dark:border-emerald-700/60 dark:bg-emerald-950/50 dark:text-emerald-300'
                     : toast.type === 'error'
-                      ? 'border-[#DC2626] bg-[#FEE2E2] text-[#991B1B]'
-                      : 'border-[#1E293B] bg-[#FEF6D8] text-[#1E293B]'
+                      ? 'border-[#DC2626] bg-[#FEE2E2] text-[#991B1B] dark:border-red-700/60 dark:bg-red-950/50 dark:text-red-300'
+                      : 'border-[#1E293B] bg-[#FEF6D8] text-[#1E293B] dark:border-[#5C5349] dark:bg-[#2D2516] dark:text-[#F3EFE6]'
                 }`}
               >
                 <span className="flex min-w-0 flex-1 items-center gap-2 break-words">
                   {toast.type === 'success' ? (
-                    <Flame className="h-4 w-4 shrink-0 text-[#EA580C]" />
+                    <Flame className="h-4 w-4 shrink-0 text-[#EA580C] dark:text-amber-400" />
                   ) : toast.type === 'error' ? (
                     <AlertCircle className="h-4 w-4 shrink-0" />
                   ) : (
@@ -1356,7 +1436,7 @@ export default function ReadingStudioPage() {
             )}
 
             {/* SHADOWING STUDIO CONTROLLER (Sticky on lg+ desktop, natural flow on mobile/tablet to preserve reading canvas) */}
-            <section className="z-20 mb-6 rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FBF2D5]/96 p-3.5 shadow-[2px_2px_0_#1E293B] backdrop-blur sm:p-4 lg:sticky lg:top-17">
+            <section className="z-20 mb-6 rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FBF2D5]/96 p-3.5 shadow-[2px_2px_0_#1E293B] backdrop-blur sm:p-4 lg:sticky lg:top-17 dark:border-[#5C5349] dark:bg-[#2D2516]/95 dark:shadow-[2px_2px_0_#070605]">
               {/* Hidden HTML5 Audio Element */}
               {resolvedAudioUrl && (
                 <audio
@@ -1387,7 +1467,7 @@ export default function ReadingStudioPage() {
               {/* Row 1: Transport + Scrub Bar + Speed + Session Actions */}
               <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
                 <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5 sm:gap-3">
-                  <span className="inline-flex items-center gap-1 rounded-lg border border-[#1E293B] bg-[#FACC15] px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wider text-[#1E293B]">
+                  <span className="inline-flex items-center gap-1 rounded-lg border border-[#1E293B] bg-[#FACC15] px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wider text-[#1E293B] dark:border-[#5C5349]">
                     <Headphones className="h-3.5 w-3.5 shrink-0" />
                     Shadowing Studio
                   </span>
@@ -1405,7 +1485,7 @@ export default function ReadingStudioPage() {
                       </>
                     ) : (
                       <>
-                        <Play className="h-3.5 w-3.5 fill-white" />
+                        <Play className="h-3.5 w-3.5 fill-current" />
                         Phát
                       </>
                     )}
@@ -1415,7 +1495,7 @@ export default function ReadingStudioPage() {
                   <div className="order-last flex w-full min-w-0 items-center gap-2.5 sm:order-none sm:w-auto sm:min-w-[180px] sm:flex-1">
                     <span
                       ref={currentTimeLabelRef}
-                      className="shrink-0 font-mono text-xs font-bold tabular-nums text-[#1E293B]"
+                      className="shrink-0 font-mono text-xs font-bold tabular-nums text-[#1E293B] dark:text-[#F3EFE6]"
                     >
                       00:00
                     </span>
@@ -1449,15 +1529,15 @@ export default function ReadingStudioPage() {
                         }
                       }}
                       aria-label="Thanh tua âm thanh"
-                      className="h-2.5 min-w-0 flex-1 cursor-pointer accent-[#1E293B] disabled:opacity-40 sm:h-2"
+                      className="h-2.5 min-w-0 flex-1 cursor-pointer accent-[#1E293B] disabled:opacity-40 sm:h-2 dark:accent-[#FACC15]"
                     />
-                    <span className="shrink-0 font-mono text-xs font-bold tabular-nums text-[#57534E]">
+                    <span className="shrink-0 font-mono text-xs font-bold tabular-nums text-[#57534E] dark:text-[#B5AEA4]">
                       {formatClock(durationSec)}
                     </span>
                   </div>
 
                   {/* Playback Speed Selector */}
-                  <div className="inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-xl border border-[#1E293B] bg-white p-0.5 sm:gap-1">
+                  <div className="inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-xl border border-[#1E293B] bg-white p-0.5 sm:gap-1 dark:border-[#5C5349] dark:bg-[#1D1A17]">
                     {SPEED_OPTIONS.map((spd) => (
                       <button
                         key={spd}
@@ -1465,8 +1545,8 @@ export default function ReadingStudioPage() {
                         onClick={() => setPlaybackRate(spd)}
                         className={`min-h-[36px] rounded-lg px-2 py-1 text-[11px] font-extrabold transition-colors duration-150 sm:min-h-0 ${
                           playbackRate === spd
-                            ? 'bg-[#1E293B] text-[#FACC15]'
-                            : 'text-[#57534E] hover:text-[#1E293B]'
+                            ? 'bg-[#1E293B] text-[#FACC15] dark:bg-[#FACC15] dark:text-[#1E293B]'
+                            : 'text-[#57534E] hover:text-[#1E293B] dark:text-[#B5AEA4] dark:hover:text-[#F3EFE6]'
                         }`}
                       >
                         {spd.toFixed(spd === 1 ? 1 : 2).replace(/0$/, '')}x
@@ -1481,12 +1561,12 @@ export default function ReadingStudioPage() {
                     type="button"
                     onClick={() => saveShadowingMutation.mutate()}
                     disabled={saveShadowingMutation.isPending}
-                    className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3 py-1.5 text-xs font-extrabold text-[#1E293B] shadow-[2px_2px_0_#1E293B] hover:bg-[#FEF6D8] disabled:opacity-50 sm:min-h-0 sm:flex-none"
+                    className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] bg-white px-3 py-1.5 text-xs font-extrabold text-[#1E293B] shadow-[2px_2px_0_#1E293B] hover:bg-[#FEF6D8] disabled:opacity-50 sm:min-h-0 sm:flex-none dark:border-[#5C5349] dark:bg-[#1D1A17] dark:text-[#F3EFE6] dark:shadow-[2px_2px_0_#070605] dark:hover:bg-[#2F2A24]"
                   >
                     {saveShadowingMutation.isPending ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     ) : (
-                      <Save className="h-3.5 w-3.5 shrink-0 text-[#0369A1]" />
+                      <Save className="h-3.5 w-3.5 shrink-0 text-[#0369A1] dark:text-sky-400" />
                     )}
                     <span>Lưu phiên Shadowing</span>
                   </button>
@@ -1495,9 +1575,9 @@ export default function ReadingStudioPage() {
                     type="button"
                     onClick={() => completeArticleMutation.mutate()}
                     disabled={completeArticleMutation.isPending}
-                    className={`inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold shadow-[2px_2px_0_#1E293B] transition-colors duration-150 disabled:opacity-50 sm:min-h-0 sm:flex-none ${
+                    className={`inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold shadow-[2px_2px_0_#1E293B] transition-colors duration-150 disabled:opacity-50 sm:min-h-0 sm:flex-none dark:border-[#5C5349] dark:shadow-[2px_2px_0_#070605] ${
                       isCompleted
-                        ? 'bg-[#D1FAE5] text-[#065F46]'
+                        ? 'bg-[#D1FAE5] text-[#065F46] dark:border-emerald-700/60 dark:bg-emerald-950/50 dark:text-emerald-300'
                         : 'bg-[#FACC15] text-[#1E293B] hover:bg-[#FDE047]'
                     }`}
                   >
@@ -1512,10 +1592,10 @@ export default function ReadingStudioPage() {
               </div>
 
               {/* Row 2: 3 Shadowing Modes + Mic Recording & A/B Comparison */}
-              <div className="mt-3 flex flex-col gap-3 border-t border-[#1E293B]/15 pt-3 lg:flex-row lg:items-center lg:justify-between">
+              <div className="mt-3 flex flex-col gap-3 border-t border-[#1E293B]/15 pt-3 lg:flex-row lg:items-center lg:justify-between dark:border-[#36302A]">
                 {/* 3 Shadowing Modes */}
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="mr-1 text-[11px] font-extrabold uppercase tracking-wider text-[#57534E]">
+                  <span className="mr-1 text-[11px] font-extrabold uppercase tracking-wider text-[#57534E] dark:text-[#B5AEA4]">
                     Chế độ:
                   </span>
                   {SHADOWING_MODES.map((m) => (
@@ -1528,10 +1608,10 @@ export default function ReadingStudioPage() {
                         echoTriggeredIdxRef.current = null;
                         setShadowingMode(m.value);
                       }}
-                      className={`inline-flex min-h-[40px] items-center gap-1 rounded-xl border-[1.25px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-colors duration-150 sm:min-h-0 sm:py-1 ${
+                      className={`inline-flex min-h-[40px] items-center gap-1 rounded-xl border-[1.25px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-colors duration-150 sm:min-h-0 sm:py-1 dark:border-[#5C5349] ${
                         shadowingMode === m.value
-                          ? 'bg-[#1E293B] text-white'
-                          : 'bg-white text-[#1E293B] hover:bg-[#FCF9F0]'
+                          ? 'bg-[#1E293B] text-white dark:border-[#F3EFE6] dark:bg-[#F3EFE6] dark:text-[#141210]'
+                          : 'bg-white text-[#1E293B] hover:bg-[#FCF9F0] dark:bg-[#1D1A17] dark:text-[#F3EFE6] dark:hover:bg-[#2F2A24]'
                       }`}
                     >
                       {m.value === 'loop' && <Repeat className="h-3 w-3 shrink-0" />}
@@ -1546,10 +1626,10 @@ export default function ReadingStudioPage() {
                   <button
                     type="button"
                     onClick={handleToggleMic}
-                    className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border-[1.25px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-colors duration-150 sm:min-h-0 ${
+                    className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border-[1.25px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-colors duration-150 sm:min-h-0 dark:border-[#5C5349] ${
                       isRecording
                         ? 'bg-[#DC2626] text-white'
-                        : 'bg-white text-[#1E293B] hover:bg-[#FEE2E2]'
+                        : 'bg-white text-[#1E293B] hover:bg-[#FEE2E2] dark:bg-[#1D1A17] dark:text-[#F3EFE6] dark:hover:bg-red-950/50 dark:hover:text-red-300'
                     }`}
                   >
                     {isRecording ? (
@@ -1559,7 +1639,7 @@ export default function ReadingStudioPage() {
                       </>
                     ) : (
                       <>
-                        <Mic className="h-3.5 w-3.5 text-[#DC2626]" />
+                        <Mic className="h-3.5 w-3.5 text-[#DC2626] dark:text-red-400" />
                         Ghi âm câu này
                       </>
                     )}
@@ -1570,7 +1650,7 @@ export default function ReadingStudioPage() {
                     onClick={handlePlaySampleSentence}
                     disabled={!resolvedAudioUrl}
                     title="Nghe lại duy nhất câu đang chọn"
-                    className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border-[1.25px] border-[#1E293B] bg-[#E0F2FE] px-3 py-1.5 text-xs font-extrabold text-[#075985] hover:bg-[#BAE6FD] disabled:opacity-40 sm:min-h-0"
+                    className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border-[1.25px] border-[#1E293B] bg-[#E0F2FE] px-3 py-1.5 text-xs font-extrabold text-[#075985] hover:bg-[#BAE6FD] disabled:opacity-40 sm:min-h-0 dark:border-sky-700/60 dark:bg-sky-950/60 dark:text-sky-300 dark:hover:bg-sky-900/60"
                   >
                     <Volume2 className="h-3.5 w-3.5 shrink-0" />
                     Nghe mẫu
@@ -1587,8 +1667,8 @@ export default function ReadingStudioPage() {
                     }
                     className={`inline-flex min-h-[40px] items-center gap-1 rounded-xl border-[1.25px] border-[#1E293B] px-3 py-1.5 text-xs font-extrabold transition-colors duration-150 disabled:opacity-40 sm:min-h-0 ${
                       isPlayingMyVoice
-                        ? 'bg-[#059669] text-white'
-                        : 'bg-[#D1FAE5] text-[#065F46] hover:bg-[#A7F3D0]'
+                        ? 'bg-[#059669] text-white dark:border-emerald-400/60'
+                        : 'bg-[#D1FAE5] text-[#065F46] hover:bg-[#A7F3D0] dark:border-emerald-700/60 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-900/60'
                     }`}
                   >
                     <User className="h-3.5 w-3.5 shrink-0" />
@@ -1597,7 +1677,7 @@ export default function ReadingStudioPage() {
 
                   {/* Live Waveform Visualizer (DOM-ref scaleY in rAF — 0 React renders/sec) */}
                   <div
-                    className="flex h-9 max-w-full items-end gap-[2px] overflow-hidden rounded-lg border border-[#1E293B]/30 bg-white px-2 py-1 sm:h-7"
+                    className="flex h-9 max-w-full items-end gap-[2px] overflow-hidden rounded-lg border border-[#1E293B]/30 bg-white px-2 py-1 sm:h-7 dark:border-[#5C5349] dark:bg-[#1D1A17]"
                     aria-label="Sóng âm thanh ghi âm"
                   >
                     {DEFAULT_WAVEFORM.map((baseHeight, idx) => (
@@ -1607,7 +1687,9 @@ export default function ReadingStudioPage() {
                           controllerBarRefs.current[idx] = el;
                         }}
                         className={`h-full w-[3px] origin-bottom rounded-full will-change-transform transition-colors duration-150 ${
-                          isRecording ? 'bg-[#DC2626]' : 'bg-[#1E293B]/35'
+                          isRecording
+                            ? 'bg-[#DC2626] dark:bg-red-400'
+                            : 'bg-[#1E293B]/35 dark:bg-[#B5AEA4]/45'
                         }`}
                         style={{ transform: `scaleY(${(baseHeight / 100).toFixed(3)})` }}
                       />
@@ -1623,19 +1705,21 @@ export default function ReadingStudioPage() {
 
               {/* Live Speech Transcript / Similarity Feedback */}
               {(isRecording && liveTranscript) || activeRecording?.transcript ? (
-                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#1E293B]/25 bg-white px-3 py-1.5 text-xs">
-                  <span className="min-w-0 break-words text-[#57534E]">
-                    <strong className="text-[#1E293B]">Nhận diện giọng (ja-JP):</strong>{' '}
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#1E293B]/25 bg-white px-3 py-1.5 text-xs dark:border-[#5C5349] dark:bg-[#1D1A17]">
+                  <span className="min-w-0 break-words text-[#57534E] dark:text-[#B5AEA4]">
+                    <strong className="text-[#1E293B] dark:text-[#F3EFE6]">
+                      Nhận diện giọng (ja-JP):
+                    </strong>{' '}
                     {isRecording ? liveTranscript : activeRecording?.transcript}
                   </span>
                   {!isRecording && typeof activeRecording?.similarity === 'number' && (
                     <span
                       className={`shrink-0 rounded-full border border-[#1E293B] px-2.5 py-0.5 text-[11px] font-extrabold ${
                         activeRecording.similarity >= 75
-                          ? 'bg-[#D1FAE5] text-[#065F46]'
+                          ? 'bg-[#D1FAE5] text-[#065F46] dark:border-emerald-700/60 dark:bg-emerald-950/50 dark:text-emerald-300'
                           : activeRecording.similarity >= 45
-                            ? 'bg-[#FEF3C7] text-[#92400E]'
-                            : 'bg-[#FEE2E2] text-[#991B1B]'
+                            ? 'bg-[#FEF3C7] text-[#92400E] dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-300'
+                            : 'bg-[#FEE2E2] text-[#991B1B] dark:border-red-700/60 dark:bg-red-950/50 dark:text-red-300'
                       }`}
                     >
                       Độ khớp: {activeRecording.similarity}%
@@ -1646,8 +1730,8 @@ export default function ReadingStudioPage() {
 
               {/* Graceful Mic / Audio Warnings */}
               {(micError || audioLoadError || !resolvedAudioUrl) && (
-                <div className="mt-2.5 flex items-start gap-2 rounded-xl border border-[#1E293B]/25 bg-white px-3 py-2 text-xs font-semibold text-[#92400E]">
-                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#DC2626]" />
+                <div className="mt-2.5 flex items-start gap-2 rounded-xl border border-[#1E293B]/25 bg-white px-3 py-2 text-xs font-semibold text-[#92400E] dark:border-[#5C5349] dark:bg-[#1D1A17] dark:text-amber-300">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#DC2626] dark:text-red-400" />
                   <span className="min-w-0 break-words">
                     {micError ||
                       audioLoadError ||
@@ -1660,14 +1744,21 @@ export default function ReadingStudioPage() {
             {/* SPLIT READING PANE + DICTIONARY / SENTENCE MINING PANEL */}
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.45fr_1fr]">
               {/* LEFT: Reading Text Sentences */}
-              <section className="min-w-0 rounded-2xl border-[1.5px] border-[#1E293B] bg-white p-4 shadow-[2px_2px_0_#1E293B] sm:p-6">
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-[#EFE8D5] pb-3">
-                  <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#57534E]">
+              <section className="min-w-0 rounded-2xl border-[1.5px] border-[#1E293B] bg-white p-4 shadow-[2px_2px_0_#1E293B] sm:p-6 dark:border-[#5C5349] dark:bg-[#1D1A17] dark:shadow-[2px_2px_0_#070605]">
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-[#EFE8D5] pb-3 dark:border-[#36302A]">
+                  <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#57534E] dark:text-[#B5AEA4]">
                     Văn bản bài đọc ({sentences.length} câu · Đã chọn câu {activeSentenceIdx + 1})
                   </h2>
-                  <span className="text-xs font-bold text-[#57534E]">
-                    Phiên này: <strong className="text-[#1E293B]">{practicedSet.length}</strong> câu ·{' '}
-                    <strong ref={sessionSecondsLabelRef} className="tabular-nums text-[#1E293B]">
+                  <span className="text-xs font-bold text-[#57534E] dark:text-[#B5AEA4]">
+                    Phiên này:{' '}
+                    <strong className="text-[#1E293B] dark:text-[#F3EFE6]">
+                      {practicedSet.length}
+                    </strong>{' '}
+                    câu ·{' '}
+                    <strong
+                      ref={sessionSecondsLabelRef}
+                      className="tabular-nums text-[#1E293B] dark:text-[#F3EFE6]"
+                    >
                       {sessionSecondsRef.current}s
                     </strong>
                   </span>
@@ -1743,7 +1834,7 @@ export default function ReadingStudioPage() {
 
             {/* Mobile Dismissible Bottom Sheet (GPU translateY + backdrop opacity transition) */}
             <div
-              className={`fixed inset-0 z-30 bg-[#1E293B]/35 backdrop-blur-[1px] transition-[opacity,visibility] duration-200 ease-out motion-reduce:transition-none lg:hidden ${
+              className={`fixed inset-0 z-30 bg-[#1E293B]/35 backdrop-blur-[1px] transition-[opacity,visibility] duration-200 ease-out motion-reduce:transition-none lg:hidden dark:bg-black/70 ${
                 isMobileSheetVisible
                   ? 'pointer-events-auto visible opacity-100'
                   : 'pointer-events-none invisible opacity-0'
@@ -1756,13 +1847,13 @@ export default function ReadingStudioPage() {
               aria-modal={isMobileSheetVisible || undefined}
               aria-hidden={!isMobileSheetVisible}
               aria-label="Tra từ điển nhanh"
-              className={`fixed inset-x-0 bottom-0 z-40 max-h-[75dvh] overflow-y-auto overscroll-contain rounded-t-3xl border-t-2 border-[#1E293B] bg-[#FCF9F0] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-8px_24px_rgba(30,41,59,0.2)] transition-[transform,opacity,visibility] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform motion-reduce:transition-none lg:hidden ${
+              className={`fixed inset-x-0 bottom-0 z-40 max-h-[75dvh] overflow-y-auto overscroll-contain rounded-t-3xl border-t-2 border-[#1E293B] bg-[#FCF9F0] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-8px_24px_rgba(30,41,59,0.2)] transition-[transform,opacity,visibility] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform motion-reduce:transition-none lg:hidden dark:border-[#5C5349] dark:bg-[#141210] dark:shadow-[0_-8px_24px_rgba(0,0,0,0.55)] ${
                 isMobileSheetVisible
                   ? 'pointer-events-auto visible translate-y-0 opacity-100'
                   : 'pointer-events-none invisible translate-y-full opacity-0'
               }`}
             >
-              <div className="mx-auto mb-3 h-1.5 w-12 rounded-full bg-[#1E293B]/25" />
+              <div className="mx-auto mb-3 h-1.5 w-12 rounded-full bg-[#1E293B]/25 dark:bg-[#5C5349]" />
               {selectedWord && (
                 <ReadingWordLookupPanel
                   selected={selectedWord}

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { useAuth } from '@/components/auth-provider';
 import { examsApi } from '@/lib/api';
 import type {
   CreateExamNoteDto,
@@ -28,14 +29,59 @@ interface LocalExamNotesCache {
   updatedAt: number;
 }
 
-function getStorageKey(examId: string): string {
-  return `kotoflow_exam_notes_v1_${examId}`;
+const EXAM_NOTES_LEGACY_PREFIX = 'kotoflow_exam_notes_v1_';
+const EXAM_NOTES_STORAGE_PREFIX = 'kotoflow_exam_notes_v2_';
+
+function getStorageKey(userId: string, examId: string): string {
+  return `${EXAM_NOTES_STORAGE_PREFIX}${userId}_${examId}`;
 }
 
-function readLocalCache(examId: string): LocalExamNotesCache | null {
-  if (typeof window === 'undefined' || !examId) return null;
+export function purgeLegacyExamNotesStorage(): void {
+  if (typeof window === 'undefined') return;
   try {
-    const raw = window.localStorage.getItem(getStorageKey(examId));
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const key = window.localStorage.key(i);
+      if (key && key.startsWith(EXAM_NOTES_LEGACY_PREFIX)) {
+        keysToRemove.push(key);
+      }
+    }
+    for (const key of keysToRemove) {
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage access errors in private browsing mode
+  }
+}
+
+export function clearUserExamNotesStorage(userId?: string | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const userPrefix = userId
+      ? `${EXAM_NOTES_STORAGE_PREFIX}${userId}_`
+      : EXAM_NOTES_STORAGE_PREFIX;
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const key = window.localStorage.key(i);
+      if (
+        key &&
+        (key.startsWith(EXAM_NOTES_LEGACY_PREFIX) || key.startsWith(userPrefix))
+      ) {
+        keysToRemove.push(key);
+      }
+    }
+    for (const key of keysToRemove) {
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage access errors in private browsing mode
+  }
+}
+
+function readLocalCache(userId: string, examId: string): LocalExamNotesCache | null {
+  if (typeof window === 'undefined' || !userId || !examId) return null;
+  try {
+    const raw = window.localStorage.getItem(getStorageKey(userId, examId));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as LocalExamNotesCache;
     if (!parsed || !Array.isArray(parsed.notes)) return null;
@@ -45,10 +91,14 @@ function readLocalCache(examId: string): LocalExamNotesCache | null {
   }
 }
 
-function writeLocalCache(examId: string, cache: LocalExamNotesCache): void {
-  if (typeof window === 'undefined' || !examId) return;
+function writeLocalCache(
+  userId: string,
+  examId: string,
+  cache: LocalExamNotesCache,
+): void {
+  if (typeof window === 'undefined' || !userId || !examId) return;
   try {
-    window.localStorage.setItem(getStorageKey(examId), JSON.stringify(cache));
+    window.localStorage.setItem(getStorageKey(userId, examId), JSON.stringify(cache));
   } catch {
     // Ignore storage quota / private mode errors
   }
@@ -69,6 +119,7 @@ export interface PinExamNoteInput {
 export interface UseExamNotesOptions {
   examId?: string | null;
   attemptId?: string | null;
+  userId?: string | null;
   examTitle?: string;
   isStrictMode?: boolean;
   /** Auto-enrich unenriched notes once when loaded (Review mode after Strict submission) */
@@ -80,12 +131,15 @@ export function useExamNotes(options: UseExamNotesOptions) {
   const {
     examId,
     attemptId,
+    userId: explicitUserId,
     examTitle: initialExamTitle = '',
     isStrictMode = false,
     autoEnrichOnLoad = false,
     enabled = true,
   } = options;
 
+  const { user } = useAuth();
+  const userId = explicitUserId ?? user?.id ?? null;
   const queryClient = useQueryClient();
 
   const [notes, setNotes] = useState<ExamNoteDto[]>([]);
@@ -100,25 +154,33 @@ export function useExamNotes(options: UseExamNotesOptions) {
   notesRef.current = notes;
   const linkedDeckRef = useRef<ExamNotesLinkedDeckDto | null>(linkedDeck);
   linkedDeckRef.current = linkedDeck;
+  const examTitleRef = useRef<string>(examTitle);
+  examTitleRef.current = examTitle;
+  const initialExamTitleRef = useRef<string>(initialExamTitle);
+  initialExamTitleRef.current = initialExamTitle;
   const autoEnrichedExamRef = useRef<string | null>(null);
+  const refreshRequestIdRef = useRef(0);
+  const activeContextRef = useRef({ userId, examId });
+  activeContextRef.current = { userId, examId };
 
   useEffect(() => {
     if (initialExamTitle) {
+      examTitleRef.current = initialExamTitle;
       setExamTitle(initialExamTitle);
     }
   }, [initialExamTitle]);
 
   const persistMirror = useCallback(
     (nextNotes: ExamNoteDto[], nextDeck: ExamNotesLinkedDeckDto | null, title?: string) => {
-      if (!examId) return;
-      writeLocalCache(examId, {
-        examTitle: title ?? examTitle,
+      if (!userId || !examId) return;
+      writeLocalCache(userId, examId, {
+        examTitle: title ?? examTitleRef.current,
         linkedDeck: nextDeck,
         notes: nextNotes,
         updatedAt: Date.now(),
       });
     },
-    [examId, examTitle],
+    [userId, examId],
   );
 
   const enrichAllNotes = useCallback(async (): Promise<{
@@ -126,79 +188,140 @@ export function useExamNotes(options: UseExamNotesOptions) {
     notes: ExamNoteDto[];
   }> => {
     // Hard guard: NEVER enrich during Strict mode!
-    if (!examId || isStrictMode) {
+    if (!userId || !examId || isStrictMode) {
       return { enrichedCount: 0, notes: notesRef.current };
     }
     setIsEnriching(true);
     setError(null);
     try {
       const res = await examsApi.enrichNotes(examId);
+      if (
+        activeContextRef.current.examId !== examId ||
+        activeContextRef.current.userId !== userId
+      ) {
+        return { enrichedCount: 0, notes: notesRef.current };
+      }
       const nextNotes = Array.isArray(res?.notes) ? res.notes : notesRef.current;
+      notesRef.current = nextNotes;
       setNotes(nextNotes);
       persistMirror(nextNotes, linkedDeckRef.current);
       return { enrichedCount: res?.enrichedCount ?? 0, notes: nextNotes };
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Không thể tự động tra cách đọc/nghĩa.';
-      setError(msg);
+      if (
+        activeContextRef.current.examId === examId &&
+        activeContextRef.current.userId === userId
+      ) {
+        const msg = err instanceof Error ? err.message : 'Không thể tự động tra cách đọc/nghĩa.';
+        setError(msg);
+      }
       return { enrichedCount: 0, notes: notesRef.current };
     } finally {
-      setIsEnriching(false);
+      if (
+        activeContextRef.current.examId === examId &&
+        activeContextRef.current.userId === userId
+      ) {
+        setIsEnriching(false);
+      }
     }
-  }, [examId, isStrictMode, persistMirror]);
+  }, [userId, examId, isStrictMode, persistMirror]);
 
   const refreshNotes = useCallback(async () => {
-    if (!examId || !enabled) return;
+    if (!userId || !examId || !enabled) return;
+    const requestId = refreshRequestIdRef.current + 1;
+    refreshRequestIdRef.current = requestId;
     setIsLoading(true);
     setError(null);
     try {
       const res = await examsApi.getNotes(examId);
+      if (
+        refreshRequestIdRef.current !== requestId ||
+        activeContextRef.current.examId !== examId ||
+        activeContextRef.current.userId !== userId
+      ) {
+        return;
+      }
       const serverNotes = Array.isArray(res?.notes) ? res.notes : [];
       const serverDeck = res?.linkedDeck ?? null;
-      const serverTitle = res?.examTitle || initialExamTitle;
+      const serverTitle = res?.examTitle || initialExamTitleRef.current;
+      notesRef.current = serverNotes;
+      linkedDeckRef.current = serverDeck;
       setNotes(serverNotes);
       setLinkedDeck(serverDeck);
-      if (serverTitle) setExamTitle(serverTitle);
+      if (serverTitle) {
+        examTitleRef.current = serverTitle;
+        setExamTitle(serverTitle);
+      }
       persistMirror(serverNotes, serverDeck, serverTitle);
 
       // Post-Strict Review: automatically enrich notes that still lack reading/lemma once
+      const enrichKey = `${userId}:${examId}`;
       if (
         autoEnrichOnLoad &&
         !isStrictMode &&
-        autoEnrichedExamRef.current !== examId &&
+        autoEnrichedExamRef.current !== enrichKey &&
         serverNotes.some((n) => !n.reading || !n.lemma)
       ) {
-        autoEnrichedExamRef.current = examId;
+        autoEnrichedExamRef.current = enrichKey;
         void enrichAllNotes();
       }
     } catch (err) {
+      if (
+        refreshRequestIdRef.current !== requestId ||
+        activeContextRef.current.examId !== examId ||
+        activeContextRef.current.userId !== userId
+      ) {
+        return;
+      }
       const msg = err instanceof Error ? err.message : 'Không thể đồng bộ Sổ từ đề thi.';
       setError(msg);
     } finally {
-      setIsLoading(false);
+      if (refreshRequestIdRef.current === requestId) {
+        setIsLoading(false);
+      }
     }
   }, [
+    userId,
     examId,
     enabled,
-    initialExamTitle,
     persistMirror,
     autoEnrichOnLoad,
     isStrictMode,
     enrichAllNotes,
   ]);
 
-  // Hydrate optimistically from localStorage, then fetch authoritative server list
+  // Purge legacy unscoped keys, hydrate user-scoped cache, then fetch authoritative server list
   useEffect(() => {
-    if (!examId || !enabled) return;
-    const cached = readLocalCache(examId);
+    purgeLegacyExamNotesStorage();
+    if (!userId || !examId || !enabled) {
+      refreshRequestIdRef.current += 1;
+      notesRef.current = [];
+      linkedDeckRef.current = null;
+      setNotes([]);
+      setLinkedDeck(null);
+      setIsLoading(false);
+      return;
+    }
+    const cached = readLocalCache(userId, examId);
     if (cached) {
+      notesRef.current = cached.notes;
+      linkedDeckRef.current = cached.linkedDeck;
       setNotes(cached.notes);
       setLinkedDeck(cached.linkedDeck);
-      if (cached.examTitle && !initialExamTitle) {
+      if (cached.examTitle && !initialExamTitleRef.current) {
+        examTitleRef.current = cached.examTitle;
         setExamTitle(cached.examTitle);
       }
+    } else {
+      notesRef.current = [];
+      linkedDeckRef.current = null;
+      setNotes([]);
+      setLinkedDeck(null);
     }
     void refreshNotes();
-  }, [examId, enabled, initialExamTitle, refreshNotes]);
+    return () => {
+      refreshRequestIdRef.current += 1;
+    };
+  }, [userId, examId, enabled, refreshNotes]);
 
   const findDuplicateNote = useCallback(
     (text: string): ExamNoteDto | undefined => {
@@ -279,6 +402,7 @@ export function useExamNotes(options: UseExamNotesOptions) {
         ? notesRef.current.map((n) => (n.id === existing.id ? optimisticNote : n))
         : [optimisticNote, ...notesRef.current];
 
+      notesRef.current = optimisticList;
       setNotes(optimisticList);
       persistMirror(optimisticList, linkedDeckRef.current);
       setError(null);
@@ -290,22 +414,33 @@ export function useExamNotes(options: UseExamNotesOptions) {
           questionLabel: res.note.questionLabel ?? input.questionLabel ?? existing?.questionLabel ?? null,
         };
 
-        setNotes((prev) => {
-          const withoutTemp = prev.filter((n) => n.id !== tempId && n.id !== savedNote.id);
+        if (
+          activeContextRef.current.examId === examId &&
+          activeContextRef.current.userId === userId
+        ) {
+          const withoutTemp = notesRef.current.filter(
+            (n) => n.id !== tempId && n.id !== savedNote.id,
+          );
           const next = [savedNote, ...withoutTemp];
+          notesRef.current = next;
+          setNotes(next);
           persistMirror(next, linkedDeckRef.current);
-          return next;
-        });
+        }
 
         return { created: res.created, note: savedNote };
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Không thể lưu từ vào Sổ từ máy chủ.';
-        setError(msg);
+        if (
+          activeContextRef.current.examId === examId &&
+          activeContextRef.current.userId === userId
+        ) {
+          const msg = err instanceof Error ? err.message : 'Không thể lưu từ vào Sổ từ máy chủ.';
+          setError(msg);
+        }
         // Keep optimistic local note in cache so learner doesn't lose pinned word during exam
         return { created: !existing, note: optimisticNote };
       }
     },
-    [examId, attemptId, isStrictMode, findDuplicateNote, persistMirror],
+    [userId, examId, attemptId, isStrictMode, findDuplicateNote, persistMirror],
   );
 
   const updateNote = useCallback(
@@ -335,6 +470,7 @@ export function useExamNotes(options: UseExamNotesOptions) {
       };
 
       const optimisticList = prevNotes.map((n) => (n.id === noteId ? optimistic : n));
+      notesRef.current = optimisticList;
       setNotes(optimisticList);
       persistMirror(optimisticList, linkedDeckRef.current);
 
@@ -348,26 +484,38 @@ export function useExamNotes(options: UseExamNotesOptions) {
           ...updated,
           questionLabel: updated.questionLabel ?? target.questionLabel ?? null,
         };
-        setNotes((curr) => {
-          const next = curr.map((n) => (n.id === noteId ? merged : n));
+        if (
+          activeContextRef.current.examId === examId &&
+          activeContextRef.current.userId === userId
+        ) {
+          const next = notesRef.current.map((n) => (n.id === noteId ? merged : n));
+          notesRef.current = next;
+          setNotes(next);
           persistMirror(next, linkedDeckRef.current);
-          return next;
-        });
+        }
         return merged;
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Không thể cập nhật ghi chú.';
-        setError(msg);
+        if (
+          activeContextRef.current.examId === examId &&
+          activeContextRef.current.userId === userId
+        ) {
+          const msg = err instanceof Error ? err.message : 'Không thể cập nhật ghi chú.';
+          setError(msg);
+        }
         return optimistic;
       }
     },
-    [examId, isStrictMode, persistMirror],
+    [userId, examId, isStrictMode, persistMirror],
   );
 
   const deleteNote = useCallback(
     async (noteId: string): Promise<boolean> => {
       if (!examId) return false;
       const prevNotes = notesRef.current;
+      const deletedIndex = prevNotes.findIndex((n) => n.id === noteId);
+      const deletedNote = deletedIndex >= 0 ? prevNotes[deletedIndex] : null;
       const nextNotes = prevNotes.filter((n) => n.id !== noteId);
+      notesRef.current = nextNotes;
       setNotes(nextNotes);
       persistMirror(nextNotes, linkedDeckRef.current);
 
@@ -379,15 +527,29 @@ export function useExamNotes(options: UseExamNotesOptions) {
         await examsApi.deleteNote(examId, noteId);
         return true;
       } catch (err) {
-        // Rollback on server failure
-        setNotes(prevNotes);
-        persistMirror(prevNotes, linkedDeckRef.current);
-        const msg = err instanceof Error ? err.message : 'Không thể xóa từ khỏi Sổ từ.';
-        setError(msg);
+        // Rollback on server failure: re-insert only the failed note if still absent
+        if (
+          activeContextRef.current.examId === examId &&
+          activeContextRef.current.userId === userId
+        ) {
+          if (deletedNote) {
+            const current = notesRef.current;
+            if (!current.some((n) => n.id === deletedNote.id)) {
+              const restored = [...current];
+              const insertAt = Math.min(Math.max(deletedIndex, 0), restored.length);
+              restored.splice(insertAt, 0, deletedNote);
+              notesRef.current = restored;
+              setNotes(restored);
+              persistMirror(restored, linkedDeckRef.current);
+            }
+          }
+          const msg = err instanceof Error ? err.message : 'Không thể xóa từ khỏi Sổ từ.';
+          setError(msg);
+        }
         return false;
       }
     },
-    [examId, persistMirror],
+    [userId, examId, persistMirror],
   );
 
   const exportToSrs = useCallback(

@@ -31,6 +31,15 @@ services:
       - ./postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
     networks:
       - kotoflow_internal
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    mem_limit: 512m
     security_opt:
       - no-new-privileges:true
     logging: *default-logging
@@ -50,11 +59,25 @@ services:
     command:
       - sh
       - -c
-      - exec redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD" --maxmemory ${REDIS_MAXMEMORY:-256mb} --maxmemory-policy allkeys-lru
+      - >-
+        umask 077 &&
+        printf 'appendonly yes\nrequirepass "%s"\nmaxmemory %s\nmaxmemory-policy allkeys-lru\n' "$$REDIS_PASSWORD" "${REDIS_MAXMEMORY:-256mb}" > /tmp/redis.conf &&
+        chown redis:redis /tmp/redis.conf &&
+        chown -R redis:redis /data &&
+        exec su-exec redis redis-server /tmp/redis.conf
     volumes:
       - redis_data:/data
     networks:
       - kotoflow_internal
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    mem_limit: 384m
     security_opt:
       - no-new-privileges:true
     logging: *default-logging
@@ -83,6 +106,9 @@ services:
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
     networks:
       - kotoflow_internal
+    cap_drop:
+      - ALL
+    mem_limit: 1g
     security_opt:
       - no-new-privileges:true
     logging: *default-logging
@@ -111,6 +137,7 @@ services:
     environment:
       NODE_ENV: production
       API_PORT: 4000
+      TRUST_PROXY: "true"
       ENABLE_SWAGGER: ${ENABLE_SWAGGER:-false}
       DATABASE_URL: postgresql://${POSTGRES_USER:-kotoflow}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-kotoflow}?schema=public
       REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379
@@ -120,13 +147,14 @@ services:
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET is required}
       CORS_ORIGIN: ${CORS_ORIGIN:?CORS_ORIGIN is required}
       MEDIA_DIR: /app/data/media
-      AI_QUOTA_ROLEPLAY: ${AI_QUOTA_ROLEPLAY:-20}
-      AI_QUOTA_WRITING: ${AI_QUOTA_WRITING:-10}
-      AI_QUOTA_EXPLAIN: ${AI_QUOTA_EXPLAIN:-30}
+      AI_DAILY_LIMIT: ${AI_DAILY_LIMIT:-20}
     volumes:
       - media_data:/app/data/media
     networks:
       - kotoflow_internal
+    cap_drop:
+      - ALL
+    mem_limit: 512m
     security_opt:
       - no-new-privileges:true
     logging: *default-logging
@@ -159,6 +187,9 @@ services:
       NEXT_PUBLIC_MEDIA_BASE_URL: ${NEXT_PUBLIC_MEDIA_BASE_URL:-}
     networks:
       - kotoflow_internal
+    cap_drop:
+      - ALL
+    mem_limit: 512m
     security_opt:
       - no-new-privileges:true
     logging: *default-logging

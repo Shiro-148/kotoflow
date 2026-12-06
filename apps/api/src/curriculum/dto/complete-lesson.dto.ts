@@ -1,5 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  ArrayMaxSize,
   IsArray,
   IsBoolean,
   IsInt,
@@ -14,9 +15,11 @@ export class CompleteLessonDto {
     description: 'Mảng chỉ số đáp án người học chọn theo thứ tự câu hỏi trong quizJson',
     example: [0, 2, 1],
     type: [Number],
+    maxItems: 200,
   })
   @IsOptional()
   @IsArray()
+  @ArrayMaxSize(200)
   @IsInt({ each: true })
   @Min(0, { each: true })
   @Max(10, { each: true })
@@ -33,9 +36,11 @@ export class CompleteLessonDto {
   @ApiPropertyOptional({
     description: 'Danh sách ID mục cụ thể muốn thêm vào SRS (bỏ trống để thêm toàn bộ từ vựng & Kanji của bài)',
     type: [String],
+    maxItems: 200,
   })
   @IsOptional()
   @IsArray()
+  @ArrayMaxSize(200)
   @IsString({ each: true })
   selectedItemIds?: string[];
 }
