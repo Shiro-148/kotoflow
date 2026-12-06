@@ -3,7 +3,6 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { Check, Compass, Flame, Save, Sparkles } from 'lucide-react';
-import { AppNavbar } from '@/components/app-navbar';
 import { RequireAuth, useAuth } from '@/components/auth-provider';
 import { jlptBadgeStyle } from '@/components/ui-helpers';
 import { useImeGuard } from '@/hooks/use-ime-guard';
@@ -98,9 +97,7 @@ function OnboardingContent() {
   }
 
   return (
-    <div className="min-h-dvh bg-[#FCF9F0] text-[#1E293B]">
-      <AppNavbar />
-
+    <div className="min-h-[calc(100dvh-4.1rem)] bg-[#FCF9F0] text-[#1E293B]">
       <main className="mx-auto max-w-4xl px-4 py-6 sm:px-6 sm:py-8">
         <div className="mb-6">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-[#1E293B] bg-[#FBF2D5] px-3 py-1 text-xs font-extrabold text-[#92400E]">

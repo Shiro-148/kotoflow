@@ -38,7 +38,6 @@
 
   html {
     background-color: var(--bg-cream);
-    scroll-behavior: smooth;
     scrollbar-gutter: stable;
   }
 
@@ -178,6 +177,25 @@
 
 .kf-fade-in {
   animation: kf-fade-in var(--motion-fast) ease-out both;
+}
+
+/* GPU-only subtle indeterminate navigation progress bar (>120ms slow transitions) */
+@keyframes kf-nav-progress-slide {
+  0% {
+    transform: translate3d(-100%, 0, 0) scaleX(0.35);
+  }
+  50% {
+    transform: translate3d(25%, 0, 0) scaleX(0.65);
+  }
+  100% {
+    transform: translate3d(100%, 0, 0) scaleX(0.35);
+  }
+}
+
+.kf-nav-progress {
+  transform-origin: left center;
+  will-change: transform;
+  animation: kf-nav-progress-slide 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
 /* Smooth GPU Enter/Exit for Navbar Dropdown & Mobile Drawer */
@@ -579,6 +597,16 @@ dialog:modal::backdrop {
   }
 }
 
+/* Hide native scrollbars while preserving smooth wheel/touch scrolling */
+.kf-scrollbar-hidden {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.kf-scrollbar-hidden::-webkit-scrollbar {
+  display: none;
+}
+
 /* Graceful Reduced Motion Override */
 @media (prefers-reduced-motion: reduce) {
   html {
@@ -604,8 +632,13 @@ dialog:modal::backdrop {
   }
 
   .kf-fade-rise,
-  .kf-fade-in {
+  .kf-fade-in,
+  .kf-nav-progress {
     animation: none !important;
+  }
+
+  .kf-nav-progress {
+    transform: none !important;
   }
 
   .kf-card-interactive:hover,

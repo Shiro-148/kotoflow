@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useMemo, useState } from 'react';
+import { memo, useCallback, useMemo, useState } from 'react';
 import { CalendarDays } from 'lucide-react';
 import type { HeatmapEntryDto } from '@/lib/types';
 
@@ -15,6 +15,12 @@ const HEATMAP_LEVEL_CLASSES: Record<number, string> = {
 const WEEKDAY_ROW_LABELS: (string | null)[] = ['T2', null, 'T4', null, 'T6', null, 'CN'];
 const LEGEND_LEVELS = [0, 1, 2, 3, 4] as const;
 
+const VI_DATE_FORMATTER = new Intl.DateTimeFormat('vi-VN', {
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+});
+
 export interface HeatmapCell {
   date: string;
   count: number;
@@ -24,6 +30,15 @@ export interface HeatmapCell {
   level: 0 | 1 | 2 | 3 | 4;
   isPadding?: boolean;
 }
+
+export interface HeatmapCellData extends HeatmapCell {
+  formattedDate: string;
+  tooltip: string;
+}
+
+const EMPTY_WEEKS: HeatmapCell[][] = [];
+const EMPTY_MONTH_LABELS: { weekIndex: number; label: string }[] = [];
+const EMPTY_CELL_MAP = new Map<string, HeatmapCellData>();
 
 function formatDateYmd(d: Date): string {
   const y = d.getFullYear();
@@ -35,7 +50,11 @@ function formatDateYmd(d: Date): string {
 function formatDateVi(ymd: string): string {
   const parts = ymd.split('-');
   if (parts.length !== 3) return ymd;
-  return `${parts[2]}/${parts[1]}/${parts[0]}`;
+  const year = Number(parts[0]);
+  const month = Number(parts[1]);
+  const day = Number(parts[2]);
+  if (!year || !month || !day) return ymd;
+  return VI_DATE_FORMATTER.format(new Date(year, month - 1, day));
 }
 
 export function buildHeatmapWeeks(
@@ -109,14 +128,30 @@ export function buildHeatmapWeeks(
 interface HeatmapGridProps {
   weeks: HeatmapCell[][];
   monthByWeekIdx: Map<number, string>;
-  onHoverCell: (cell: HeatmapCell) => void;
+  cellByDate: Map<string, HeatmapCellData>;
+  onSelectCell: (cell: HeatmapCellData) => void;
 }
 
 const HeatmapGrid = memo(function HeatmapGrid({
   weeks,
   monthByWeekIdx,
-  onHoverCell,
+  cellByDate,
+  onSelectCell,
 }: HeatmapGridProps) {
+  const handleGridEvent = useCallback(
+    (e: React.SyntheticEvent<HTMLDivElement>) => {
+      const target = e.target;
+      if (!(target instanceof HTMLElement)) return;
+      const date = target.dataset.date;
+      if (!date) return;
+      const cell = cellByDate.get(date);
+      if (cell) {
+        onSelectCell(cell);
+      }
+    },
+    [cellByDate, onSelectCell],
+  );
+
   return (
     <div className="kf-scroll-x mt-4 max-w-full overflow-x-auto pb-1">
       <div className="w-full min-w-[430px]">
@@ -152,6 +187,9 @@ const HeatmapGrid = memo(function HeatmapGrid({
             style={{
               gridTemplateColumns: `repeat(${weeks.length}, minmax(11px, 1fr))`,
             }}
+            onMouseOver={handleGridEvent}
+            onFocus={handleGridEvent}
+            onClick={handleGridEvent}
           >
             {weeks.map((week, wIdx) => (
               <div key={wIdx} className="grid grid-rows-7 gap-[3px]">
@@ -166,16 +204,14 @@ const HeatmapGrid = memo(function HeatmapGrid({
                   }
                   const colorCls =
                     HEATMAP_LEVEL_CLASSES[cell.level] || HEATMAP_LEVEL_CLASSES[0];
-                  const tooltipText = `${formatDateVi(cell.date)} · ${cell.xpEarned} XP · ${cell.srsReviews} lượt thẻ · ${cell.minutesStudied} phút`;
+                  const tooltipText = cellByDate.get(cell.date)?.tooltip;
                   return (
                     <button
                       key={cell.date}
                       type="button"
+                      data-date={cell.date}
                       title={tooltipText}
                       aria-label={tooltipText}
-                      onMouseEnter={() => onHoverCell(cell)}
-                      onFocus={() => onHoverCell(cell)}
-                      onClick={() => onHoverCell(cell)}
                       className={`aspect-square w-full rounded-[3px] border transition-transform duration-150 ease-out hover:scale-125 focus:outline-none focus:ring-2 focus:ring-[#1E293B] ${colorCls}`}
                     />
                   );
@@ -204,12 +240,44 @@ function ActivityHeatmapInner({
   currentStreak,
   isLoading,
 }: ActivityHeatmapProps) {
-  const [hoveredCell, setHoveredCell] = useState<HeatmapCell | null>(null);
+  const [hoveredCell, setHoveredCell] = useState<HeatmapCellData | null>(null);
 
-  const { weeks: heatmapWeeks, monthLabels: heatmapMonths } = useMemo(
-    () => buildHeatmapWeeks(entries, days),
-    [entries, days],
-  );
+  const handleSelectCell = useCallback((cell: HeatmapCellData) => {
+    setHoveredCell((prev) => (prev?.date === cell.date ? prev : cell));
+  }, []);
+
+  const {
+    weeks: heatmapWeeks,
+    monthLabels: heatmapMonths,
+    cellByDate,
+  } = useMemo(() => {
+    if (isLoading) {
+      return {
+        weeks: EMPTY_WEEKS,
+        monthLabels: EMPTY_MONTH_LABELS,
+        cellByDate: EMPTY_CELL_MAP,
+      };
+    }
+    const built = buildHeatmapWeeks(entries, days);
+    const map = new Map<string, HeatmapCellData>();
+    for (const week of built.weeks) {
+      for (const cell of week) {
+        if (cell.isPadding) continue;
+        const formattedDate = formatDateVi(cell.date);
+        const tooltip = `${formattedDate} · ${cell.xpEarned} XP · ${cell.srsReviews} lượt thẻ · ${cell.minutesStudied} phút`;
+        map.set(cell.date, {
+          ...cell,
+          formattedDate,
+          tooltip,
+        });
+      }
+    }
+    return {
+      weeks: built.weeks,
+      monthLabels: built.monthLabels,
+      cellByDate: map,
+    };
+  }, [isLoading, entries, days]);
 
   const monthByWeekIdx = useMemo(() => {
     const map = new Map<number, string>();
@@ -244,43 +312,42 @@ function ActivityHeatmapInner({
         </div>
 
         {isLoading ? (
-          <div className="mt-4 h-36 animate-pulse rounded-2xl bg-[#FCF9F0]" />
+          <div className="mt-4 h-[168px] animate-pulse rounded-2xl bg-[#FCF9F0]" />
         ) : (
           <HeatmapGrid
             weeks={heatmapWeeks}
             monthByWeekIdx={monthByWeekIdx}
-            onHoverCell={setHoveredCell}
+            cellByDate={cellByDate}
+            onSelectCell={handleSelectCell}
           />
         )}
       </div>
 
       {/* Footer: Hover Detail + Intensity Legend */}
-      {!isLoading && (
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#EFE8D5] pt-3 text-xs">
-          <div className="font-semibold text-[#57534E]">
-            {hoveredCell ? (
-              <span>
-                <strong className="text-[#1E293B]">{formatDateVi(hoveredCell.date)}</strong>:{' '}
-                <strong className="text-[#065F46]">{hoveredCell.xpEarned} XP</strong> ·{' '}
-                {hoveredCell.srsReviews} thẻ · {hoveredCell.minutesStudied} phút
-              </span>
-            ) : (
-              <span>Rê chuột vào một ô để xem thống kê chi tiết ngày học.</span>
-            )}
-          </div>
-
-          <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#57534E]">
-            <span>Ít</span>
-            {LEGEND_LEVELS.map((lvl) => (
-              <span
-                key={lvl}
-                className={`inline-block h-3 w-3 rounded-[3px] border ${HEATMAP_LEVEL_CLASSES[lvl]}`}
-              />
-            ))}
-            <span>Nhiều</span>
-          </div>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#EFE8D5] pt-3 text-xs">
+        <div className="font-semibold text-[#57534E]">
+          {!isLoading && hoveredCell ? (
+            <span>
+              <strong className="text-[#1E293B]">{hoveredCell.formattedDate}</strong>:{' '}
+              <strong className="text-[#065F46]">{hoveredCell.xpEarned} XP</strong> ·{' '}
+              {hoveredCell.srsReviews} thẻ · {hoveredCell.minutesStudied} phút
+            </span>
+          ) : (
+            <span>Rê chuột vào một ô để xem thống kê chi tiết ngày học.</span>
+          )}
         </div>
-      )}
+
+        <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#57534E]">
+          <span>Ít</span>
+          {LEGEND_LEVELS.map((lvl) => (
+            <span
+              key={lvl}
+              className={`inline-block h-3 w-3 rounded-[3px] border ${HEATMAP_LEVEL_CLASSES[lvl]}`}
+            />
+          ))}
+          <span>Nhiều</span>
+        </div>
+      </div>
     </section>
   );
 }

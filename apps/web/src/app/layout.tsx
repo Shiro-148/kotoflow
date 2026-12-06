@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import { Noto_Sans_JP, Plus_Jakarta_Sans } from 'next/font/google';
+import { PersistentAppNavbar } from '@/components/app-navbar';
 import { AuthProvider } from '@/components/auth-provider';
 import './globals.css';
 
@@ -37,7 +38,10 @@ export default function RootLayout({
   return (
     <html lang="vi" className={`${plusJakarta.variable} ${notoSansJp.variable}`}>
       <body className="min-h-dvh antialiased">
-        <AuthProvider>{children}</AuthProvider>
+        <AuthProvider>
+          <PersistentAppNavbar />
+          {children}
+        </AuthProvider>
       </body>
     </html>
   );

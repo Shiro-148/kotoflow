@@ -4,7 +4,7 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { memo, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import {
   ArrowRight,
   BookOpenText,
@@ -12,35 +12,19 @@ import {
   Clock,
   FileText,
   Headphones,
-  Loader2,
   MessageCircle,
   MessageSquareText,
   Mic,
   Search,
-  Sparkles,
   Volume2,
   Wand2,
   X,
 } from 'lucide-react';
-import { AppNavbar } from '@/components/app-navbar';
 import { useAuth } from '@/components/auth-provider';
-import {
-  FuriganaToken,
-  ReadingWordLookupPanel,
-  type SelectedReadingWord,
-} from '@/components/furigana-token';
 import { PaginationBar } from '@/components/pagination-bar';
 import { JlptBadge } from '@/components/ui-helpers';
-import { useImeGuard } from '@/hooks/use-ime-guard';
-import { ApiError, readingApi } from '@/lib/api';
-import type {
-  FuriganaMode,
-  JlptLevel,
-  ReadingAnalyzeResultDto,
-  ReadingArticleSummaryDto,
-  ReadingSentenceDto,
-  ReadingTokenDto,
-} from '@/lib/types';
+import { readingApi } from '@/lib/api';
+import type { ReadingArticleSummaryDto } from '@/lib/types';
 
 function RoleplayPanelSkeleton() {
   return (
@@ -88,6 +72,39 @@ function preloadRoleplayPanel() {
   roleplayModulePreloaded = true;
   void import('@/components/roleplay-shadowing-panel');
 }
+
+function CustomTextAnalyzerSkeleton() {
+  return (
+    <section
+      className="kf-card kf-shadow space-y-4 p-4 sm:p-6"
+      aria-label="Đang tải công cụ phân tích văn bản"
+    >
+      <div className="h-5 w-72 max-w-full rounded-lg bg-[#FBF2D5]" />
+      <div className="h-32 rounded-xl border-[1.5px] border-[#E7E0CC] bg-[#FCF9F0]" />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="h-8 w-56 rounded-lg bg-[#FCF9F0]" />
+        <div className="h-10 w-48 rounded-xl bg-[#E7E0CC]/70" />
+      </div>
+    </section>
+  );
+}
+
+const CustomTextAnalyzer = dynamic(
+  () => import('@/components/reading/custom-text-analyzer').then((mod) => mod.CustomTextAnalyzer),
+  {
+    ssr: false,
+    loading: () => <CustomTextAnalyzerSkeleton />,
+  },
+);
+
+let analyzerModulePreloaded = false;
+function preloadCustomTextAnalyzer() {
+  if (analyzerModulePreloaded) return;
+  analyzerModulePreloaded = true;
+  void import('@/components/reading/custom-text-analyzer');
+}
+
+const EMPTY_ARTICLES: ReadingArticleSummaryDto[] = [];
 
 type StudioTab = 'passages' | 'roleplay';
 type PassagesSubTab = 'library' | 'analyzer';
@@ -139,29 +156,18 @@ function normalizeSearchQuery(input: string): string {
     .trim();
 }
 
-const FURIGANA_OPTIONS: { value: FuriganaMode; label: string }[] = [
-  { value: 'above_level', label: 'Thông minh' },
-  { value: 'all', label: 'Tất cả' },
-  { value: 'off', label: 'Ẩn' },
-];
+const articleHaystackCache = new WeakMap<ReadingArticleSummaryDto, string>();
 
-const SAMPLE_TEXTS: { label: string; level: JlptLevel; text: string }[] = [
-  {
-    label: 'Mẫu N5 · Đời sống',
-    level: 'N5',
-    text: '今日、私は友達と一緒に図書館へ勉強しに行きました。日本語の新聞を読むのはまだ少し難しいですが、毎日少しずつ練習しています。',
-  },
-  {
-    label: 'Mẫu N4 · Konbini',
-    level: 'N4',
-    text: '日本のコンビニはとても便利です。二十四時間開いているので、夜遅くでもお弁当や飲み物を買うことができます。',
-  },
-  {
-    label: 'Mẫu N2 · Công sở',
-    level: 'N2',
-    text: '近年、企業のリモートワーク導入が急速に進んでいる。在宅勤務によって通勤時間が削減される一方、社員同士のコミュニケーション不足も課題となっている。',
-  },
-];
+function getArticleSearchHaystack(article: ReadingArticleSummaryDto): string {
+  let cached = articleHaystackCache.get(article);
+  if (cached === undefined) {
+    cached = normalizeSearchQuery(
+      `${article.title} ${article.titleVi} ${article.topic} ${formatTopicLabel(article.topic)} ${article.jlptLevel}`,
+    );
+    articleHaystackCache.set(article, cached);
+  }
+  return cached;
+}
 
 function levelBannerStyle(level: string): { bg: string; kanji: string } {
   switch (level) {
@@ -289,56 +295,6 @@ const ReadingArticleCard = memo(function ReadingArticleCard({
   );
 });
 
-const AnalyzedSentenceRow = memo(function AnalyzedSentenceRow({
-  sentence,
-  sIdx,
-  furiganaMode,
-  targetLevel,
-  selectedTokenKey,
-  onSelectWord,
-}: {
-  sentence: ReadingSentenceDto;
-  sIdx: number;
-  furiganaMode: FuriganaMode;
-  targetLevel: JlptLevel;
-  selectedTokenKey: string | null;
-  onSelectWord: (word: SelectedReadingWord) => void;
-}) {
-  const handleSelectToken = useCallback(
-    (clicked: ReadingTokenDto) => {
-      onSelectWord({
-        token: clicked,
-        sentenceText: sentence.text,
-        sentenceIndex: sIdx,
-      });
-    },
-    [onSelectWord, sentence.text, sIdx],
-  );
-
-  return (
-    <div className="kf-cv-row jp-furigana break-words rounded-xl border border-[#EFE8D5] bg-[#FCF9F0]/60 px-3 py-2.5 text-base font-medium text-[#1E293B] sm:px-4 sm:py-3 sm:text-lg">
-      {sentence.speaker && (
-        <span className="mr-2 rounded-md border border-[#1E293B]/40 bg-[#FBF2D5] px-2 py-0.5 text-xs font-extrabold text-[#92400E]">
-          {sentence.speaker}
-        </span>
-      )}
-      {sentence.tokens.map((tok, tIdx) => {
-        const isSelected = selectedTokenKey === `${tok.surface}\0${tok.lemma}`;
-        return (
-          <FuriganaToken
-            key={`${sIdx}-${tIdx}`}
-            token={tok}
-            furiganaMode={furiganaMode}
-            userLevel={targetLevel}
-            isSelected={isSelected}
-            onSelect={handleSelectToken}
-          />
-        );
-      })}
-    </div>
-  );
-});
-
 function ReadingStudioFallback() {
   return (
     <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
@@ -356,8 +312,7 @@ function ReadingStudioFallback() {
 }
 
 function ReadingStudioContent() {
-  const { user, isAuthenticated } = useAuth();
-  const { imeProps, isEventComposing } = useImeGuard();
+  const { isAuthenticated } = useAuth();
   const searchParams = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
@@ -379,23 +334,15 @@ function ReadingStudioContent() {
   const [page, setPage] = useState<number>(() => parsePositivePageParam(pageParam));
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PASSAGES_PAGE_SIZE);
 
-  // Custom Text Analyzer state
-  const [customText, setCustomText] = useState('');
-  const [targetLevel, setTargetLevel] = useState<JlptLevel>('N5');
-  const [furiganaMode, setFuriganaMode] = useState<FuriganaMode>('above_level');
-  const [analyzedResult, setAnalyzedResult] = useState<ReadingAnalyzeResultDto | null>(null);
-  const [analyzeError, setAnalyzeError] = useState<string | null>(null);
-  const [selectedWord, setSelectedWord] = useState<SelectedReadingWord | null>(null);
-
   // Sync studio tab with ?tab= URL parameter (e.g. ?tab=roleplay)
   useEffect(() => {
     if (tabParam === 'roleplay') {
-      setStudioTab('roleplay');
+      setStudioTab((prev) => (prev === 'roleplay' ? prev : 'roleplay'));
     } else if (tabParam === 'analyzer') {
-      setStudioTab('passages');
-      setPassagesSubTab('analyzer');
+      setStudioTab((prev) => (prev === 'passages' ? prev : 'passages'));
+      setPassagesSubTab((prev) => (prev === 'analyzer' ? prev : 'analyzer'));
     } else {
-      setStudioTab('passages');
+      setStudioTab((prev) => (prev === 'passages' ? prev : 'passages'));
     }
   }, [tabParam]);
 
@@ -407,15 +354,6 @@ function ReadingStudioContent() {
     const parsed = parsePositivePageParam(pageParam);
     setPage((prev) => (prev === parsed ? prev : parsed));
   }, [pageParam]);
-
-  useEffect(() => {
-    if (user?.currentLevel) {
-      setTargetLevel(user.currentLevel);
-    }
-    if (user?.furiganaMode) {
-      setFuriganaMode(user.furiganaMode);
-    }
-  }, [user?.currentLevel, user?.furiganaMode]);
 
   const syncPageToUrl = useCallback(
     (nextPage: number) => {
@@ -481,52 +419,17 @@ function ReadingStudioContent() {
     queryKey: ['reading', 'articles'],
     queryFn: () => readingApi.getArticles(),
     enabled: studioTab === 'passages',
+    staleTime: 5 * 60_000,
   });
 
   const statsQuery = useQuery({
     queryKey: ['reading', 'shadowing-stats'],
     queryFn: () => readingApi.getShadowingStats(),
     enabled: isAuthenticated,
+    staleTime: 2 * 60_000,
   });
 
-  const analyzeMutation = useMutation({
-    mutationFn: () =>
-      readingApi.analyzeText({
-        text: customText.trim(),
-        targetLevel,
-      }),
-    onSuccess: (data) => {
-      setAnalyzeError(null);
-      setAnalyzedResult(data);
-      setSelectedWord(null);
-    },
-    onError: (err) => {
-      if (err instanceof ApiError) {
-        setAnalyzeError(err.message);
-      } else {
-        setAnalyzeError('Không thể kết nối dịch vụ phân tích SudachiPy. Vui lòng thử lại.');
-      }
-    },
-  });
-
-  function handleAnalyzeSubmit() {
-    const trimmed = customText.trim();
-    if (!trimmed) {
-      setAnalyzeError('Vui lòng nhập hoặc dán đoạn văn tiếng Nhật cần phân tích.');
-      return;
-    }
-    if (!isAuthenticated) {
-      setAnalyzeError('Bạn cần đăng nhập để sử dụng công cụ phân tích văn bản SudachiPy.');
-      return;
-    }
-    setAnalyzeError(null);
-    analyzeMutation.mutate();
-  }
-
-  const articles = useMemo<ReadingArticleSummaryDto[]>(
-    () => articlesQuery.data ?? [],
-    [articlesQuery.data],
-  );
+  const articles = articlesQuery.data ?? EMPTY_ARTICLES;
   const stats = statsQuery.data;
 
   // Reset pagination to page 1 when filters/search/pageSize change (preserving initial ?page= on mount)
@@ -553,20 +456,9 @@ function ReadingStudioContent() {
     syncPageToUrl,
   ]);
 
-  const indexedArticles = useMemo(
-    () =>
-      articles.map((article) => ({
-        article,
-        upperLevel: String(article.jlptLevel).toUpperCase(),
-        haystack: normalizeSearchQuery(
-          `${article.title} ${article.titleVi} ${article.topic} ${formatTopicLabel(article.topic)} ${article.jlptLevel}`,
-        ),
-      })),
-    [articles],
-  );
-
   const { levelCounts, audioCount, filteredArticles } = useMemo(() => {
-    const q = normalizeSearchQuery(deferredSearchQuery);
+    const trimmedSearch = deferredSearchQuery.trim();
+    const q = trimmedSearch ? normalizeSearchQuery(trimmedSearch) : '';
     const counts: Record<(typeof JLPT_FILTERS)[number], number> = {
       ALL: 0,
       N5: 0,
@@ -577,13 +469,13 @@ function ReadingStudioContent() {
     let withAudio = 0;
     const result: ReadingArticleSummaryDto[] = [];
 
-    for (let i = 0; i < indexedArticles.length; i += 1) {
-      const item = indexedArticles[i];
-      const { article, upperLevel, haystack } = item;
+    for (let i = 0; i < articles.length; i += 1) {
+      const article = articles[i];
 
       if (formatFilter !== 'ALL' && article.contentFormat !== formatFilter) continue;
-      if (q && !haystack.includes(q)) continue;
+      if (q && !getArticleSearchHaystack(article).includes(q)) continue;
 
+      const upperLevel = String(article.jlptLevel).toUpperCase();
       const matchesLevel = levelFilter === 'ALL' || upperLevel === levelFilter;
       const matchesAudio = !hasAudioOnly || Boolean(article.audioUrl);
 
@@ -609,7 +501,7 @@ function ReadingStudioContent() {
     }
 
     return { levelCounts: counts, audioCount: withAudio, filteredArticles: result };
-  }, [indexedArticles, levelFilter, formatFilter, hasAudioOnly, deferredSearchQuery]);
+  }, [articles, levelFilter, formatFilter, hasAudioOnly, deferredSearchQuery]);
 
   const totalPages = Math.max(1, Math.ceil(filteredArticles.length / pageSize));
   const safePage = articlesQuery.isSuccess ? Math.min(page, totalPages) : page;
@@ -640,10 +532,6 @@ function ReadingStudioContent() {
     },
     [syncPageToUrl],
   );
-
-  const handleSelectAnalyzedWord = useCallback((word: SelectedReadingWord) => {
-    setSelectedWord(word);
-  }, []);
 
   const displayedArticles = useMemo(() => {
     const start = (safePage - 1) * pageSize;
@@ -801,6 +689,8 @@ function ReadingStudioContent() {
               <button
                 type="button"
                 onClick={() => handleSelectPassagesSubTab('analyzer')}
+                onMouseEnter={preloadCustomTextAnalyzer}
+                onFocus={preloadCustomTextAnalyzer}
                 className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-center text-xs font-extrabold leading-tight transition-colors duration-150 sm:min-h-0 sm:px-3.5 ${
                   passagesSubTab === 'analyzer'
                     ? 'bg-[#1E293B] text-white'
@@ -1016,177 +906,8 @@ function ReadingStudioContent() {
             </section>
           )}
 
-          {/* SUB-TAB B: CUSTOM JAPANESE TEXT ANALYZER */}
-          {passagesSubTab === 'analyzer' && (
-            <section className="space-y-6">
-              <div className="kf-card kf-shadow p-4 sm:p-6">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <h2 className="flex items-center gap-2 text-base font-extrabold text-[#1E293B] sm:text-lg">
-                      <Sparkles className="h-5 w-5 shrink-0 text-[#B45309]" />
-                      <span>Phân tích văn bản tiếng Nhật tự dán (SudachiPy)</span>
-                    </h2>
-                    <p className="mt-0.5 text-xs text-[#57534E]">
-                      Dán đoạn báo NHK, hội thoại hoặc bài tập tiếng Nhật (tối đa 2.000 ký tự) để tự động gắn Furigana và tra từ 1-click.
-                    </p>
-                  </div>
-
-                  {/* Quick sample fill buttons */}
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] font-bold text-[#57534E]">Điền nhanh:</span>
-                    {SAMPLE_TEXTS.map((sample) => (
-                      <button
-                        key={sample.label}
-                        type="button"
-                        onClick={() => {
-                          setCustomText(sample.text);
-                          setTargetLevel(sample.level);
-                          setAnalyzeError(null);
-                        }}
-                        className="min-h-[34px] rounded-lg border border-[#1E293B]/40 bg-[#FEF6D8] px-2.5 py-1 text-[11px] font-extrabold text-[#1E293B] hover:bg-[#FACC15] sm:min-h-0"
-                      >
-                        {sample.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* IME-Safe Textarea */}
-                <div className="mt-4">
-                  <textarea
-                    value={customText}
-                    onChange={(e) => setCustomText(e.target.value.slice(0, 2000))}
-                    maxLength={2000}
-                    rows={5}
-                    {...imeProps}
-                    onKeyDown={(e) => {
-                      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !isEventComposing(e)) {
-                        e.preventDefault();
-                        handleAnalyzeSubmit();
-                      }
-                    }}
-                    placeholder="Nhập hoặc dán đoạn văn tiếng Nhật vào đây... (Hỗ trợ bộ gõ IME tiếng Nhật; bấm Ctrl+Enter để phân tích)"
-                    className="w-full rounded-xl border-[1.5px] border-[#1E293B] bg-[#FCF9F0] p-3.5 text-base leading-relaxed font-medium text-[#1E293B] outline-none placeholder:text-[#A8A29E] focus:bg-white focus:ring-2 focus:ring-[#FACC15] sm:p-4 sm:text-sm"
-                  />
-                  <div className="mt-3 flex flex-col gap-3 sm:mt-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-                    <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
-                      <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                        <span className="font-bold text-[#57534E]">Cấp độ của bạn:</span>
-                        {(['N5', 'N4', 'N3', 'N2'] as JlptLevel[]).map((lvl) => (
-                          <button
-                            key={lvl}
-                            type="button"
-                            onClick={() => setTargetLevel(lvl)}
-                            className={`min-h-[36px] min-w-[38px] rounded-lg border border-[#1E293B] px-2.5 py-1 text-xs font-extrabold sm:min-h-0 sm:min-w-0 ${
-                              targetLevel === lvl
-                                ? 'bg-[#1E293B] text-white'
-                                : 'bg-white text-[#1E293B] hover:bg-[#FBF2D5]'
-                            }`}
-                          >
-                            {lvl}
-                          </button>
-                        ))}
-                      </div>
-                      <span className="text-xs font-bold text-[#57534E]">
-                        {customText.length} / 2.000 ký tự
-                      </span>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={handleAnalyzeSubmit}
-                      disabled={analyzeMutation.isPending || !customText.trim()}
-                      className="kf-btn-ink inline-flex min-h-[44px] w-full items-center justify-center gap-2 px-5 py-2.5 text-xs font-extrabold shadow-[2px_2px_0_#FACC15] disabled:opacity-50 sm:min-h-[40px] sm:w-auto"
-                    >
-                      {analyzeMutation.isPending ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <Wand2 className="h-4 w-4" />
-                      )}
-                      Phân tích Furigana &amp; Từ vựng
-                    </button>
-                  </div>
-                </div>
-
-                {analyzeError && (
-                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border-[1.5px] border-[#DC2626] bg-[#FEE2E2] px-4 py-2.5 text-xs font-bold text-[#991B1B]">
-                    <span className="min-w-0 break-words">{analyzeError}</span>
-                    {!isAuthenticated && (
-                      <Link
-                        href="/login?next=/reading"
-                        className="rounded-lg border border-[#1E293B] bg-white px-3 py-1 text-[#1E293B]"
-                      >
-                        Đăng nhập ngay
-                      </Link>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {/* Interactive Analyzed Result + Lookup Panel */}
-              {analyzedResult && (
-                <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.45fr_1fr]">
-                  <div className="min-w-0 rounded-2xl border-[1.5px] border-[#1E293B] bg-white p-4 shadow-[2px_2px_0_#1E293B] sm:p-6">
-                    <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-[#EFE8D5] pb-3">
-                      <div className="min-w-0">
-                        <h3 className="text-sm font-extrabold uppercase tracking-wider text-[#1E293B]">
-                          Kết quả phân tích tương tác
-                        </h3>
-                        <p className="text-xs text-[#57534E]">
-                          {analyzedResult.sentences.length} câu ·{' '}
-                          {analyzedResult.wordCount ?? analyzedResult.word_count ?? 0} từ · Bấm vào bất kỳ từ nào để tra từ điển &amp; lưu SRS.
-                        </p>
-                      </div>
-
-                      <div className="inline-flex max-w-full flex-wrap rounded-xl border border-[#1E293B] bg-[#FCF9F0] p-0.5">
-                        {FURIGANA_OPTIONS.map((opt) => (
-                          <button
-                            key={opt.value}
-                            type="button"
-                            onClick={() => setFuriganaMode(opt.value)}
-                            className={`min-h-[36px] rounded-lg px-2.5 py-1 text-xs font-extrabold transition-colors duration-150 sm:min-h-0 ${
-                              furiganaMode === opt.value
-                                ? 'bg-[#1E293B] text-white'
-                                : 'text-[#57534E] hover:text-[#1E293B]'
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="space-y-3 sm:space-y-4">
-                      {analyzedResult.sentences.map((sentence, sIdx) => {
-                        const selectedTokenKey =
-                          selectedWord?.sentenceIndex === sIdx
-                            ? `${selectedWord.token.surface}\0${selectedWord.token.lemma}`
-                            : null;
-                        return (
-                          <AnalyzedSentenceRow
-                            key={sentence.index ?? sIdx}
-                            sentence={sentence}
-                            sIdx={sIdx}
-                            furiganaMode={furiganaMode}
-                            targetLevel={targetLevel}
-                            selectedTokenKey={selectedTokenKey}
-                            onSelectWord={handleSelectAnalyzedWord}
-                          />
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <aside className="min-w-0 lg:sticky lg:top-22 lg:self-start">
-                    <ReadingWordLookupPanel
-                      selected={selectedWord}
-                      onClose={() => setSelectedWord(null)}
-                    />
-                  </aside>
-                </div>
-              )}
-            </section>
-          )}
+          {/* SUB-TAB B: CUSTOM JAPANESE TEXT ANALYZER (lazy-loaded) */}
+          {passagesSubTab === 'analyzer' && <CustomTextAnalyzer />}
         </>
       )}
 
@@ -1201,7 +922,6 @@ function ReadingStudioContent() {
 export default function ReadingLibraryPage() {
   return (
     <div className="min-h-screen bg-[#FCF9F0] text-[#1E293B]">
-      <AppNavbar />
       <Suspense fallback={<ReadingStudioFallback />}>
         <ReadingStudioContent />
       </Suspense>

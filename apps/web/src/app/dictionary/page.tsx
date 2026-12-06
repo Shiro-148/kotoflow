@@ -28,7 +28,6 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
-import { AppNavbar } from '@/components/app-navbar';
 import { useAuth } from '@/components/auth-provider';
 import { PaginationBar } from '@/components/pagination-bar';
 import { extractKanjiChars, JlptBadge } from '@/components/ui-helpers';
@@ -62,6 +61,11 @@ const KANJI_PAGE_SIZE = 12;
 const QUICK_SUGGESTIONS = ['taberu', '柱', '愛', '導入', '図書館', '経済', '妥協'] as const;
 const SAMPLE_KANJI = ['柱', '愛', '漢', '学', '道', '語'] as const;
 const SINGLE_KANJI_RE = /^[\u4E00-\u9FAF\u3400-\u4DBF]$/;
+const EMPTY_DECKS: SrsDeckDto[] = [];
+const EMPTY_DICT_ENTRIES: DictEntryDto[] = [];
+const EMPTY_KANJI_ENTRIES: KanjiEntryDto[] = [];
+const EMPTY_STRINGS: string[] = [];
+const VI_NUMBER_FORMATTER = new Intl.NumberFormat('vi-VN');
 
 function speakJapanese(text: string) {
   if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text) return;
@@ -77,7 +81,7 @@ function speakJapanese(text: string) {
 }
 
 function formatNumberVi(n: number): string {
-  return n.toLocaleString('vi-VN');
+  return VI_NUMBER_FORMATTER.format(n);
 }
 
 function formatKanjiGrade(grade?: number | null): string | null {
@@ -347,21 +351,31 @@ function DictionaryPageContent() {
 
   useEffect(() => {
     if (isComposing) return;
+    const trimmed = inputQuery.trim();
+    if (trimmed === debouncedQuery) return;
     const timer = setTimeout(() => {
-      setDebouncedQuery(inputQuery.trim());
+      setDebouncedQuery(trimmed);
     }, 240);
     return () => clearTimeout(timer);
-  }, [inputQuery, isComposing]);
+  }, [inputQuery, debouncedQuery, isComposing]);
 
   // Automatically open Kanji Detail Panel when searching a single Kanji character
   useEffect(() => {
     if (SINGLE_KANJI_RE.test(debouncedQuery)) {
-      setSelectedKanji(debouncedQuery);
+      setSelectedKanji((prev) => (prev === debouncedQuery ? prev : debouncedQuery));
     }
   }, [debouncedQuery]);
 
   // Reset pagination to page 1 when search query or JLPT filter changes
+  const prevSearchFilterRef = useRef({ query: deferredQuery, level: deferredLevel });
   useEffect(() => {
+    if (
+      prevSearchFilterRef.current.query === deferredQuery &&
+      prevSearchFilterRef.current.level === deferredLevel
+    ) {
+      return;
+    }
+    prevSearchFilterRef.current = { query: deferredQuery, level: deferredLevel };
     setVocabPage(1);
     setKanjiPage(1);
   }, [deferredQuery, deferredLevel]);
@@ -369,7 +383,7 @@ function DictionaryPageContent() {
   const statsQuery = useQuery({
     queryKey: ['dictionary', 'stats'],
     queryFn: () => dictionaryApi.getStats(),
-    staleTime: 5 * 60 * 1000,
+    staleTime: 15 * 60_000,
   });
 
   const searchQuery = useQuery({
@@ -381,22 +395,24 @@ function DictionaryPageContent() {
         limit: 48,
       }),
     placeholderData: keepPreviousData,
+    staleTime: 15 * 60_000,
   });
 
   const kanjiQuery = useQuery({
     queryKey: ['dictionary', 'kanji', selectedKanji],
     queryFn: () => dictionaryApi.getKanji(selectedKanji as string),
     enabled: Boolean(selectedKanji),
+    staleTime: 15 * 60_000,
   });
 
   const decksQuery = useQuery({
     queryKey: ['srs', 'decks'],
     queryFn: () => srsApi.getDecks(),
     enabled: isAuthenticated,
-    staleTime: 60 * 1000,
+    staleTime: 2 * 60_000,
   });
 
-  const userDecks: SrsDeckDto[] = decksQuery.data ?? [];
+  const userDecks: SrsDeckDto[] = decksQuery.data ?? EMPTY_DECKS;
   const activeTargetDeck = userDecks.find((d) => d.id === selectedDeckId) ?? null;
 
   const addSrsMutation = useMutation({
@@ -532,8 +548,8 @@ function DictionaryPageContent() {
     });
   }, []);
 
-  const results: DictEntryDto[] = searchQuery.data?.items ?? [];
-  const matchingKanji: KanjiEntryDto[] = searchQuery.data?.kanji ?? [];
+  const results: DictEntryDto[] = searchQuery.data?.items ?? EMPTY_DICT_ENTRIES;
+  const matchingKanji: KanjiEntryDto[] = searchQuery.data?.kanji ?? EMPTY_KANJI_ENTRIES;
   const stats = statsQuery.data;
 
   const vocabTotalPages = Math.max(1, Math.ceil(results.length / vocabPageSize));
@@ -581,19 +597,17 @@ function DictionaryPageContent() {
       ? kanjiDetail.radicals
       : kanjiDetail.radical
         ? [kanjiDetail.radical]
-        : []
-    : [];
+        : EMPTY_STRINGS
+    : EMPTY_STRINGS;
   const kanjiRelatedWords: DictEntryDto[] = kanjiDetail
     ? kanjiDetail.relatedWords?.length
       ? kanjiDetail.relatedWords
-      : kanjiDetail.exampleWords ?? []
-    : [];
+      : kanjiDetail.exampleWords ?? EMPTY_DICT_ENTRIES
+    : EMPTY_DICT_ENTRIES;
   const kanjiGradeLabel = formatKanjiGrade(kanjiDetail?.grade);
 
   return (
     <div className="min-h-screen overflow-x-clip bg-[#FCF9F0] text-[#1E293B]">
-      <AppNavbar />
-
       <main className="mx-auto w-full max-w-6xl min-w-0 px-4 py-6 sm:px-6 sm:py-8">
         {/* Header & Search Panel */}
         <section className="kf-card kf-shadow mb-6 min-w-0 bg-[#FBF2D5] p-4 sm:p-6">
@@ -857,7 +871,7 @@ function DictionaryPageContent() {
               ) : (
                 <>
                   {paginatedVocab.map((entry, idx) => {
-                    const kanjiChars = entryKanjiCharsList[idx] ?? [];
+                    const kanjiChars = entryKanjiCharsList[idx] ?? EMPTY_STRINGS;
                     const activeKanjiInCard =
                       selectedKanji && kanjiChars.includes(selectedKanji) ? selectedKanji : null;
                     return (
@@ -956,7 +970,7 @@ function DictionaryPageContent() {
                   <div className="flex w-full min-w-0 flex-col items-center">
                     <KanjiStrokeAnimator
                       character={kanjiDetail.character}
-                      strokePaths={kanjiDetail.strokePaths ?? []}
+                      strokePaths={kanjiDetail.strokePaths ?? EMPTY_STRINGS}
                       size={204}
                     />
                   </div>
@@ -1180,15 +1194,27 @@ function DictionaryPageContent() {
   );
 }
 
+function DictionaryPageFallback() {
+  return (
+    <div className="min-h-screen overflow-x-clip bg-[#FCF9F0] text-[#1E293B]">
+      <main className="mx-auto w-full max-w-6xl min-w-0 px-4 py-6 sm:px-6 sm:py-8">
+        <div className="kf-card kf-shadow mb-6 h-56 animate-pulse bg-[#FBF2D5]" />
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.35fr_1fr]">
+          <div className="space-y-3.5">
+            <div className="h-28 animate-pulse rounded-2xl border-[1.5px] border-[#E7E0CC] bg-white" />
+            <div className="h-28 animate-pulse rounded-2xl border-[1.5px] border-[#E7E0CC] bg-white" />
+            <div className="h-28 animate-pulse rounded-2xl border-[1.5px] border-[#E7E0CC] bg-white" />
+          </div>
+          <div className="h-96 animate-pulse rounded-2xl border-[1.5px] border-[#E7E0CC] bg-white" />
+        </div>
+      </main>
+    </div>
+  );
+}
+
 export default function DictionaryPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="flex min-h-screen items-center justify-center bg-[#FCF9F0] text-sm font-bold text-[#57534E]">
-          Đang tải từ điển mở JMdict &amp; KanjiVG...
-        </div>
-      }
-    >
+    <Suspense fallback={<DictionaryPageFallback />}>
       <DictionaryPageContent />
     </Suspense>
   );

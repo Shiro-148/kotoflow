@@ -1,8 +1,9 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowRight,
   Award,
@@ -26,9 +27,7 @@ import {
   Trophy,
   Zap,
 } from 'lucide-react';
-import { AppNavbar } from '@/components/app-navbar';
 import { RequireAuth, useAuth } from '@/components/auth-provider';
-import { ActivityHeatmap } from '@/components/dashboard-heatmap';
 import { getDueCountFromUser, JlptBadge } from '@/components/ui-helpers';
 import {
   aiApi,
@@ -39,9 +38,60 @@ import {
   srsApi,
   usersApi,
 } from '@/lib/api';
-import type { HeatmapEntryDto } from '@/lib/types';
+import type {
+  BadgeItemDto,
+  CourseSummaryDto,
+  DailyQuestSummary,
+  HeatmapEntryDto,
+  LeaderboardEntryDto,
+  SrsDeckDto,
+} from '@/lib/types';
 
 const EMPTY_HEATMAP_ENTRIES: HeatmapEntryDto[] = [];
+const EMPTY_DECKS: SrsDeckDto[] = [];
+const EMPTY_QUESTS: DailyQuestSummary[] = [];
+const EMPTY_COURSES: CourseSummaryDto[] = [];
+const EMPTY_BADGES: BadgeItemDto[] = [];
+const EMPTY_LEADERBOARD_ENTRIES: LeaderboardEntryDto[] = [];
+
+const VI_DATE_FORMATTER = new Intl.DateTimeFormat('vi-VN', {
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+});
+const VI_NUMBER_FORMATTER = new Intl.NumberFormat('vi-VN');
+
+function ActivityHeatmapSkeleton() {
+  return (
+    <section className="kf-card kf-shadow flex min-w-0 flex-col justify-between p-4 sm:p-6">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0">
+            <div className="h-6 w-56 rounded-lg bg-[#EFE8D5]" />
+            <div className="mt-1.5 h-4 w-72 max-w-full rounded-md bg-[#FCF9F0]" />
+          </div>
+          <div className="flex items-center gap-1.5">
+            <div className="h-5 w-20 rounded-full bg-[#D1FAE5]/70" />
+            <div className="h-5 w-16 rounded-full bg-[#FEF3C7]/80" />
+          </div>
+        </div>
+        <div className="mt-4 h-[168px] animate-pulse rounded-2xl bg-[#FCF9F0]" />
+      </div>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#EFE8D5] pt-3 text-xs">
+        <div className="h-4 w-56 rounded-md bg-[#FCF9F0]" />
+        <div className="h-4 w-28 rounded-md bg-[#FCF9F0]" />
+      </div>
+    </section>
+  );
+}
+
+const ActivityHeatmap = dynamic(
+  () => import('@/components/dashboard-heatmap').then((m) => m.ActivityHeatmap),
+  {
+    ssr: false,
+    loading: () => <ActivityHeatmapSkeleton />,
+  },
+);
 
 const WEEKLY_XP_WAYS = [
   { label: 'Ôn thẻ FSRS', reward: '+2 XP/thẻ', href: '/srs/review' },
@@ -85,82 +135,92 @@ function renderBadgeIcon(iconKey: string, earned: boolean) {
 
 function DashboardContent() {
   const { user: authUser } = useAuth();
+  const queryClient = useQueryClient();
 
   const meQuery = useQuery({
     queryKey: ['users', 'me'],
     queryFn: () => usersApi.getMe(),
     initialData: authUser ?? undefined,
-  });
-
-  const dueQuery = useQuery({
-    queryKey: ['srs', 'due', 'summary'],
-    queryFn: () => srsApi.getDue({ limit: 50 }),
-  });
-
-  const decksQuery = useQuery({
-    queryKey: ['srs', 'decks'],
-    queryFn: () => srsApi.getDecks(),
+    initialDataUpdatedAt: () => (authUser ? Date.now() : 0),
+    staleTime: 2 * 60_000,
   });
 
   const statsQuery = useQuery({
     queryKey: ['srs', 'stats'],
-    queryFn: () => srsApi.getStats(),
+    queryFn: async () => {
+      const data = await srsApi.getStats();
+      if (data.decks) {
+        queryClient.setQueryData(['srs', 'decks'], data.decks);
+      }
+      return data;
+    },
+    staleTime: 2 * 60_000,
   });
 
   const coursesQuery = useQuery({
     queryKey: ['courses'],
     queryFn: () => curriculumApi.getCourses(),
+    staleTime: 5 * 60_000,
   });
 
   const shadowingStatsQuery = useQuery({
     queryKey: ['reading', 'shadowing-stats'],
     queryFn: () => readingApi.getShadowingStats(),
+    staleTime: 2 * 60_000,
   });
 
   const dictStatsQuery = useQuery({
     queryKey: ['dictionary', 'stats'],
     queryFn: () => dictionaryApi.getStats(),
-    staleTime: 5 * 60 * 1000,
+    staleTime: 15 * 60_000,
   });
 
   const aiQuotaQuery = useQuery({
     queryKey: ['ai', 'quota'],
     queryFn: () => aiApi.getQuota(),
+    staleTime: 2 * 60_000,
   });
 
   const heatmapQuery = useQuery({
     queryKey: ['gamification', 'heatmap', 180],
     queryFn: () => gamificationApi.getHeatmap(180),
+    staleTime: 5 * 60_000,
   });
 
   const badgesQuery = useQuery({
     queryKey: ['gamification', 'badges'],
     queryFn: () => gamificationApi.getBadges(),
+    staleTime: 5 * 60_000,
   });
 
   const leaderboardQuery = useQuery({
     queryKey: ['gamification', 'leaderboard', 10],
     queryFn: () => gamificationApi.getLeaderboard(10),
+    staleTime: 5 * 60_000,
   });
 
   const user = meQuery.data ?? authUser;
   const displayName = user?.displayName || user?.email?.split('@')[0] || 'Học viên';
 
-  const dueCards = dueQuery.data?.cards ?? [];
+  const stats = statsQuery.data;
   const totalDue =
-    dueQuery.data?.summary?.totalDue ??
-    dueQuery.data?.counts?.total ??
-    (dueQuery.isSuccess ? dueCards.length : getDueCountFromUser(user));
+    stats?.dueNow ??
+    stats?.dueCount ??
+    user?.srsSummary?.dueNow ??
+    getDueCountFromUser(user);
 
-  const newDue =
-    dueQuery.data?.counts?.new ??
-    dueQuery.data?.summary?.newCount ??
+  const rawNewDue =
     user?.srsSummary?.newAvailable ??
-    dueCards.filter((c) => c.state === 0).length;
+    Math.min(stats?.byState?.new ?? 0, user?.dailyNewCards ?? 15);
+  const newDue = Math.max(0, Math.min(totalDue, rawNewDue));
   const reviewDue = Math.max(0, totalDue - newDue);
   const estMinutes = Math.max(1, Math.ceil(totalDue * 0.3));
+  const isDueLoading =
+    statsQuery.isLoading &&
+    user?.srsSummary === undefined &&
+    user?.dueSrsCount === undefined;
 
-  const decks = decksQuery.data ?? [];
+  const decks = stats?.decks ?? EMPTY_DECKS;
   const topDecks = useMemo(() => {
     return [...decks]
       .sort((a, b) => {
@@ -171,7 +231,7 @@ function DashboardContent() {
       .slice(0, 3);
   }, [decks]);
 
-  const dailyQuests = user?.dailyQuests ?? [];
+  const dailyQuests = user?.dailyQuests ?? EMPTY_QUESTS;
   const todayXp = user?.todayXp ?? 0;
   const dailyXpGoal = user?.dailyXpGoal ?? 50;
   const xpPercent = Math.min(100, Math.round((todayXp / Math.max(1, dailyXpGoal)) * 100));
@@ -180,7 +240,7 @@ function DashboardContent() {
     aiQuotaQuery.data?.remaining ?? user?.aiQuotaRemaining?.roleplayTurns ?? 20;
   const aiLimit = aiQuotaQuery.data?.dailyLimit ?? 20;
 
-  const courses = coursesQuery.data ?? [];
+  const courses = coursesQuery.data ?? EMPTY_COURSES;
   const primaryCourse =
     courses.find((c) => c.jlptLevel === user?.currentLevel) ||
     courses.find((c) => c.jlptLevel === user?.targetLevel) ||
@@ -192,7 +252,6 @@ function DashboardContent() {
     primaryCourse?.progressPercent ??
     (primaryTotal > 0 ? Math.round((primaryCompleted / primaryTotal) * 100) : 0);
 
-  const stats = statsQuery.data;
   const retention = stats?.trueRetentionRate;
   const reviewedToday =
     stats?.reviewedToday ?? stats?.todayReviews ?? user?.todayReviewsCount ?? 0;
@@ -202,8 +261,9 @@ function DashboardContent() {
   const heatmapEntries = heatmapData?.entries ?? EMPTY_HEATMAP_ENTRIES;
 
   const badgesData = badgesQuery.data;
+  const badgesList = badgesData?.badges ?? EMPTY_BADGES;
   const leaderboardData = leaderboardQuery.data;
-  const leaderboardEntries = leaderboardData?.entries ?? [];
+  const leaderboardEntries = leaderboardData?.entries ?? EMPTY_LEADERBOARD_ENTRIES;
 
   const topDecksGridClass =
     topDecks.length >= 3
@@ -214,8 +274,6 @@ function DashboardContent() {
 
   return (
     <div className="min-h-screen bg-[#FCF9F0] text-[#1E293B]">
-      <AppNavbar dueCountOverride={totalDue} />
-
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-7">
         {/* ======================================================
             HEADER ROW
@@ -289,7 +347,7 @@ function DashboardContent() {
             </div>
             <div className="mt-1 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
               <span className="text-xl font-extrabold text-[#1E293B] sm:text-3xl">
-                {(user?.totalXp ?? 0).toLocaleString('vi-VN')}
+                {VI_NUMBER_FORMATTER.format(user?.totalXp ?? 0)}
               </span>
               <span className="text-xs font-bold text-[#065F46]">XP</span>
             </div>
@@ -350,7 +408,7 @@ function DashboardContent() {
                     <span className="truncate">KHU VỰC ÔN TẬP HÔM NAY (FSRS-5)</span>
                   </span>
 
-                  {dueQuery.isLoading ? (
+                  {isDueLoading ? (
                     <div className="mt-3.5 h-12 w-56 animate-pulse rounded-xl bg-white/70" />
                   ) : totalDue > 0 ? (
                     <>
@@ -404,7 +462,7 @@ function DashboardContent() {
                   </Link>
                 </div>
 
-                {decksQuery.isLoading ? (
+                {statsQuery.isLoading ? (
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                     {[1, 2, 3].map((i) => (
                       <div key={i} className="h-14 animate-pulse rounded-xl bg-white/70" />
@@ -643,7 +701,7 @@ function DashboardContent() {
               </div>
               <span className="rounded-full border border-[#1E293B] bg-[#FBF2D5] px-2 py-0.5 text-[10px] font-extrabold text-[#1E293B]">
                 {dictStats
-                  ? `${dictStats.kanjiCount.toLocaleString('vi-VN')} Kanji`
+                  ? `${VI_NUMBER_FORMATTER.format(dictStats.kanjiCount)} Kanji`
                   : 'Kanji SVG'}
               </span>
             </div>
@@ -651,7 +709,7 @@ function DashboardContent() {
               <div className="text-sm font-extrabold text-[#1E293B]">Từ điển &amp; Kanji</div>
               <p className="mt-0.5 text-xs font-medium text-[#57534E]">
                 {dictStats
-                  ? `${dictStats.dictCount.toLocaleString('vi-VN')} mục từ · Hán Việt & nét viết`
+                  ? `${VI_NUMBER_FORMATTER.format(dictStats.dictCount)} mục từ · Hán Việt & nét viết`
                   : 'Tra từ Việt-Anh, Hán Việt & thứ tự nét'}
               </p>
             </div>
@@ -791,13 +849,13 @@ function DashboardContent() {
                   <div key={i} className="h-20 animate-pulse rounded-2xl bg-[#FCF9F0]" />
                 ))}
               </div>
-            ) : (badgesData?.badges?.length ?? 0) === 0 ? (
+            ) : badgesList.length === 0 ? (
               <div className="mt-3.5 rounded-xl border border-[#E7E0CC] bg-[#FCF9F0] p-4 text-center text-xs font-semibold text-[#57534E]">
                 Hoàn thành bài học, phiên ôn FSRS hoặc đề thi JLPT để mở khóa các huy hiệu đầu tiên!
               </div>
             ) : (
               <div className="mt-3.5 grid gap-2 sm:grid-cols-2">
-                {badgesData!.badges.map((badge) => (
+                {badgesList.map((badge) => (
                   <div
                     key={badge.id || badge.code}
                     className={`flex items-start gap-2.5 rounded-xl border-[1.5px] px-3 py-2.5 transition-[background-color,border-color,opacity] duration-150 ${
@@ -838,12 +896,7 @@ function DashboardContent() {
                       </p>
                       {badge.earned && badge.earnedAt && (
                         <p className="mt-0.5 text-[10px] font-bold text-[#92400E]">
-                          Đạt ngày{' '}
-                          {new Date(badge.earnedAt).toLocaleDateString('vi-VN', {
-                            day: '2-digit',
-                            month: '2-digit',
-                            year: 'numeric',
-                          })}
+                          Đạt ngày {VI_DATE_FORMATTER.format(new Date(badge.earnedAt))}
                         </p>
                       )}
                     </div>

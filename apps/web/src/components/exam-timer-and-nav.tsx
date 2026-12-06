@@ -492,6 +492,7 @@ interface NavigatorQuestionCellProps {
   isCurrent: boolean;
   isAnswered: boolean;
   isFlagged: boolean;
+  isInVisibleRange?: boolean;
   sizeClass: string;
   onSelect: (sectionIdx: number, questionIdx: number) => void;
 }
@@ -502,10 +503,13 @@ const NavigatorQuestionCell = memo(function NavigatorQuestionCell({
   isCurrent,
   isAnswered,
   isFlagged,
+  isInVisibleRange = false,
   sizeClass,
   onSelect,
 }: NavigatorQuestionCellProps) {
-  let cellStyle = 'border-[#D6CEB8] bg-white text-[#57534E] hover:border-[#1E293B]';
+  let cellStyle = isInVisibleRange
+    ? 'border-[#B8AE94] bg-[#FCF9F0] text-[#1E293B] hover:border-[#1E293B]'
+    : 'border-[#D6CEB8] bg-white text-[#57534E] hover:border-[#1E293B]';
   if (isFlagged) {
     cellStyle = 'border-[#D97706] bg-[#FEF3C7] text-[#92400E]';
   } else if (isAnswered) {
@@ -515,14 +519,22 @@ const NavigatorQuestionCell = memo(function NavigatorQuestionCell({
   return (
     <button
       type="button"
+      data-nav-cell-idx={questionIdx}
+      aria-current={isCurrent ? 'step' : undefined}
       onClick={() => onSelect(sectionIdx, questionIdx)}
-      className={`relative flex ${sizeClass} items-center justify-center rounded-lg border text-xs font-extrabold transition-[background-color,border-color,color,box-shadow] duration-150 ${cellStyle} ${
+      className={`relative flex ${sizeClass} items-center justify-center rounded-lg border font-extrabold tabular-nums transition-[background-color,border-color,color,box-shadow] duration-150 ${cellStyle} ${
         isCurrent ? 'ring-2 ring-[#1E293B] ring-offset-1' : ''
       }`}
     >
       {questionIdx + 1}
       {isFlagged && (
         <span className="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-[#D97706]" />
+      )}
+      {isInVisibleRange && !isCurrent && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute bottom-0.5 left-1/2 h-[2px] w-3 -translate-x-1/2 rounded-full bg-[#1E293B]/35"
+        />
       )}
     </button>
   );
@@ -541,6 +553,10 @@ export interface ExamQuestionNavigatorProps {
   totalFlagged: number;
   onSelectQuestion: (sectionIdx: number, questionIdx: number) => void;
   onOpenSubmit: () => void;
+  // Scroll-mode & dynamic sticky header awareness (optional & backward-compatible)
+  viewMode?: 'single' | 'scroll';
+  visibleRange?: { startIdx: number; endIdx: number } | null;
+  stickyTopOffset?: number;
   // Desktop-only Sổ từ compact trigger
   notesCount?: number;
   isStrictMode?: boolean;
@@ -563,6 +579,9 @@ export const ExamQuestionNavigator = memo(function ExamQuestionNavigator({
   totalFlagged,
   onSelectQuestion,
   onOpenSubmit,
+  viewMode = 'single',
+  visibleRange = null,
+  stickyTopOffset = 116,
   notesCount = 0,
   isStrictMode = true,
   onToggleNotesDrawer,
@@ -572,6 +591,48 @@ export const ExamQuestionNavigator = memo(function ExamQuestionNavigator({
   // Smooth GPU mount/enter/exit animation state for mobile slide-over drawer
   const [mobileMounted, setMobileMounted] = useState(mobileOpen);
   const [mobileEntered, setMobileEntered] = useState(false);
+
+  // Desktop scrollable grid container ref & subtle top/bottom edge-fade state
+  const desktopGridScrollRef = useRef<HTMLDivElement | null>(null);
+  const prevDesktopSectionIdxRef = useRef(activeSectionIdx);
+  const [canScrollUp, setCanScrollUp] = useState(false);
+  const [canScrollDown, setCanScrollDown] = useState(false);
+
+  const activeSection = sections[activeSectionIdx] ?? null;
+  const activeQuestions = activeSection?.questions ?? [];
+  const activeQuestionsCount = activeQuestions.length;
+
+  const activeVisibleRange =
+    viewMode === 'scroll' &&
+    visibleRange &&
+    activeQuestionsCount > 0 &&
+    visibleRange.startIdx >= 0 &&
+    visibleRange.endIdx >= visibleRange.startIdx
+      ? {
+          startIdx: Math.min(visibleRange.startIdx, activeQuestionsCount - 1),
+          endIdx: Math.min(visibleRange.endIdx, activeQuestionsCount - 1),
+        }
+      : null;
+
+  const isPartialVisibleRange =
+    activeVisibleRange !== null &&
+    (activeVisibleRange.startIdx > 0 || activeVisibleRange.endIdx < activeQuestionsCount - 1);
+
+  const visibleRangeLabel =
+    activeVisibleRange === null
+      ? null
+      : activeVisibleRange.startIdx === activeVisibleRange.endIdx
+        ? `Câu ${activeVisibleRange.startIdx + 1}`
+        : `Câu ${activeVisibleRange.startIdx + 1}–${activeVisibleRange.endIdx + 1}`;
+
+  const updateScrollFades = useCallback(() => {
+    const el = desktopGridScrollRef.current;
+    if (!el || el.clientHeight === 0) return;
+    const nextUp = el.scrollTop > 2;
+    const nextDown = el.scrollHeight - el.scrollTop - el.clientHeight > 2;
+    setCanScrollUp((prev) => (prev === nextUp ? prev : nextUp));
+    setCanScrollDown((prev) => (prev === nextDown ? prev : nextDown));
+  }, []);
 
   useEffect(() => {
     if (variant !== 'mobile') return;
@@ -592,6 +653,101 @@ export const ExamQuestionNavigator = memo(function ExamQuestionNavigator({
     return () => clearTimeout(timer);
   }, [variant, mobileOpen]);
 
+  // Observe desktop grid container & content resizes to keep edge fades accurate
+  useEffect(() => {
+    if (variant !== 'desktop') return;
+    const el = desktopGridScrollRef.current;
+    if (!el) return;
+
+    updateScrollFades();
+    const rafId = requestAnimationFrame(updateScrollFades);
+
+    if (typeof ResizeObserver === 'undefined') {
+      return () => cancelAnimationFrame(rafId);
+    }
+
+    const observer = new ResizeObserver(() => {
+      updateScrollFades();
+    });
+    observer.observe(el);
+    if (el.firstElementChild) {
+      observer.observe(el.firstElementChild);
+    }
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      observer.disconnect();
+    };
+  }, [variant, activeSectionIdx, activeQuestionsCount, stickyTopOffset, updateScrollFades]);
+
+  // Auto-keep active cell visible inside the desktop grid WITHOUT scrolling the window
+  useEffect(() => {
+    if (variant !== 'desktop') return;
+    const container = desktopGridScrollRef.current;
+    if (!container) return;
+
+    const sectionChanged = prevDesktopSectionIdxRef.current !== activeSectionIdx;
+    prevDesktopSectionIdxRef.current = activeSectionIdx;
+
+    if (container.clientHeight === 0) return;
+
+    const activeBtn = container.querySelector<HTMLElement>(
+      `[data-nav-cell-idx="${activeQuestionIdx}"]`,
+    );
+    if (!activeBtn) {
+      updateScrollFades();
+      return;
+    }
+
+    if (container.scrollHeight <= container.clientHeight + 2) {
+      if (container.scrollTop !== 0) {
+        container.scrollTop = 0;
+      }
+      updateScrollFades();
+      return;
+    }
+
+    const pad = 8;
+    let btnTop: number;
+    let btnBottom: number;
+
+    if (activeBtn.offsetParent === container) {
+      btnTop = activeBtn.offsetTop;
+      btnBottom = btnTop + activeBtn.offsetHeight;
+    } else {
+      const containerRect = container.getBoundingClientRect();
+      const btnRect = activeBtn.getBoundingClientRect();
+      btnTop = container.scrollTop + (btnRect.top - containerRect.top);
+      btnBottom = btnTop + btnRect.height;
+    }
+
+    const visibleTop = container.scrollTop + pad;
+    const visibleBottom = container.scrollTop + container.clientHeight - pad;
+
+    let targetScrollTop: number | null = null;
+    if (btnTop < visibleTop) {
+      targetScrollTop = Math.max(0, btnTop - pad);
+    } else if (btnBottom > visibleBottom) {
+      targetScrollTop = Math.min(
+        container.scrollHeight - container.clientHeight,
+        btnBottom - container.clientHeight + pad,
+      );
+    }
+
+    if (targetScrollTop !== null && Math.abs(targetScrollTop - container.scrollTop) > 1) {
+      const reduceMotion =
+        typeof window !== 'undefined' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (sectionChanged || reduceMotion) {
+        container.scrollTop = targetScrollTop;
+      } else {
+        container.scrollTo({ top: targetScrollTop, behavior: 'smooth' });
+      }
+    }
+
+    updateScrollFades();
+  }, [variant, activeSectionIdx, activeQuestionIdx, activeQuestionsCount, updateScrollFades]);
+
   const handleMobileSelect = useCallback(
     (sIdx: number, qIdx: number) => {
       onSelectQuestion(sIdx, qIdx);
@@ -601,21 +757,28 @@ export const ExamQuestionNavigator = memo(function ExamQuestionNavigator({
   );
 
   if (variant === 'desktop') {
-    const activeSection = sections[activeSectionIdx] ?? null;
-    const activeQuestions = activeSection?.questions ?? [];
+    const resolvedTopOffset = stickyTopOffset ?? 116;
+    const isCompactDesktopGrid = activeQuestionsCount > 30;
+    const desktopCellSizeClass = isCompactDesktopGrid ? 'h-8 text-[11px]' : 'h-9 text-xs';
 
     return (
-      <aside className="hidden lg:sticky lg:top-28 lg:block">
-        <div className="rounded-2xl border border-[#D6CEB8] bg-white p-4">
-          <div className="flex items-center justify-between border-b border-[#EFE8D5] pb-3">
+      <aside
+        style={{
+          top: `${resolvedTopOffset}px`,
+          maxHeight: `calc(100dvh - ${resolvedTopOffset + 16}px)`,
+        }}
+        className="hidden lg:sticky lg:flex lg:flex-col lg:gap-3"
+      >
+        <div className="flex min-h-0 flex-auto flex-col rounded-2xl border border-[#D6CEB8] bg-white p-4">
+          <div className="flex shrink-0 items-center justify-between border-b border-[#EFE8D5] pb-3">
             <h2 className="text-sm font-extrabold text-[#1E293B]">Bảng câu hỏi</h2>
-            <span className="text-xs font-bold text-[#57534E]">
+            <span className="text-xs font-bold text-[#57534E] tabular-nums">
               {totalAnswered}/{totalQuestions} câu
             </span>
           </div>
 
           {/* Legend */}
-          <div className="mt-3 grid grid-cols-2 gap-1.5 text-[11px] font-semibold text-[#57534E]">
+          <div className="mt-3 grid shrink-0 grid-cols-2 gap-1.5 text-[11px] font-semibold text-[#57534E]">
             <span className="flex items-center gap-1.5">
               <span className="h-3 w-3 rounded border border-[#059669] bg-[#D1FAE5]" />
               Đã chọn
@@ -634,31 +797,71 @@ export const ExamQuestionNavigator = memo(function ExamQuestionNavigator({
             </span>
           </div>
 
-          {/* Active Section Cells */}
-          <div className="mt-4">
-            <div className="mb-2 text-xs font-extrabold text-[#1E293B]">
-              {activeSection ? shortSectionLabel(activeSection, activeSectionIdx) : ''}
+          {/* Active Section Cells (flexes cleanly within viewport without clipping rings) */}
+          <div className="mt-3.5 flex min-h-0 flex-auto flex-col">
+            <div className="mb-1 flex shrink-0 items-center justify-between gap-2">
+              <div className="min-w-0 truncate text-xs font-extrabold text-[#1E293B]">
+                {activeSection ? shortSectionLabel(activeSection, activeSectionIdx) : ''}
+              </div>
+              {isPartialVisibleRange && visibleRangeLabel && (
+                <span className="shrink-0 whitespace-nowrap rounded-full border border-[#D6CEB8] bg-[#FCF9F0] px-2 py-0.5 text-[10px] font-extrabold text-[#57534E] tabular-nums">
+                  {visibleRangeLabel}
+                </span>
+              )}
             </div>
-            <div className="grid max-h-[52vh] grid-cols-5 gap-1.5 overflow-y-auto pr-1">
-              {activeQuestions.map((q, idx) => (
-                <NavigatorQuestionCell
-                  key={q.id}
-                  sectionIdx={activeSectionIdx}
-                  questionIdx={idx}
-                  isCurrent={idx === activeQuestionIdx}
-                  isAnswered={answersMap[q.id] !== undefined && answersMap[q.id] !== null}
-                  isFlagged={Boolean(flaggedMap[q.id])}
-                  sizeClass="h-9"
-                  onSelect={onSelectQuestion}
-                />
-              ))}
+
+            <div className="relative -mx-2 flex min-h-0 flex-auto flex-col">
+              <div
+                aria-hidden="true"
+                className={`pointer-events-none absolute inset-x-0 top-0 z-10 h-4 bg-gradient-to-b from-white via-white/80 to-transparent transition-opacity duration-150 ${
+                  canScrollUp ? 'opacity-100' : 'opacity-0'
+                }`}
+              />
+
+              <div
+                ref={desktopGridScrollRef}
+                onScroll={updateScrollFades}
+                className="relative min-h-0 flex-auto overflow-y-auto overscroll-contain kf-scrollbar-hidden"
+              >
+                <div
+                  className={`grid p-2 ${
+                    isCompactDesktopGrid ? 'grid-cols-6 gap-1.5' : 'grid-cols-5 gap-1.5'
+                  }`}
+                >
+                  {activeQuestions.map((q, idx) => (
+                    <NavigatorQuestionCell
+                      key={q.id}
+                      sectionIdx={activeSectionIdx}
+                      questionIdx={idx}
+                      isCurrent={idx === activeQuestionIdx}
+                      isAnswered={answersMap[q.id] !== undefined && answersMap[q.id] !== null}
+                      isFlagged={Boolean(flaggedMap[q.id])}
+                      isInVisibleRange={
+                        isPartialVisibleRange &&
+                        activeVisibleRange !== null &&
+                        idx >= activeVisibleRange.startIdx &&
+                        idx <= activeVisibleRange.endIdx
+                      }
+                      sizeClass={desktopCellSizeClass}
+                      onSelect={onSelectQuestion}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              <div
+                aria-hidden="true"
+                className={`pointer-events-none absolute inset-x-0 bottom-0 z-10 h-4 bg-gradient-to-t from-white via-white/80 to-transparent transition-opacity duration-150 ${
+                  canScrollDown ? 'opacity-100' : 'opacity-0'
+                }`}
+              />
             </div>
           </div>
 
           <button
             type="button"
             onClick={onOpenSubmit}
-            className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#1E293B] bg-[#1E293B] px-4 py-2.5 text-xs font-extrabold text-white transition-[background-color] duration-150 hover:bg-[#0F172A]"
+            className="mt-2.5 inline-flex w-full shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#1E293B] bg-[#1E293B] px-4 py-2.5 text-xs font-extrabold text-white transition-[background-color] duration-150 hover:bg-[#0F172A]"
           >
             <Send className="h-3.5 w-3.5" />
             <span>
@@ -669,7 +872,7 @@ export const ExamQuestionNavigator = memo(function ExamQuestionNavigator({
 
         {/* Compact Sổ từ card under Question Navigator */}
         {onToggleNotesDrawer && (
-          <div className="mt-3 rounded-2xl border border-[#D6CEB8] bg-white p-3.5">
+          <div className="shrink-0 rounded-2xl border border-[#D6CEB8] bg-white p-3.5">
             <button
               type="button"
               onClick={onToggleNotesDrawer}
@@ -755,14 +958,21 @@ export const ExamQuestionNavigator = memo(function ExamQuestionNavigator({
         </div>
 
         {/* Scrollable Question Matrix */}
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain kf-scrollbar-hidden px-4 py-4 sm:px-5">
           {sections.map((sec, sIdx) => (
             <div key={sec.id}>
-              <div className="mb-2 text-xs font-extrabold text-[#1E293B]">
-                {shortSectionLabel(sec, sIdx)} ({sectionCounts[sIdx]?.answered ?? 0}/
-                {sec.questions.length})
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <div className="min-w-0 truncate text-xs font-extrabold text-[#1E293B]">
+                  {shortSectionLabel(sec, sIdx)} ({sectionCounts[sIdx]?.answered ?? 0}/
+                  {sec.questions.length})
+                </div>
+                {sIdx === activeSectionIdx && isPartialVisibleRange && visibleRangeLabel && (
+                  <span className="shrink-0 whitespace-nowrap rounded-full border border-[#D6CEB8] bg-[#FBF2D5] px-2 py-0.5 text-[10px] font-extrabold text-[#92400E] tabular-nums">
+                    {visibleRangeLabel}
+                  </span>
+                )}
               </div>
-              <div className="grid grid-cols-6 gap-1.5 sm:grid-cols-8 md:grid-cols-10">
+              <div className="grid grid-cols-6 gap-1.5 p-1.5 sm:grid-cols-8 md:grid-cols-10">
                 {sec.questions.map((q, qIdx) => (
                   <NavigatorQuestionCell
                     key={q.id}
@@ -771,7 +981,14 @@ export const ExamQuestionNavigator = memo(function ExamQuestionNavigator({
                     isCurrent={sIdx === activeSectionIdx && qIdx === activeQuestionIdx}
                     isAnswered={answersMap[q.id] !== undefined && answersMap[q.id] !== null}
                     isFlagged={Boolean(flaggedMap[q.id])}
-                    sizeClass="h-10"
+                    isInVisibleRange={
+                      sIdx === activeSectionIdx &&
+                      isPartialVisibleRange &&
+                      activeVisibleRange !== null &&
+                      qIdx >= activeVisibleRange.startIdx &&
+                      qIdx <= activeVisibleRange.endIdx
+                    }
+                    sizeClass="h-10 text-xs"
                     onSelect={handleMobileSelect}
                   />
                 ))}

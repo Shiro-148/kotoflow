@@ -23,7 +23,6 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { AppNavbar } from '@/components/app-navbar';
 import { RequireAuth } from '@/components/auth-provider';
 import { PaginationBar } from '@/components/pagination-bar';
 import { JlptBadge } from '@/components/ui-helpers';
@@ -757,9 +756,7 @@ function CourseTreeContent() {
   const searchTotalPages = Math.max(1, Math.ceil(searchTotal / SEARCH_LIMIT));
 
   return (
-    <div className="min-h-screen overflow-x-clip bg-[#FCF9F0] text-[#1E293B]">
-      <AppNavbar />
-
+    <div className="min-h-[calc(100dvh-4.1rem)] overflow-x-clip bg-[#FCF9F0] text-[#1E293B]">
       <main className="mx-auto w-full max-w-5xl min-w-0 px-4 py-6 sm:px-6 sm:py-8">
         <Link
           href="/courses"

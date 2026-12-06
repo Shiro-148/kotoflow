@@ -3,10 +3,12 @@
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, BookOpen, CheckCircle2, Layers } from 'lucide-react';
-import { AppNavbar } from '@/components/app-navbar';
 import { RequireAuth } from '@/components/auth-provider';
 import { JlptBadge } from '@/components/ui-helpers';
 import { curriculumApi } from '@/lib/api';
+import type { CourseSummaryDto } from '@/lib/types';
+
+const EMPTY_COURSES: CourseSummaryDto[] = [];
 
 const LEVEL_BANNER: Record<string, { bg: string; kanji: string }> = {
   N5: { bg: 'bg-[#FACC15] text-[#1E293B]', kanji: '始' },
@@ -19,12 +21,13 @@ function CoursesContent() {
   const { data: courses, isLoading, error } = useQuery({
     queryKey: ['courses'],
     queryFn: () => curriculumApi.getCourses(),
+    staleTime: 5 * 60_000,
   });
+
+  const courseList = courses ?? EMPTY_COURSES;
 
   return (
     <div className="min-h-screen overflow-x-clip bg-[#FCF9F0] text-[#1E293B]">
-      <AppNavbar />
-
       <main className="mx-auto w-full max-w-6xl min-w-0 px-4 py-6 sm:px-6 sm:py-8">
         <div className="mb-6 flex flex-col justify-between gap-4 sm:mb-8 sm:flex-row sm:items-end">
           <div className="min-w-0">
@@ -62,7 +65,7 @@ function CoursesContent() {
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-5 sm:gap-6 md:grid-cols-2">
-            {(courses ?? []).map((course) => {
+            {courseList.map((course) => {
               const style = LEVEL_BANNER[course.jlptLevel] ?? LEVEL_BANNER.N5;
               const totalLessons = course.lessonCount ?? 0;
               const completed = course.completedLessons ?? 0;

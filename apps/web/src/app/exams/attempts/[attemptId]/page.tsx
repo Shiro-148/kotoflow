@@ -22,7 +22,6 @@ import {
   Sparkles,
   XCircle,
 } from 'lucide-react';
-import { AppNavbar } from '@/components/app-navbar';
 import { RequireAuth } from '@/components/auth-provider';
 import {
   ExamListeningScriptCollapsible,
@@ -491,9 +490,7 @@ function ExamResultContent() {
   );
 
   return (
-    <div className="min-h-screen bg-[#FCF9F0] text-[#1E293B]">
-      <AppNavbar />
-
+    <div className="min-h-[calc(100dvh-4.1rem)] bg-[#FCF9F0] text-[#1E293B]">
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
         {/* Back Breadcrumb */}
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">

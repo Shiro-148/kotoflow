@@ -232,12 +232,14 @@ function ReadingWordLookupPanelInner({
       return res;
     },
     enabled: Boolean(lemma),
+    staleTime: 15 * 60_000,
   });
 
   const kanjiDetailQuery = useQuery({
-    queryKey: ['kanji', selectedKanjiChar],
+    queryKey: ['dictionary', 'kanji', selectedKanjiChar],
     queryFn: () => dictionaryApi.getKanji(selectedKanjiChar as string),
     enabled: Boolean(selectedKanjiChar),
+    staleTime: 15 * 60_000,
   });
 
   const saveSrsMutation = useMutation({

@@ -10,26 +10,30 @@ import {
   useRef,
   useState,
 } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   ArrowLeft,
   Bookmark,
   Check,
-  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Cloud,
   CloudOff,
-  Flag,
   Grid2x2,
   Loader2,
+  Rows3,
   Send,
+  Square,
   Volume2,
   X,
 } from 'lucide-react';
 import { RequireAuth } from '@/components/auth-provider';
-import { ExamPassageBox, ExamPromptText } from '@/components/exam-content';
 import { ExamNotesDrawer, type DrawerFocusRequest } from '@/components/exam-notes-drawer';
+import {
+  ExamQuestionCard,
+  type SharedPassageSource,
+} from '@/components/exam-question-card';
 import { ExamSelectionToolbar } from '@/components/exam-selection-toolbar';
 import {
   ExamCountdownTimer,
@@ -38,6 +42,7 @@ import {
   shortSectionLabel,
   type ExamListeningPlayerController,
 } from '@/components/exam-timer-and-nav';
+import { PaginationBar } from '@/components/pagination-bar';
 import { JlptBadge } from '@/components/ui-helpers';
 import { useExamNotes } from '@/hooks/use-exam-notes';
 import { useTextSelection } from '@/hooks/use-text-selection';
@@ -47,6 +52,12 @@ import type {
   ExamQuestionDto,
   ExamStartResponseDto,
 } from '@/lib/types';
+
+type ExamViewMode = 'single' | 'scroll';
+
+const VIEW_MODE_STORAGE_KEY = 'kotoflow.examViewMode';
+const DEFAULT_SCROLL_PAGE_SIZE = 10;
+const SCROLL_PAGE_SIZE_OPTIONS = [10, 20];
 
 declare module 'react' {
   interface DialogHTMLAttributes<T> {
@@ -58,6 +69,7 @@ function ExamRunnerInner() {
   const params = useParams<{ id: string }>();
   const searchParams = useSearchParams();
   const router = useRouter();
+  const queryClient = useQueryClient();
 
   const examId = params?.id ?? '';
   const requestedMode: ExamMode =
@@ -76,6 +88,17 @@ function ExamRunnerInner() {
     2: 0,
   });
 
+  // View Mode ('single' = Từng câu | 'scroll' = Cuộn đề with smart pagination)
+  const [viewMode, setViewMode] = useState<ExamViewMode>('single');
+  const [scrollPageSize, setScrollPageSize] = useState<number>(DEFAULT_SCROLL_PAGE_SIZE);
+  const [scrollPageBySection, setScrollPageBySection] = useState<Record<number, number>>({
+    0: 1,
+    1: 1,
+    2: 1,
+  });
+  const [justJumpedQuestionId, setJustJumpedQuestionId] = useState<string | null>(null);
+  const [scrollRequestNonce, setScrollRequestNonce] = useState(0);
+
   const [answersMap, setAnswersMap] = useState<Record<string, number | null>>({});
   const [flaggedMap, setFlaggedMap] = useState<Record<string, boolean>>({});
   const [audioPlayedMap, setAudioPlayedMap] = useState<Record<string, number>>({});
@@ -91,10 +114,22 @@ function ExamRunnerInner() {
   const [drawerFocusRequest, setDrawerFocusRequest] = useState<DrawerFocusRequest | null>(null);
   const [headerHeight, setHeaderHeight] = useState(112);
 
-  // Sticky exam header ref for responsive selection toolbar offset
+  // Sticky exam header ref for responsive selection toolbar & scroll-margin offset
   const headerRef = useRef<HTMLElement | null>(null);
-  // Pointer drag start position to distinguish click vs text-drag selection on radio options
-  const optionPointerDownRef = useRef<{ x: number; y: number } | null>(null);
+
+  // Refs for scroll-mode navigation, ScrollSpy suppression, and stable memo callbacks
+  const viewModeRef = useRef<ExamViewMode>(viewMode);
+  const activeSectionIdxRef = useRef<number>(activeSectionIdx);
+  const scrollPageSizeRef = useRef<number>(scrollPageSize);
+  const scrollPageBySectionRef = useRef<Record<number, number>>(scrollPageBySection);
+  const suppressScrollSpyUntilRef = useRef<number>(0);
+  const pendingScrollTargetRef = useRef<{ elementId: string; instant: boolean } | null>(null);
+  const jumpHighlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  viewModeRef.current = viewMode;
+  activeSectionIdxRef.current = activeSectionIdx;
+  scrollPageSizeRef.current = scrollPageSize;
+  scrollPageBySectionRef.current = scrollPageBySection;
 
   // Listening Audio Player isolated controller (timeupdate stays inside ExamListeningPlayer)
   const listeningControllerRef = useRef<ExamListeningPlayerController | null>(null);
@@ -149,13 +184,223 @@ function ExamRunnerInner() {
   const currentQuestion: ExamQuestionDto | null = activeQuestions[activeQuestionIdx] ?? null;
   const currentQuestionLabel = currentQuestion
     ? `P${activeSectionIdx + 1} · Câu ${activeQuestionIdx + 1}`
-    : null;
+    : '';
+
+  // Smart pagination math for Scrollable Exam Mode ('scroll')
+  const scrollTotalPages = Math.max(1, Math.ceil(activeQuestions.length / scrollPageSize));
+  const rawScrollPage = scrollPageBySection[activeSectionIdx] ?? 1;
+  const currentScrollPage = Math.min(Math.max(1, rawScrollPage), scrollTotalPages);
+  const scrollStartIdx =
+    activeQuestions.length > 0 ? (currentScrollPage - 1) * scrollPageSize : 0;
+  const scrollEndIdx =
+    activeQuestions.length > 0
+      ? Math.min(activeQuestions.length - 1, scrollStartIdx + scrollPageSize - 1)
+      : -1;
+
+  const visibleRange = useMemo(
+    () =>
+      viewMode === 'scroll' && activeQuestions.length > 0 && scrollEndIdx >= scrollStartIdx
+        ? { startIdx: scrollStartIdx, endIdx: scrollEndIdx }
+        : null,
+    [viewMode, activeQuestions.length, scrollStartIdx, scrollEndIdx],
+  );
+
+  // Precompute visible scroll page cards with stable sharedPassageSource refs for React.memo
+  const scrollPageItems = useMemo(() => {
+    if (activeQuestions.length === 0 || scrollEndIdx < scrollStartIdx) return [];
+
+    const sliced = activeQuestions.slice(scrollStartIdx, scrollEndIdx + 1);
+    let lastMondaiKey: string | null = null;
+    let lastPassageTrimmed: string | null = null;
+    let lastPassageSource: SharedPassageSource | null = null;
+
+    return sliced.map((question, offset) => {
+      const questionIdx = scrollStartIdx + offset;
+      const questionNumber = questionIdx + 1;
+      const questionLabel = `P${activeSectionIdx + 1} · Câu ${questionNumber}`;
+
+      const mondaiKey = `${(question.mondai ?? '').trim()}||${(question.mondaiInstruction ?? '').trim()}`;
+      const showMondaiBanner = offset === 0 || mondaiKey !== lastMondaiKey;
+      lastMondaiKey = mondaiKey;
+
+      const passageTrimmed = (question.passageText ?? '').trim();
+      let sharedPassageSource: SharedPassageSource | null = null;
+
+      if (passageTrimmed.length > 0) {
+        if (offset > 0 && lastPassageTrimmed === passageTrimmed && lastPassageSource) {
+          sharedPassageSource = lastPassageSource;
+        } else {
+          lastPassageTrimmed = passageTrimmed;
+          lastPassageSource = { questionNumber, questionId: question.id };
+        }
+      } else {
+        lastPassageTrimmed = null;
+        lastPassageSource = null;
+      }
+
+      return {
+        question,
+        questionIdx,
+        questionLabel,
+        showMondaiBanner,
+        sharedPassageSource,
+      };
+    });
+  }, [activeQuestions, activeSectionIdx, scrollStartIdx, scrollEndIdx]);
+
+  const scrollPageAnsweredCount = useMemo(() => {
+    if (viewMode !== 'scroll' || scrollPageItems.length === 0) return 0;
+    let count = 0;
+    for (const item of scrollPageItems) {
+      const val = answersMap[item.question.id];
+      if (val !== undefined && val !== null) count += 1;
+    }
+    return count;
+  }, [viewMode, scrollPageItems, answersMap]);
+
+  const selectionResetKey =
+    viewMode === 'scroll'
+      ? `${activeSectionIdx}-p${currentScrollPage}`
+      : `${activeSectionIdx}-${activeQuestionIdx}`;
 
   const { selection, isFinePointer, pointerInToolbarRef, clearSelection } = useTextSelection({
-    disabled: loading || !currentQuestion,
-    resetKey: `${activeSectionIdx}-${activeQuestionIdx}`,
+    disabled: loading || (viewMode === 'single' ? !currentQuestion : activeQuestions.length === 0),
+    resetKey: selectionResetKey,
     stickyHeaderHeight: headerHeight,
   });
+
+  // Restore saved view mode cleanly after hydration (runs while exam data is loading -> 0 CLS)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const stored = window.localStorage.getItem(VIEW_MODE_STORAGE_KEY);
+      if (stored === 'scroll' || stored === 'single') {
+        setViewMode(stored);
+      }
+    } catch {
+      // ignore storage restrictions
+    }
+  }, []);
+
+  // Clean up jump-highlight timeout on unmount
+  useEffect(() => {
+    return () => {
+      if (jumpHighlightTimerRef.current) {
+        clearTimeout(jumpHighlightTimerRef.current);
+      }
+    };
+  }, []);
+
+  const scrollElementIntoView = useCallback((elementId: string, instant = false) => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    const el = document.getElementById(elementId);
+    if (!el) return;
+    const prefersReducedMotion =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    el.scrollIntoView({
+      behavior: instant || prefersReducedMotion ? 'auto' : 'smooth',
+      block: 'start',
+    });
+  }, []);
+
+  const triggerJumpHighlight = useCallback((questionId: string) => {
+    if (jumpHighlightTimerRef.current) {
+      clearTimeout(jumpHighlightTimerRef.current);
+    }
+    setJustJumpedQuestionId(questionId);
+    jumpHighlightTimerRef.current = setTimeout(() => {
+      setJustJumpedQuestionId((prev) => (prev === questionId ? null : prev));
+      jumpHighlightTimerRef.current = null;
+    }, 1400);
+  }, []);
+
+  // Execute deferred scroll-to-question after page/section/mode commit
+  useEffect(() => {
+    if (viewMode !== 'scroll' || loading) return;
+    const pending = pendingScrollTargetRef.current;
+    if (!pending) return;
+
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => {
+      pendingScrollTargetRef.current = null;
+      const el = document.getElementById(pending.elementId);
+      if (!el) return;
+      raf2 = requestAnimationFrame(() => {
+        scrollElementIntoView(pending.elementId, pending.instant);
+      });
+    });
+
+    return () => {
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
+    };
+  }, [
+    viewMode,
+    loading,
+    activeSectionIdx,
+    currentScrollPage,
+    scrollRequestNonce,
+    scrollElementIntoView,
+  ]);
+
+  // Passive IntersectionObserver ScrollSpy in Scroll Mode
+  useEffect(() => {
+    if (viewMode !== 'scroll' || loading || scrollPageItems.length === 0) return;
+    if (typeof IntersectionObserver === 'undefined') return;
+
+    const visibleMap = new Map<number, number>();
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const idxAttr = (entry.target as HTMLElement).dataset.questionIdx;
+          if (idxAttr === undefined) continue;
+          const qIdx = Number(idxAttr);
+          if (!Number.isFinite(qIdx)) continue;
+          if (entry.isIntersecting) {
+            visibleMap.set(qIdx, entry.intersectionRatio);
+          } else {
+            visibleMap.delete(qIdx);
+          }
+        }
+
+        if (Date.now() < suppressScrollSpyUntilRef.current) return;
+        if (visibleMap.size === 0) return;
+
+        let topmostIdx: number | null = null;
+        for (const qIdx of visibleMap.keys()) {
+          if (topmostIdx === null || qIdx < topmostIdx) {
+            topmostIdx = qIdx;
+          }
+        }
+
+        if (topmostIdx !== null) {
+          const nextIdx = topmostIdx;
+          setQuestionIdxBySection((prev) =>
+            prev[activeSectionIdx] === nextIdx ? prev : { ...prev, [activeSectionIdx]: nextIdx },
+          );
+        }
+      },
+      {
+        rootMargin: '-20% 0px -55% 0px',
+        threshold: [0, 0.1, 0.25, 0.5],
+      },
+    );
+
+    const cards = document.querySelectorAll<HTMLElement>('[data-question-card="true"]');
+    cards.forEach((card) => observer.observe(card));
+
+    return () => {
+      observer.disconnect();
+    };
+  }, [
+    viewMode,
+    loading,
+    activeSectionIdx,
+    currentScrollPage,
+    scrollPageSize,
+    scrollPageItems.length,
+  ]);
 
   // Measure sticky header height dynamically so floating selection toolbar clears wrapped mobile headers
   useEffect(() => {
@@ -199,18 +444,139 @@ function ExamRunnerInner() {
     [],
   );
 
+  const setCurrentQuestionIndex = useCallback(
+    (sectionIndex: number, qIndex: number) => {
+      const targetQuestion = sections[sectionIndex]?.questions[qIndex] ?? null;
+      setActiveSectionIdx(sectionIndex);
+      setQuestionIdxBySection((prev) =>
+        prev[sectionIndex] === qIndex ? prev : { ...prev, [sectionIndex]: qIndex },
+      );
+
+      if (viewModeRef.current === 'scroll') {
+        const pageSize = scrollPageSizeRef.current;
+        const targetPage = Math.floor(qIndex / pageSize) + 1;
+        const prevPage = scrollPageBySectionRef.current[sectionIndex] ?? 1;
+        const isPageOrSectionChange =
+          sectionIndex !== activeSectionIdxRef.current || targetPage !== prevPage;
+
+        setScrollPageBySection((prev) =>
+          prev[sectionIndex] === targetPage ? prev : { ...prev, [sectionIndex]: targetPage },
+        );
+
+        if (targetQuestion) {
+          suppressScrollSpyUntilRef.current = Date.now() + 900;
+          triggerJumpHighlight(targetQuestion.id);
+          pendingScrollTargetRef.current = {
+            elementId: `exam-q-${targetQuestion.id}`,
+            instant: isPageOrSectionChange,
+          };
+          setScrollRequestNonce((n) => n + 1);
+        }
+      }
+    },
+    [sections, triggerJumpHighlight],
+  );
+
   const handleJumpToQuestionById = useCallback(
     (questionId: string) => {
       for (let sIdx = 0; sIdx < sections.length; sIdx += 1) {
         const qIdx = sections[sIdx].questions.findIndex((q) => q.id === questionId);
         if (qIdx >= 0) {
-          setActiveSectionIdx(sIdx);
-          setQuestionIdxBySection((prev) => ({ ...prev, [sIdx]: qIdx }));
+          setCurrentQuestionIndex(sIdx, qIdx);
           return;
         }
       }
     },
-    [sections],
+    [sections, setCurrentQuestionIndex],
+  );
+
+  const handleSelectSection = useCallback((sectionIndex: number) => {
+    if (sectionIndex === activeSectionIdxRef.current) return;
+    setActiveSectionIdx(sectionIndex);
+
+    if (viewModeRef.current === 'scroll') {
+      suppressScrollSpyUntilRef.current = Date.now() + 800;
+      pendingScrollTargetRef.current = {
+        elementId: 'exam-questions-top',
+        instant: true,
+      };
+      setScrollRequestNonce((n) => n + 1);
+    }
+  }, []);
+
+  const handleChangeViewMode = useCallback(
+    (nextMode: ExamViewMode) => {
+      if (nextMode === viewModeRef.current) return;
+
+      try {
+        window.localStorage.setItem(VIEW_MODE_STORAGE_KEY, nextMode);
+      } catch {
+        // ignore storage errors
+      }
+
+      if (nextMode === 'scroll') {
+        const pageSize = scrollPageSizeRef.current;
+        const secIdx = activeSectionIdxRef.current;
+        const targetPage = Math.floor(activeQuestionIdx / pageSize) + 1;
+        const pageFirstIdx = (targetPage - 1) * pageSize;
+
+        setScrollPageBySection((prev) =>
+          prev[secIdx] === targetPage ? prev : { ...prev, [secIdx]: targetPage },
+        );
+        suppressScrollSpyUntilRef.current = Date.now() + 800;
+
+        if (currentQuestion && activeQuestionIdx > pageFirstIdx) {
+          pendingScrollTargetRef.current = {
+            elementId: `exam-q-${currentQuestion.id}`,
+            instant: true,
+          };
+          setScrollRequestNonce((n) => n + 1);
+        } else if (typeof window !== 'undefined' && window.scrollY > 20) {
+          window.scrollTo({ top: 0, behavior: 'auto' });
+        }
+
+        setViewMode('scroll');
+        return;
+      }
+
+      pendingScrollTargetRef.current = null;
+      setViewMode('single');
+      if (typeof window !== 'undefined') {
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      }
+    },
+    [activeQuestionIdx, currentQuestion],
+  );
+
+  const handleScrollPageChange = useCallback((nextPage: number) => {
+    const secIdx = activeSectionIdxRef.current;
+    const pageSize = scrollPageSizeRef.current;
+    suppressScrollSpyUntilRef.current = Date.now() + 800;
+    setScrollPageBySection((prev) =>
+      prev[secIdx] === nextPage ? prev : { ...prev, [secIdx]: nextPage },
+    );
+    const firstQuestionIdx = (nextPage - 1) * pageSize;
+    setQuestionIdxBySection((prev) =>
+      prev[secIdx] === firstQuestionIdx ? prev : { ...prev, [secIdx]: firstQuestionIdx },
+    );
+  }, []);
+
+  const handleScrollPageSizeChange = useCallback(
+    (nextSize: number) => {
+      const secIdx = activeSectionIdxRef.current;
+      const nextPage = Math.floor(activeQuestionIdx / nextSize) + 1;
+      suppressScrollSpyUntilRef.current = Date.now() + 800;
+      setScrollPageSize(nextSize);
+      setScrollPageBySection((prev) => ({
+        ...prev,
+        [secIdx]: nextPage,
+      }));
+      const firstQuestionIdx = (nextPage - 1) * nextSize;
+      setQuestionIdxBySection((prev) =>
+        prev[secIdx] === firstQuestionIdx ? prev : { ...prev, [secIdx]: firstQuestionIdx },
+      );
+    },
+    [activeQuestionIdx],
   );
 
   const handleSaveSingleSrs = useCallback(
@@ -277,6 +643,7 @@ function ExamRunnerInner() {
     startRequestRef.current.promise
       .then((data) => {
         if (cancelled) return;
+        void queryClient.invalidateQueries({ queryKey: ['exams'] });
         setSession(data);
 
         const initialAnswers: Record<string, number | null> = {};
@@ -326,7 +693,7 @@ function ExamRunnerInner() {
     return () => {
       cancelled = true;
     };
-  }, [examId, requestedMode, requestedRestart]);
+  }, [examId, requestedMode, requestedRestart, queryClient]);
 
   // Flush dirty answers to server
   const flushSaveAnswers = useCallback(async () => {
@@ -399,6 +766,7 @@ function ExamRunnerInner() {
         await flushSaveAnswers();
       }
       await examsApi.submitAttempt(attemptId, submitIdempotencyRef.current);
+      void queryClient.invalidateQueries({ queryKey: ['exams'] });
       submitDialogRef.current?.close();
       router.push(`/exams/attempts/${encodeURIComponent(attemptId)}`);
     } catch (err) {
@@ -407,7 +775,7 @@ function ExamRunnerInner() {
       setSubmitError(msg);
       setSubmitting(false);
     }
-  }, [session?.attempt?.id, submitting, flushSaveAnswers, router]);
+  }, [session?.attempt?.id, submitting, flushSaveAnswers, queryClient, router]);
 
   // Auto-submit callback passed to isolated ExamCountdownTimer
   const handleTimeUp = useCallback(() => {
@@ -417,17 +785,18 @@ function ExamRunnerInner() {
     }
   }, [handleConfirmSubmit]);
 
-  const setCurrentQuestionIndex = useCallback((sectionIndex: number, qIndex: number) => {
-    setActiveSectionIdx(sectionIndex);
-    setQuestionIdxBySection((prev) => ({ ...prev, [sectionIndex]: qIndex }));
-  }, []);
-
   const handleSelectOption = useCallback(
-    (questionId: string, optionIndex: number) => {
+    (questionId: string, optionIndex: number, questionIdx: number) => {
       setAnswersMap((prev) => ({ ...prev, [questionId]: optionIndex }));
       dirtyQuestionIdsRef.current.add(questionId);
       setSaveStatus('dirty');
       scheduleDebouncedSave();
+      if (viewModeRef.current === 'scroll') {
+        const secIdx = activeSectionIdxRef.current;
+        setQuestionIdxBySection((prev) =>
+          prev[secIdx] === questionIdx ? prev : { ...prev, [secIdx]: questionIdx },
+        );
+      }
     },
     [scheduleDebouncedSave],
   );
@@ -527,17 +896,59 @@ function ExamRunnerInner() {
     clearSelection(false);
   }, [clearSelection]);
 
-  const optionsList = currentQuestion
-    ? Array.isArray(currentQuestion.optionsJson)
-      ? currentQuestion.optionsJson
-      : currentQuestion.options ?? []
-    : [];
-
-  const questionImageSrc = resolveMediaUrl(currentQuestion?.imageUrl);
   const isFirstOverall = activeSectionIdx === 0 && activeQuestionIdx === 0;
   const isLastOverall =
     activeSectionIdx === sections.length - 1 &&
     activeQuestionIdx >= Math.max(0, activeQuestions.length - 1);
+
+  const singleModeFooter = useMemo(
+    () => (
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-2.5 border-t border-[#EFE8D5] pt-5 pb-[env(safe-area-inset-bottom)]">
+        <button
+          type="button"
+          onClick={handlePrevQuestion}
+          disabled={isFirstOverall}
+          className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#D6CEB8] bg-white px-3.5 py-2.5 text-sm font-bold text-[#1E293B] transition-[border-color,background-color] duration-150 hover:border-[#1E293B] disabled:cursor-not-allowed disabled:opacity-40 sm:flex-none sm:px-4 sm:py-2"
+        >
+          <ChevronLeft className="h-4 w-4 shrink-0" />
+          <span>Câu trước</span>
+        </button>
+
+        {isLastOverall ? (
+          <button
+            type="button"
+            onClick={openSubmitDialog}
+            className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#1E293B] bg-[#FACC15] px-4 py-2.5 text-sm font-extrabold text-[#1E293B] transition-[background-color] duration-150 hover:bg-[#FDE047] sm:flex-none sm:px-5 sm:py-2"
+          >
+            <Send className="h-4 w-4 shrink-0" />
+            <span>Hoàn tất &amp; Nộp bài</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={handleNextQuestion}
+            className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#1E293B] bg-[#1E293B] px-4 py-2.5 text-sm font-extrabold text-white transition-[background-color] duration-150 hover:bg-[#0F172A] sm:flex-none sm:px-5 sm:py-2"
+          >
+            <span className="truncate">
+              {activeQuestionIdx >= activeQuestions.length - 1
+                ? 'Sang Phần tiếp theo'
+                : 'Câu tiếp theo'}
+            </span>
+            <ChevronRight className="h-4 w-4 shrink-0" />
+          </button>
+        )}
+      </div>
+    ),
+    [
+      handlePrevQuestion,
+      isFirstOverall,
+      isLastOverall,
+      openSubmitDialog,
+      handleNextQuestion,
+      activeQuestionIdx,
+      activeQuestions.length,
+    ],
+  );
 
   if (loading) {
     return (
@@ -722,35 +1133,71 @@ function ExamRunnerInner() {
             </div>
           </div>
 
-          {/* 3 Section Tabs */}
-          <div className="mt-2.5 flex min-w-0 max-w-full items-center gap-2 overflow-x-auto pb-0.5 touch-pan-x">
-            {sections.map((sec, idx) => {
-              const active = idx === activeSectionIdx;
-              const counts = sectionCounts[idx] ?? { answered: 0, total: 0, flagged: 0 };
-              return (
-                <button
-                  key={sec.id}
-                  type="button"
-                  onClick={() => setActiveSectionIdx(idx)}
-                  className={`inline-flex min-h-[36px] shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-extrabold transition-[background-color,border-color,color] duration-150 ${
-                    active
-                      ? 'border-[#1E293B] bg-[#FBF2D5] text-[#1E293B]'
-                      : 'border-[#E7E0CC] bg-white text-[#57534E] hover:border-[#D6CEB8] hover:text-[#1E293B]'
-                  }`}
-                >
-                  <span>{shortSectionLabel(sec, idx)}</span>
-                  <span
-                    className={`rounded-full px-1.5 py-0.5 text-[11px] font-extrabold ${
-                      counts.answered === counts.total && counts.total > 0
-                        ? 'bg-[#D1FAE5] text-[#065F46]'
-                        : 'bg-[#FCF9F0] text-[#57534E]'
+          {/* 3 Section Tabs + View Mode Switcher */}
+          <div className="mt-2.5 flex flex-col gap-2 md:flex-row md:items-center md:justify-between md:gap-3">
+            <div className="kf-scrollbar-hidden flex min-w-0 max-w-full flex-1 items-center gap-2 overflow-x-auto pb-0.5 touch-pan-x">
+              {sections.map((sec, idx) => {
+                const active = idx === activeSectionIdx;
+                const counts = sectionCounts[idx] ?? { answered: 0, total: 0, flagged: 0 };
+                return (
+                  <button
+                    key={sec.id}
+                    type="button"
+                    onClick={() => handleSelectSection(idx)}
+                    className={`inline-flex min-h-[36px] shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-extrabold transition-[background-color,border-color,color] duration-150 ${
+                      active
+                        ? 'border-[#1E293B] bg-[#FBF2D5] text-[#1E293B]'
+                        : 'border-[#E7E0CC] bg-white text-[#57534E] hover:border-[#D6CEB8] hover:text-[#1E293B]'
                     }`}
                   >
-                    {counts.answered}/{counts.total}
-                  </span>
-                </button>
-              );
-            })}
+                    <span>{shortSectionLabel(sec, idx)}</span>
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[11px] font-extrabold tabular-nums ${
+                        counts.answered === counts.total && counts.total > 0
+                          ? 'bg-[#D1FAE5] text-[#065F46]'
+                          : 'bg-[#FCF9F0] text-[#57534E]'
+                      }`}
+                    >
+                      {counts.answered}/{counts.total}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Washi & Ink View Mode Segmented Toggle */}
+            <div
+              role="group"
+              aria-label="Chế độ hiển thị đề thi"
+              className="inline-flex shrink-0 self-start items-center gap-1 rounded-xl border border-[#D6CEB8] bg-white p-0.5 md:self-auto"
+            >
+              <button
+                type="button"
+                aria-pressed={viewMode === 'single'}
+                onClick={() => handleChangeViewMode('single')}
+                className={`inline-flex min-h-[32px] items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-extrabold transition-[background-color,color,box-shadow] duration-150 ${
+                  viewMode === 'single'
+                    ? 'bg-[#1E293B] text-white shadow-[1px_1px_0_#FACC15]'
+                    : 'text-[#57534E] hover:bg-[#FBF2D5] hover:text-[#1E293B]'
+                }`}
+              >
+                <Square className="h-3.5 w-3.5 shrink-0" />
+                <span>Từng câu</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={viewMode === 'scroll'}
+                onClick={() => handleChangeViewMode('scroll')}
+                className={`inline-flex min-h-[32px] items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-extrabold transition-[background-color,color,box-shadow] duration-150 ${
+                  viewMode === 'scroll'
+                    ? 'bg-[#1E293B] text-white shadow-[1px_1px_0_#FACC15]'
+                    : 'text-[#57534E] hover:bg-[#FBF2D5] hover:text-[#1E293B]'
+                }`}
+              >
+                <Rows3 className="h-3.5 w-3.5 shrink-0" />
+                <span>Cuộn đề</span>
+              </button>
+            </div>
           </div>
         </div>
       </header>
@@ -772,199 +1219,125 @@ function ExamRunnerInner() {
               onStrictAudioEnded={handleStrictAudioEnded}
             />
 
-            {/* Question Card — Calm & Distraction-Free */}
-            {currentQuestion ? (
-              <article
-                data-question-card="true"
-                data-question-id={currentQuestion.id}
-                data-question-label={currentQuestionLabel ?? undefined}
-                className="min-w-0 rounded-2xl border border-[#D6CEB8] bg-white p-4 sm:p-7"
-              >
-                {/* Mondai Header Strip */}
-                {(currentQuestion.mondai || currentQuestion.mondaiInstruction) && (
-                  <div className="mb-4 min-w-0 rounded-xl border border-[#E7E0CC] bg-[#FCF9F0] px-3.5 py-3 sm:mb-5 sm:px-4">
-                    <div className="flex select-none flex-wrap items-center gap-2">
-                      {currentQuestion.mondai && (
-                        <span className="rounded-md border border-[#1E293B] bg-[#FBF2D5] px-2 py-0.5 text-xs font-extrabold text-[#1E293B]">
-                          {currentQuestion.mondai}
-                        </span>
-                      )}
-                      <span className="min-w-0 break-words text-xs font-bold text-[#57534E]">
-                        {activeSection?.title}
-                      </span>
-                    </div>
-                    {currentQuestion.mondaiInstruction && (
-                      <p
-                        data-exam-selectable="true"
-                        className="mt-1.5 break-words text-sm leading-relaxed text-[#334155]"
-                      >
-                        {currentQuestion.mondaiInstruction}
-                      </p>
-                    )}
-                  </div>
-                )}
-
-                {/* Question Number + Flag Action */}
-                <div className="mb-4 flex select-none flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="inline-flex h-8 items-center rounded-lg border border-[#1E293B] bg-[#1E293B] px-3 text-xs font-extrabold text-white">
-                      Câu {activeQuestionIdx + 1} / {activeQuestions.length}
-                    </span>
-                    <span className="rounded-full border border-[#E7E0CC] bg-[#FCF9F0] px-2.5 py-0.5 text-[11px] font-bold text-[#57534E] uppercase">
-                      {currentQuestion.skillTag}
-                    </span>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => handleToggleFlag(currentQuestion.id)}
-                    className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-extrabold transition-[background-color,border-color,color] duration-150 ${
-                      flaggedMap[currentQuestion.id]
-                        ? 'border-[#D97706] bg-[#FEF3C7] text-[#92400E]'
-                        : 'border-[#D6CEB8] bg-white text-[#57534E] hover:border-[#1E293B] hover:text-[#1E293B]'
-                    }`}
-                  >
-                    <Flag
-                      className={`h-3.5 w-3.5 shrink-0 ${
-                        flaggedMap[currentQuestion.id] ? 'fill-[#D97706] text-[#D97706]' : ''
-                      }`}
-                    />
-                    <span>
-                      {flaggedMap[currentQuestion.id] ? 'Đã đánh dấu xem lại' : 'Đánh dấu xem lại'}
-                    </span>
-                  </button>
-                </div>
-
-                {/* Reading Passage (with Markdown Table & 【...】 support) */}
-                {currentQuestion.passageText && (
-                  <div data-exam-selectable="true" className="mb-5 min-w-0 max-w-full">
-                    <ExamPassageBox passageText={currentQuestion.passageText} />
-                  </div>
-                )}
-
-                {/* Illustration Image if present */}
-                {questionImageSrc && (
-                  <figure className="mb-5 overflow-hidden rounded-2xl border border-[#D6CEB8] bg-[#FFFDF7] p-2.5 text-center sm:p-3">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={questionImageSrc}
-                      alt={`Hình minh họa câu ${activeQuestionIdx + 1}`}
-                      className="mx-auto h-auto max-h-[380px] max-w-full rounded-lg object-contain"
-                    />
-                  </figure>
-                )}
-
-                {/* Prompt Text with 【...】 Underlined Highlight */}
+            {/* Question Workspace — Single-Question Mode OR Paginated Scrollable Mode */}
+            {activeQuestions.length === 0 ? (
+              <div className="rounded-2xl border border-[#D6CEB8] bg-white p-8 text-center text-sm text-[#57534E]">
+                Phần thi này hiện chưa có câu hỏi.
+              </div>
+            ) : viewMode === 'single' ? (
+              currentQuestion && (
+                <ExamQuestionCard
+                  question={currentQuestion}
+                  questionIdx={activeQuestionIdx}
+                  totalInSection={activeQuestions.length}
+                  sectionTitle={activeSection?.title ?? ''}
+                  questionLabel={currentQuestionLabel}
+                  selectedOptionIndex={answersMap[currentQuestion.id]}
+                  isFlagged={Boolean(flaggedMap[currentQuestion.id])}
+                  showMondaiBanner={true}
+                  sharedPassageSource={null}
+                  viewMode="single"
+                  onSelectOption={handleSelectOption}
+                  onToggleFlag={handleToggleFlag}
+                  footer={singleModeFooter}
+                />
+              )
+            ) : (
+              <div className="space-y-4 sm:space-y-5">
+                {/* Calm Compact Scroll Mode Status Strip */}
                 <div
-                  data-exam-selectable="true"
-                  className="mb-5 min-w-0 rounded-xl border border-[#EFE8D5] bg-[#FFFDF7] px-3.5 py-3.5 sm:mb-6 sm:px-4 sm:py-4"
+                  id="exam-questions-top"
+                  style={{ scrollMarginTop: headerHeight + 16 }}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E7E0CC] bg-white px-4 py-3 text-xs"
                 >
-                  <ExamPromptText text={currentQuestion.promptText} />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-extrabold text-[#1E293B] tabular-nums">
+                      Phần {activeSectionIdx + 1} · Câu {scrollStartIdx + 1}–{scrollEndIdx + 1} /{' '}
+                      {activeQuestions.length}
+                    </span>
+                    <span className="rounded-full border border-[#D6CEB8] bg-[#FCF9F0] px-2 py-0.5 text-[11px] font-bold text-[#57534E] tabular-nums">
+                      Đã chọn {scrollPageAnsweredCount}/{scrollPageItems.length} câu trang này
+                    </span>
+                  </div>
+                  {scrollTotalPages > 1 && (
+                    <span className="rounded-lg border border-[#D6CEB8] bg-[#FBF2D5] px-2.5 py-1 text-[11px] font-extrabold text-[#1E293B] tabular-nums">
+                      Trang {currentScrollPage} / {scrollTotalPages}
+                    </span>
+                  )}
                 </div>
 
-                {/* Options List (3 or 4 drag-selectable radio choices) */}
-                <div className="space-y-2.5" role="radiogroup" aria-label="Chọn đáp án">
-                  {optionsList.map((optText, optIdx) => {
-                    const selected = answersMap[currentQuestion.id] === optIdx;
-                    return (
-                      <div
-                        key={optIdx}
-                        role="radio"
-                        aria-checked={selected}
-                        tabIndex={0}
-                        onPointerDown={(e) => {
-                          optionPointerDownRef.current = { x: e.clientX, y: e.clientY };
-                        }}
-                        onClick={(e) => {
-                          const start = optionPointerDownRef.current;
-                          optionPointerDownRef.current = null;
-                          if (
-                            start &&
-                            Math.hypot(e.clientX - start.x, e.clientY - start.y) > 4
-                          ) {
-                            return;
-                          }
-                          const sel = window.getSelection();
-                          if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) {
-                            return;
-                          }
-                          handleSelectOption(currentQuestion.id, optIdx);
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === ' ' || e.key === 'Enter') {
-                            e.preventDefault();
-                            handleSelectOption(currentQuestion.id, optIdx);
-                          }
-                        }}
-                        className={`flex min-h-[52px] w-full min-w-0 cursor-pointer items-start gap-3 rounded-xl border px-3.5 py-3 text-left transition-[background-color,border-color,box-shadow] duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1E293B] sm:px-4 sm:py-3.5 ${
-                          selected
-                            ? 'border-[#1E293B] bg-[#FBF2D5] text-[#1E293B] ring-1 ring-[#1E293B]'
-                            : 'border-[#D6CEB8] bg-white text-[#1E293B] hover:border-[#1E293B]/60 hover:bg-[#FCF9F0]'
-                        }`}
-                      >
-                        <span
-                          className={`mt-0.5 flex h-7 w-7 shrink-0 select-none items-center justify-center rounded-full border text-xs font-extrabold ${
-                            selected
-                              ? 'border-[#1E293B] bg-[#1E293B] text-white'
-                              : 'border-[#CBD5E1] bg-[#FCF9F0] text-[#57534E]'
-                          }`}
-                        >
-                          {optIdx + 1}
-                        </span>
-                        <span
-                          data-exam-selectable="true"
-                          className="min-w-0 flex-1 cursor-text select-text break-words whitespace-pre-line pt-0.5 text-[15px] font-medium leading-relaxed [overflow-wrap:anywhere]"
-                        >
-                          {optText}
-                        </span>
-                        {selected && (
-                          <CheckCircle2 className="mt-1 h-4.5 w-4.5 shrink-0 select-none text-[#059669]" />
-                        )}
-                      </div>
-                    );
-                  })}
+                {/* Stacked Memoized Question Cards */}
+                <div className="space-y-4 sm:space-y-5">
+                  {scrollPageItems.map((item) => (
+                    <ExamQuestionCard
+                      key={item.question.id}
+                      question={item.question}
+                      questionIdx={item.questionIdx}
+                      totalInSection={activeQuestions.length}
+                      sectionTitle={activeSection?.title ?? ''}
+                      questionLabel={item.questionLabel}
+                      selectedOptionIndex={answersMap[item.question.id]}
+                      isFlagged={Boolean(flaggedMap[item.question.id])}
+                      isActiveInScroll={item.questionIdx === activeQuestionIdx}
+                      isJustJumped={justJumpedQuestionId === item.question.id}
+                      showMondaiBanner={item.showMondaiBanner}
+                      sharedPassageSource={item.sharedPassageSource}
+                      scrollMarginTop={headerHeight + 16}
+                      viewMode="scroll"
+                      onSelectOption={handleSelectOption}
+                      onToggleFlag={handleToggleFlag}
+                    />
+                  ))}
                 </div>
 
-                {/* Prev / Next Navigation Footer */}
-                <div className="mt-6 flex flex-wrap items-center justify-between gap-2.5 border-t border-[#EFE8D5] pt-5 pb-[env(safe-area-inset-bottom)]">
-                  <button
-                    type="button"
-                    onClick={handlePrevQuestion}
-                    disabled={isFirstOverall}
-                    className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#D6CEB8] bg-white px-3.5 py-2.5 text-sm font-bold text-[#1E293B] hover:border-[#1E293B] disabled:cursor-not-allowed disabled:opacity-40 sm:flex-none sm:px-4 sm:py-2"
-                  >
-                    <ChevronLeft className="h-4 w-4 shrink-0" />
-                    <span>Câu trước</span>
-                  </button>
+                {/* Smart Pagination Bar (auto-hides on sections <= 10 questions) */}
+                <PaginationBar
+                  currentPage={currentScrollPage}
+                  totalPages={scrollTotalPages}
+                  totalItems={activeQuestions.length}
+                  pageSize={scrollPageSize}
+                  pageSizeOptions={SCROLL_PAGE_SIZE_OPTIONS}
+                  itemLabel="câu hỏi"
+                  scrollTargetId="exam-questions-top"
+                  onPageChange={handleScrollPageChange}
+                  onPageSizeChange={handleScrollPageSizeChange}
+                />
 
-                  {isLastOverall ? (
+                {/* Section Transition / Submit Bar */}
+                <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-[#D6CEB8] bg-white px-4 py-3.5 sm:px-5">
+                  {activeSectionIdx > 0 ? (
                     <button
                       type="button"
-                      onClick={openSubmitDialog}
-                      className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#1E293B] bg-[#FACC15] px-4 py-2.5 text-sm font-extrabold text-[#1E293B] hover:bg-[#FDE047] sm:flex-none sm:px-5 sm:py-2"
+                      onClick={() => handleSelectSection(activeSectionIdx - 1)}
+                      className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#D6CEB8] bg-white px-3.5 py-2 text-sm font-bold text-[#1E293B] transition-[border-color,background-color] duration-150 hover:border-[#1E293B] hover:bg-[#FCF9F0] sm:flex-none sm:px-4"
                     >
-                      <Send className="h-4 w-4 shrink-0" />
-                      <span>Hoàn tất &amp; Nộp bài</span>
+                      <ChevronLeft className="h-4 w-4 shrink-0" />
+                      <span>Phần trước</span>
+                    </button>
+                  ) : (
+                    <div className="hidden sm:block" />
+                  )}
+
+                  {activeSectionIdx < sections.length - 1 ? (
+                    <button
+                      type="button"
+                      onClick={() => handleSelectSection(activeSectionIdx + 1)}
+                      className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#1E293B] bg-[#1E293B] px-4 py-2 text-sm font-extrabold text-white transition-[background-color] duration-150 hover:bg-[#0F172A] sm:flex-none sm:px-5"
+                    >
+                      <span>Sang Phần tiếp theo</span>
+                      <ChevronRight className="h-4 w-4 shrink-0" />
                     </button>
                   ) : (
                     <button
                       type="button"
-                      onClick={handleNextQuestion}
-                      className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#1E293B] bg-[#1E293B] px-4 py-2.5 text-sm font-extrabold text-white hover:bg-[#0F172A] sm:flex-none sm:px-5 sm:py-2"
+                      onClick={openSubmitDialog}
+                      className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#1E293B] bg-[#FACC15] px-4 py-2 text-sm font-extrabold text-[#1E293B] transition-[background-color] duration-150 hover:bg-[#FDE047] sm:flex-none sm:px-5"
                     >
-                      <span className="truncate">
-                        {activeQuestionIdx >= activeQuestions.length - 1
-                          ? 'Sang Phần tiếp theo'
-                          : 'Câu tiếp theo'}
-                      </span>
-                      <ChevronRight className="h-4 w-4 shrink-0" />
+                      <Send className="h-4 w-4 shrink-0" />
+                      <span>Hoàn tất &amp; Nộp bài</span>
                     </button>
                   )}
                 </div>
-              </article>
-            ) : (
-              <div className="rounded-2xl border border-[#D6CEB8] bg-white p-8 text-center text-sm text-[#57534E]">
-                Phần thi này hiện chưa có câu hỏi.
               </div>
             )}
           </div>
@@ -986,6 +1359,9 @@ function ExamRunnerInner() {
             notesCount={examNotes.notes.length}
             isStrictMode={isStrictMode}
             onToggleNotesDrawer={handleToggleNotesDrawer}
+            viewMode={viewMode}
+            visibleRange={visibleRange}
+            stickyTopOffset={headerHeight + 16}
           />
         </div>
       </main>
@@ -1006,6 +1382,8 @@ function ExamRunnerInner() {
         onOpenSubmit={openSubmitDialog}
         mobileOpen={mobileNavOpen}
         onCloseMobile={handleCloseMobileNav}
+        viewMode={viewMode}
+        visibleRange={visibleRange}
       />
 
       {/* Floating Selection Toolbar (Strict = Zero Spoilers, Practice = Full Assist) */}

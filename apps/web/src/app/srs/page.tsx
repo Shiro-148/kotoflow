@@ -1,5 +1,6 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -11,6 +12,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type MutableRefObject,
 } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -33,22 +35,85 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { AppNavbar } from '@/components/app-navbar';
 import { RequireAuth } from '@/components/auth-provider';
 import { PaginationBar } from '@/components/pagination-bar';
-import { SrsCardList, type DeckCardFilter } from '@/components/srs/srs-card-list';
-import {
-  SrsBulkMoveBar,
-  SrsDeckDialogs,
-  type SrsDeckDialogsHandle,
-  type SrsNoticePayload,
+import type { DeckCardFilter } from '@/components/srs/srs-card-list';
+import type {
+  SrsDeckDialogsHandle,
+  SrsNoticePayload,
 } from '@/components/srs/srs-deck-dialogs';
 import { formatSrsStateLabel } from '@/components/ui-helpers';
 import { useImeGuard } from '@/hooks/use-ime-guard';
 import { ApiError, srsApi } from '@/lib/api';
-import type { SrsCardDto, SrsDeckDto } from '@/lib/types';
+import type { SrsCardDto, SrsDeckDto, SrsForecastDay } from '@/lib/types';
 
 const DECK_PAGE_SIZE_OPTIONS = [12, 24];
+const EMPTY_DECKS: SrsDeckDto[] = [];
+const EMPTY_CARDS: SrsCardDto[] = [];
+const EMPTY_FORECAST: SrsForecastDay[] = [];
+
+type PendingDialogAction =
+  | { type: 'createDeck' }
+  | { type: 'renameDeck'; deck: SrsDeckDto }
+  | { type: 'deleteDeck'; deck: SrsDeckDto }
+  | { type: 'createCard'; presetDeckId?: string }
+  | { type: 'editCard'; card: SrsCardDto };
+
+interface LazySrsDeckDialogsProps {
+  dialogsRef: MutableRefObject<SrsDeckDialogsHandle | null>;
+  onReady: () => void;
+  decks: SrsDeckDto[];
+  selectedDeckId: string;
+  defaultDeckId: string;
+  onNotice: (notice: SrsNoticePayload) => void;
+  onNavigateToDeck: (deckId: string) => void;
+}
+
+const DynamicSrsCardList = dynamic(
+  () => import('@/components/srs/srs-card-list').then((m) => m.SrsCardList),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="space-y-2.5 p-4 sm:p-5">
+        {[1, 2, 3, 4].map((i) => (
+          <div key={i} className="h-16 animate-pulse rounded-xl bg-[#FCF9F0]" />
+        ))}
+      </div>
+    ),
+  },
+);
+
+const LazySrsDeckDialogs = dynamic<LazySrsDeckDialogsProps>(
+  () =>
+    import('@/components/srs/srs-deck-dialogs').then((mod) => {
+      const Inner = mod.SrsDeckDialogs;
+      function SrsDeckDialogsBridge({
+        dialogsRef,
+        onReady,
+        ...props
+      }: LazySrsDeckDialogsProps) {
+        const readyCalledRef = useRef(false);
+        const handleRef = useCallback(
+          (instance: SrsDeckDialogsHandle | null) => {
+            dialogsRef.current = instance;
+            if (instance && !readyCalledRef.current) {
+              readyCalledRef.current = true;
+              onReady();
+            }
+          },
+          [dialogsRef, onReady],
+        );
+        return <Inner ref={handleRef} {...props} />;
+      }
+      return SrsDeckDialogsBridge;
+    }),
+  { ssr: false },
+);
+
+const DynamicSrsBulkMoveBar = dynamic(
+  () => import('@/components/srs/srs-deck-dialogs').then((m) => m.SrsBulkMoveBar),
+  { ssr: false },
+);
 
 type DeckCategoryTab = 'all' | 'mine' | 'exam' | 'lesson' | 'other';
 
@@ -216,7 +281,7 @@ const DeckGridCard = memo(function DeckGridCard({
   const leechCount = deck.leechCount ?? 0;
 
   return (
-    <article className="kf-card kf-shadow kf-cv-card kf-card-interactive flex min-w-0 flex-col justify-between gap-4 bg-white p-4 sm:p-5">
+    <article className="kf-card kf-shadow kf-card-interactive flex min-w-0 flex-col justify-between gap-4 bg-white p-4 sm:p-5">
       <div className="min-w-0 space-y-3">
         {/* Card Header: Category Badge + Subtle Rename/Delete Icon Buttons */}
         <div className="flex items-start justify-between gap-2">
@@ -417,6 +482,8 @@ function SrsDashboardContent() {
   const queryClient = useQueryClient();
   const { imeProps } = useImeGuard();
   const dialogsRef = useRef<SrsDeckDialogsHandle | null>(null);
+  const pendingDialogActionRef = useRef<PendingDialogAction | null>(null);
+  const [hasOpenedAnyDialog, setHasOpenedAnyDialog] = useState(false);
 
   // Navigation & Notice state
   const [selectedDeckId, setSelectedDeckId] = useState<string>(urlDeckId);
@@ -433,6 +500,7 @@ function SrsDashboardContent() {
   const deferredGlobalSearchText = useDeferredValue(globalSearchText);
   const [globalLeechOnly, setGlobalLeechOnly] = useState(false);
   const [showAnalytics, setShowAnalytics] = useState(false);
+  const [hasExpandedAnalytics, setHasExpandedAnalytics] = useState(false);
 
   // View 2 (Inside Deck) state
   const [deckCardFilter, setDeckCardFilter] = useState<DeckCardFilter>('all');
@@ -448,14 +516,14 @@ function SrsDashboardContent() {
 
   // Sync selectedDeckId when URL search param changes (deep link / browser back-forward)
   useEffect(() => {
-    setSelectedDeckId(urlDeckId);
-    setSelectedCardIds([]);
+    setSelectedDeckId((prev) => (prev === urlDeckId ? prev : urlDeckId));
+    setSelectedCardIds((prev) => (prev.length === 0 ? prev : []));
   }, [urlDeckId]);
 
   const navigateToDeck = useCallback(
     (deckId: string) => {
       setSelectedDeckId(deckId);
-      setSelectedCardIds([]);
+      setSelectedCardIds((prev) => (prev.length === 0 ? prev : []));
       setDeckCardFilter('all');
       setDeckCardSearch('');
       setSelectedTag('');
@@ -471,15 +539,17 @@ function SrsDashboardContent() {
     [pathname, router],
   );
 
-  // Queries
-  const decksQuery = useQuery({
-    queryKey: ['srs', 'decks'],
-    queryFn: () => srsApi.getDecks(),
-  });
-
+  // Single unified stats+decks query (GET /srs/stats already returns listDecks(userId))
   const statsQuery = useQuery({
     queryKey: ['srs', 'stats'],
-    queryFn: () => srsApi.getStats(),
+    queryFn: async () => {
+      const data = await srsApi.getStats();
+      if (data.decks) {
+        queryClient.setQueryData(['srs', 'decks'], data.decks);
+      }
+      return data;
+    },
+    staleTime: 2 * 60_000,
   });
 
   // View 2 Cards Query: ONLY fetches cards for the active deck (preserves limit: 100!)
@@ -525,10 +595,9 @@ function SrsDashboardContent() {
   });
 
   // Derived data
-  const decks = useMemo<SrsDeckDto[]>(
-    () => decksQuery.data ?? statsQuery.data?.decks ?? [],
-    [decksQuery.data, statsQuery.data?.decks],
-  );
+  const cachedDecks = queryClient.getQueryData<SrsDeckDto[]>(['srs', 'decks']);
+  const decks = statsQuery.data?.decks ?? cachedDecks ?? EMPTY_DECKS;
+  const isDecksLoading = statsQuery.isLoading && !cachedDecks;
 
   const deckById = useMemo(() => {
     const map = new Map<string, SrsDeckDto>();
@@ -583,8 +652,14 @@ function SrsDashboardContent() {
       review: 0,
       relearning: 0,
     };
-  const forecast = stats?.forecast7Days ?? stats?.forecast ?? [];
-  const maxForecast = Math.max(1, ...forecast.map((d) => d.dueCount ?? d.count ?? 0));
+  const forecast = stats?.forecast7Days ?? stats?.forecast ?? EMPTY_FORECAST;
+  const maxForecast = useMemo(
+    () =>
+      hasExpandedAnalytics
+        ? Math.max(1, ...forecast.map((d) => d.dueCount ?? d.count ?? 0))
+        : 1,
+    [hasExpandedAnalytics, forecast],
+  );
 
   const categoryCounts = useMemo(() => {
     const counts: Record<DeckCategoryTab, number> = {
@@ -636,7 +711,7 @@ function SrsDashboardContent() {
   }, []);
 
   const displayedDeckCards = useMemo(() => {
-    const raw = deckCardsQuery.data?.cards ?? [];
+    const raw = deckCardsQuery.data?.cards ?? EMPTY_CARDS;
     const nowMs = Date.now();
     return raw.filter((card) => {
       if (selectedDeckId && card.deckId !== selectedDeckId) return false;
@@ -761,25 +836,70 @@ function SrsDashboardContent() {
     setNotice(payload);
   }, []);
 
+  const dispatchDialogAction = useCallback((action: PendingDialogAction) => {
+    const handle = dialogsRef.current;
+    if (handle) {
+      switch (action.type) {
+        case 'createDeck':
+          handle.openCreateDeck();
+          break;
+        case 'renameDeck':
+          handle.openRenameDeck(action.deck);
+          break;
+        case 'deleteDeck':
+          handle.openDeleteDeck(action.deck);
+          break;
+        case 'createCard':
+          handle.openCreateCard(action.presetDeckId);
+          break;
+        case 'editCard':
+          handle.openEditCard(action.card);
+          break;
+      }
+      return;
+    }
+    pendingDialogActionRef.current = action;
+    setHasOpenedAnyDialog(true);
+  }, []);
+
+  const handleDialogsReady = useCallback(() => {
+    const pending = pendingDialogActionRef.current;
+    if (!pending) return;
+    pendingDialogActionRef.current = null;
+    dispatchDialogAction(pending);
+  }, [dispatchDialogAction]);
+
   const openCreateDeckModal = useCallback(() => {
-    dialogsRef.current?.openCreateDeck();
-  }, []);
+    dispatchDialogAction({ type: 'createDeck' });
+  }, [dispatchDialogAction]);
 
-  const openRenameDeckModal = useCallback((deck: SrsDeckDto) => {
-    dialogsRef.current?.openRenameDeck(deck);
-  }, []);
+  const openRenameDeckModal = useCallback(
+    (deck: SrsDeckDto) => {
+      dispatchDialogAction({ type: 'renameDeck', deck });
+    },
+    [dispatchDialogAction],
+  );
 
-  const openDeleteDeckModal = useCallback((deck: SrsDeckDto) => {
-    dialogsRef.current?.openDeleteDeck(deck);
-  }, []);
+  const openDeleteDeckModal = useCallback(
+    (deck: SrsDeckDto) => {
+      dispatchDialogAction({ type: 'deleteDeck', deck });
+    },
+    [dispatchDialogAction],
+  );
 
-  const openCreateCardModal = useCallback((presetDeckId?: string) => {
-    dialogsRef.current?.openCreateCard(presetDeckId);
-  }, []);
+  const openCreateCardModal = useCallback(
+    (presetDeckId?: string) => {
+      dispatchDialogAction({ type: 'createCard', presetDeckId });
+    },
+    [dispatchDialogAction],
+  );
 
-  const openEditCardModal = useCallback((card: SrsCardDto) => {
-    dialogsRef.current?.openEditCard(card);
-  }, []);
+  const openEditCardModal = useCallback(
+    (card: SrsCardDto) => {
+      dispatchDialogAction({ type: 'editCard', card });
+    },
+    [dispatchDialogAction],
+  );
 
   const handleJumpFromGlobalSearch = useCallback(
     (deckId: string) => {
@@ -843,7 +963,7 @@ function SrsDashboardContent() {
   }, []);
 
   const handleClearSelection = useCallback(() => {
-    setSelectedCardIds([]);
+    setSelectedCardIds((prev) => (prev.length === 0 ? prev : []));
   }, []);
 
   const handleMoveCards = useCallback(() => {
@@ -854,10 +974,10 @@ function SrsDashboardContent() {
     });
   }, [effectiveBulkTargetDeckId, effectiveSelectedCardIds, moveCardsMutation]);
 
+  const globalCards = globalCardsQuery.data?.cards ?? EMPTY_CARDS;
+
   return (
     <div className="min-h-screen overflow-x-clip bg-[#FCF9F0] text-[#1E293B]">
-      <AppNavbar dueCountOverride={globalDueNow} />
-
       <main
         className={`mx-auto w-full max-w-6xl min-w-0 px-4 py-6 sm:px-6 sm:py-8 ${
           effectiveSelectedCardIds.length > 0 ? 'pb-44 sm:pb-28' : ''
@@ -1145,13 +1265,13 @@ function SrsDashboardContent() {
                       <p className="py-4 text-center text-xs font-semibold text-[#57534E]">
                         Đang tìm kiếm thẻ trên tất cả bộ thẻ...
                       </p>
-                    ) : (globalCardsQuery.data?.cards ?? []).length === 0 ? (
+                    ) : globalCards.length === 0 ? (
                       <p className="py-4 text-center text-xs font-semibold text-[#57534E]">
                         Không tìm thấy thẻ nào khớp điều kiện tìm kiếm.
                       </p>
                     ) : (
                       <div className="max-h-96 space-y-2 overflow-y-auto pr-1">
-                        {(globalCardsQuery.data?.cards ?? []).map((card) => (
+                        {globalCards.map((card) => (
                           <GlobalSearchCardRow
                             key={card.id}
                             card={card}
@@ -1175,12 +1295,12 @@ function SrsDashboardContent() {
               aria-label="Danh sách Bộ thẻ"
               className="min-w-0 scroll-mt-24"
             >
-              {decksQuery.isLoading ? (
+              {isDecksLoading ? (
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   {[1, 2, 3].map((i) => (
                     <div
                       key={i}
-                      className="h-64 animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white p-5"
+                      className="h-[260px] animate-pulse rounded-2xl border-[1.5px] border-[#1E293B]/20 bg-white p-5"
                     />
                   ))}
                 </div>
@@ -1255,7 +1375,13 @@ function SrsDashboardContent() {
             <section className="mt-8 min-w-0">
               <button
                 type="button"
-                onClick={() => setShowAnalytics((v) => !v)}
+                onClick={() => {
+                  setShowAnalytics((v) => {
+                    const next = !v;
+                    if (next) setHasExpandedAnalytics(true);
+                    return next;
+                  });
+                }}
                 aria-expanded={showAnalytics}
                 className="flex min-h-[48px] w-full flex-wrap items-center justify-between gap-2 rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FBF2D5]/70 px-4 py-3.5 text-left transition-[background-color] duration-150 hover:bg-[#FBF2D5] sm:px-5"
               >
@@ -1275,115 +1401,117 @@ function SrsDashboardContent() {
 
               <div className="kf-accordion" data-open={showAnalytics ? 'true' : 'false'}>
                 <div className="kf-accordion-inner">
-                  <div className="grid grid-cols-1 gap-4 pt-4 pb-1 sm:gap-6 lg:grid-cols-[1fr_1.35fr]">
-                    {/* State Breakdown */}
-                    <div className="kf-card kf-shadow min-w-0 p-4 sm:p-6">
-                      <h2 className="text-base font-extrabold text-[#1E293B]">
-                        Phân bổ trạng thái FSRS-5
-                      </h2>
-                      <div className="mt-4 space-y-3">
-                        {[
-                          {
-                            label: 'New (Thẻ mới)',
-                            value: stateBreakdown.new,
-                            color: 'bg-[#38BDF8]',
-                          },
-                          {
-                            label: 'Learning (Đang học)',
-                            value: stateBreakdown.learning,
-                            color: 'bg-[#FACC15]',
-                          },
-                          {
-                            label: 'Review (Ôn tập định kỳ)',
-                            value: stateBreakdown.review,
-                            color: 'bg-[#059669]',
-                          },
-                          {
-                            label: 'Relearning (Học lại)',
-                            value: stateBreakdown.relearning,
-                            color: 'bg-[#FB7185]',
-                          },
-                          {
-                            label: 'Leech (Hay quên)',
-                            value: totalLeechesGlobal,
-                            color: 'bg-[#DC2626]',
-                          },
-                        ].map((row) => {
-                          const total = Math.max(1, totalCardsGlobal);
-                          const pct = Math.min(100, Math.round((row.value / total) * 100));
-                          const scaleX = row.value > 0 ? Math.max(0.06, pct / 100) : 0;
-                          return (
-                            <div key={row.label}>
-                              <div className="mb-1 flex justify-between gap-2 text-xs font-bold">
-                                <span className="text-[#1E293B]">{row.label}</span>
-                                <span className="shrink-0 text-[#57534E]">{row.value} thẻ</span>
-                              </div>
-                              <div className="h-2.5 w-full overflow-hidden rounded-full border border-[#1E293B] bg-[#FCF9F0]">
-                                <div
-                                  className={`h-full w-full origin-left transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${row.color}`}
-                                  style={{ transform: `scaleX(${scaleX})` }}
-                                />
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {/* 7-Day Forecast Bar Chart */}
-                    <div className="kf-card kf-shadow min-w-0 p-4 sm:p-6">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <h2 className="flex items-center gap-2 text-base font-extrabold text-[#1E293B]">
-                          <BarChart3 className="h-4.5 w-4.5 shrink-0 text-[#0369A1]" />
-                          <span>Dự báo khối lượng ôn tập 7 ngày tới</span>
+                  {hasExpandedAnalytics && (
+                    <div className="grid grid-cols-1 gap-4 pt-4 pb-1 sm:gap-6 lg:grid-cols-[1fr_1.35fr]">
+                      {/* State Breakdown */}
+                      <div className="kf-card kf-shadow min-w-0 p-4 sm:p-6">
+                        <h2 className="text-base font-extrabold text-[#1E293B]">
+                          Phân bổ trạng thái FSRS-5
                         </h2>
-                        <span className="text-xs font-bold text-[#57534E]">Fuzzing ±5%</span>
+                        <div className="mt-4 space-y-3">
+                          {[
+                            {
+                              label: 'New (Thẻ mới)',
+                              value: stateBreakdown.new,
+                              color: 'bg-[#38BDF8]',
+                            },
+                            {
+                              label: 'Learning (Đang học)',
+                              value: stateBreakdown.learning,
+                              color: 'bg-[#FACC15]',
+                            },
+                            {
+                              label: 'Review (Ôn tập định kỳ)',
+                              value: stateBreakdown.review,
+                              color: 'bg-[#059669]',
+                            },
+                            {
+                              label: 'Relearning (Học lại)',
+                              value: stateBreakdown.relearning,
+                              color: 'bg-[#FB7185]',
+                            },
+                            {
+                              label: 'Leech (Hay quên)',
+                              value: totalLeechesGlobal,
+                              color: 'bg-[#DC2626]',
+                            },
+                          ].map((row) => {
+                            const total = Math.max(1, totalCardsGlobal);
+                            const pct = Math.min(100, Math.round((row.value / total) * 100));
+                            const scaleX = row.value > 0 ? Math.max(0.06, pct / 100) : 0;
+                            return (
+                              <div key={row.label}>
+                                <div className="mb-1 flex justify-between gap-2 text-xs font-bold">
+                                  <span className="text-[#1E293B]">{row.label}</span>
+                                  <span className="shrink-0 text-[#57534E]">{row.value} thẻ</span>
+                                </div>
+                                <div className="h-2.5 w-full overflow-hidden rounded-full border border-[#1E293B] bg-[#FCF9F0]">
+                                  <div
+                                    className={`h-full w-full origin-left transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${row.color}`}
+                                    style={{ transform: `scaleX(${scaleX})` }}
+                                  />
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
                       </div>
 
-                      {forecast.length === 0 ? (
-                        <div className="mt-8 text-center text-sm text-[#57534E]">
-                          Chưa có lịch dự báo 7 ngày tới. Hãy ôn vài thẻ để kích hoạt lịch FSRS-5!
+                      {/* 7-Day Forecast Bar Chart */}
+                      <div className="kf-card kf-shadow min-w-0 p-4 sm:p-6">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <h2 className="flex items-center gap-2 text-base font-extrabold text-[#1E293B]">
+                            <BarChart3 className="h-4.5 w-4.5 shrink-0 text-[#0369A1]" />
+                            <span>Dự báo khối lượng ôn tập 7 ngày tới</span>
+                          </h2>
+                          <span className="text-xs font-bold text-[#57534E]">Fuzzing ±5%</span>
                         </div>
-                      ) : (
-                        <div className="mt-6 overflow-x-auto pb-1">
-                          <div className="flex h-44 min-w-[280px] items-end justify-between gap-1.5 pt-4 sm:gap-2.5">
-                            {forecast.slice(0, 7).map((day, idx) => {
-                              const val = day.dueCount ?? day.count ?? 0;
-                              const scaleY = val > 0 ? Math.max(0.12, val / maxForecast) : 0.04;
-                              const shortLabel =
-                                day.label ||
-                                (idx === 0
-                                  ? 'Hôm nay'
-                                  : day.date
-                                    ? day.date.slice(5)
-                                    : `N+${idx}`);
-                              return (
-                                <div
-                                  key={day.date || idx}
-                                  className="flex min-w-0 flex-1 flex-col items-center gap-1.5"
-                                >
-                                  <span className="text-xs font-extrabold text-[#1E293B]">
-                                    {val}
-                                  </span>
-                                  <div className="flex h-32 w-full items-end rounded-t-lg border border-dashed border-[#E7E0CC] bg-[#FCF9F0] p-1">
-                                    <div
-                                      className={`h-full w-full origin-bottom rounded-md border-[1.5px] border-[#1E293B] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
-                                        idx === 0 ? 'bg-[#FACC15]' : 'bg-[#38BDF8]'
-                                      }`}
-                                      style={{ transform: `scaleY(${scaleY})` }}
-                                    />
-                                  </div>
-                                  <span className="whitespace-nowrap text-[10px] font-bold text-[#57534E] sm:text-[11px]">
-                                    {shortLabel}
-                                  </span>
-                                </div>
-                              );
-                            })}
+
+                        {forecast.length === 0 ? (
+                          <div className="mt-8 text-center text-sm text-[#57534E]">
+                            Chưa có lịch dự báo 7 ngày tới. Hãy ôn vài thẻ để kích hoạt lịch FSRS-5!
                           </div>
-                        </div>
-                      )}
+                        ) : (
+                          <div className="mt-6 overflow-x-auto pb-1">
+                            <div className="flex h-44 min-w-[280px] items-end justify-between gap-1.5 pt-4 sm:gap-2.5">
+                              {forecast.slice(0, 7).map((day, idx) => {
+                                const val = day.dueCount ?? day.count ?? 0;
+                                const scaleY = val > 0 ? Math.max(0.12, val / maxForecast) : 0.04;
+                                const shortLabel =
+                                  day.label ||
+                                  (idx === 0
+                                    ? 'Hôm nay'
+                                    : day.date
+                                      ? day.date.slice(5)
+                                      : `N+${idx}`);
+                                return (
+                                  <div
+                                    key={day.date || idx}
+                                    className="flex min-w-0 flex-1 flex-col items-center gap-1.5"
+                                  >
+                                    <span className="text-xs font-extrabold text-[#1E293B]">
+                                      {val}
+                                    </span>
+                                    <div className="flex h-32 w-full items-end rounded-t-lg border border-dashed border-[#E7E0CC] bg-[#FCF9F0] p-1">
+                                      <div
+                                        className={`h-full w-full origin-bottom rounded-md border-[1.5px] border-[#1E293B] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+                                          idx === 0 ? 'bg-[#FACC15]' : 'bg-[#38BDF8]'
+                                        }`}
+                                        style={{ transform: `scaleY(${scaleY})` }}
+                                      />
+                                    </div>
+                                    <span className="whitespace-nowrap text-[10px] font-bold text-[#57534E] sm:text-[11px]">
+                                      {shortLabel}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </div>
               </div>
             </section>
@@ -1405,7 +1533,7 @@ function SrsDashboardContent() {
               </button>
             </div>
 
-            {decksQuery.isLoading ? (
+            {isDecksLoading ? (
               <div className="kf-card kf-shadow mb-6 h-44 animate-pulse bg-[#FBF2D5]/70 p-6" />
             ) : !activeDeck ? (
               <section className="kf-card kf-shadow bg-white p-6 text-center sm:p-8">
@@ -1624,8 +1752,8 @@ function SrsDashboardContent() {
                     )}
                   </div>
 
-                  {/* Memoized Mobile + Desktop Card List with .kf-cv-row */}
-                  <SrsCardList
+                  {/* Lazy-loaded Memoized Mobile + Desktop Card List with .kf-cv-row */}
+                  <DynamicSrsCardList
                     cards={displayedDeckCards}
                     isLoading={deckCardsQuery.isLoading}
                     activeDeckId={activeDeck.id}
@@ -1648,32 +1776,78 @@ function SrsDashboardContent() {
                   />
                 </section>
 
-                {/* Floating Bulk Move Bar (appears when 1+ cards selected) */}
-                <SrsBulkMoveBar
-                  selectedCardIds={effectiveSelectedCardIds}
-                  otherDecks={otherDecks}
-                  targetDeckId={effectiveBulkTargetDeckId}
-                  isMoving={moveCardsMutation.isPending}
-                  onTargetDeckChange={setBulkTargetDeckId}
-                  onClearSelection={handleClearSelection}
-                  onMoveCards={handleMoveCards}
-                  onOpenCreateDeck={openCreateDeckModal}
-                />
+                {/* Lazy-loaded Floating Bulk Move Bar (only mounted when 1+ cards selected) */}
+                {effectiveSelectedCardIds.length > 0 && (
+                  <DynamicSrsBulkMoveBar
+                    selectedCardIds={effectiveSelectedCardIds}
+                    otherDecks={otherDecks}
+                    targetDeckId={effectiveBulkTargetDeckId}
+                    isMoving={moveCardsMutation.isPending}
+                    onTargetDeckChange={setBulkTargetDeckId}
+                    onClearSelection={handleClearSelection}
+                    onMoveCards={handleMoveCards}
+                    onOpenCreateDeck={openCreateDeckModal}
+                  />
+                )}
               </>
             )}
           </>
         )}
       </main>
 
-      {/* Modularized 5 Native <dialog closedby="any"> Modals */}
-      <SrsDeckDialogs
-        ref={dialogsRef}
-        decks={decks}
-        selectedDeckId={selectedDeckId}
-        defaultDeckId={defaultDeck?.id ?? ''}
-        onNotice={handleNotice}
-        onNavigateToDeck={navigateToDeck}
-      />
+      {/* Lazy-loaded Modularized 5 Native <dialog closedby="any"> Modals (mounted on first open) */}
+      {hasOpenedAnyDialog && (
+        <LazySrsDeckDialogs
+          dialogsRef={dialogsRef}
+          onReady={handleDialogsReady}
+          decks={decks}
+          selectedDeckId={selectedDeckId}
+          defaultDeckId={defaultDeck?.id ?? ''}
+          onNotice={handleNotice}
+          onNavigateToDeck={navigateToDeck}
+        />
+      )}
+    </div>
+  );
+}
+
+function SrsPageFallback() {
+  return (
+    <div className="min-h-screen overflow-x-clip bg-[#FCF9F0] text-[#1E293B]">
+      <main className="mx-auto w-full max-w-6xl min-w-0 px-4 py-6 sm:px-6 sm:py-8">
+        <div className="kf-card kf-shadow mb-6 min-h-[280px] bg-[#FBF2D5] p-4 sm:p-7">
+          <div className="h-6 w-52 rounded-full bg-[#FACC15]/50" />
+          <div className="mt-3 h-8 w-64 rounded-xl bg-white/70" />
+          <div className="mt-2 h-4 w-96 max-w-full rounded-lg bg-white/60" />
+          <div className="mt-6 grid grid-cols-2 gap-3 border-t border-[#E7E0CC] pt-5 lg:grid-cols-4">
+            {[1, 2, 3, 4].map((i) => (
+              <div
+                key={i}
+                className="h-[72px] rounded-xl border-[1.5px] border-[#1E293B]/20 bg-white/85"
+              />
+            ))}
+          </div>
+        </div>
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap gap-2">
+            {[1, 2, 3, 4, 5].map((i) => (
+              <div
+                key={i}
+                className="h-9 w-24 rounded-xl border-[1.5px] border-[#1E293B]/15 bg-white"
+              />
+            ))}
+          </div>
+          <div className="h-9 w-60 rounded-xl border-[1.5px] border-[#1E293B]/15 bg-white" />
+        </div>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {[1, 2, 3].map((i) => (
+            <div
+              key={i}
+              className="h-[260px] rounded-2xl border-[1.5px] border-[#1E293B]/15 bg-white p-5"
+            />
+          ))}
+        </div>
+      </main>
     </div>
   );
 }
@@ -1681,13 +1855,7 @@ function SrsDashboardContent() {
 export default function SrsPage() {
   return (
     <RequireAuth>
-      <Suspense
-        fallback={
-          <div className="flex min-h-screen items-center justify-center bg-[#FCF9F0] text-sm font-bold text-[#57534E]">
-            Đang tải kho bộ thẻ FSRS-5...
-          </div>
-        }
-      >
+      <Suspense fallback={<SrsPageFallback />}>
         <SrsDashboardContent />
       </Suspense>
     </RequireAuth>

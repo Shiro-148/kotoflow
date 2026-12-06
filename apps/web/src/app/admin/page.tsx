@@ -28,7 +28,6 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { AppNavbar } from '@/components/app-navbar';
 import { RequireAuth, useAuth } from '@/components/auth-provider';
 import { JlptBadge } from '@/components/ui-helpers';
 import { useImeGuard } from '@/hooks/use-ime-guard';
@@ -50,8 +49,7 @@ function formatDateVi(iso?: string | null): string {
 
 function AdminForbiddenView() {
   return (
-    <div className="min-h-dvh bg-[#FCF9F0] text-[#1E293B]">
-      <AppNavbar />
+    <div className="min-h-[calc(100dvh-4.1rem)] bg-[#FCF9F0] text-[#1E293B]">
       <main className="mx-auto flex max-w-xl flex-col items-center justify-center px-4 py-12 sm:py-16">
         <div className="kf-card kf-shadow w-full p-5 text-center sm:p-8">
           <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl border-[1.5px] border-[#1E293B] bg-[#FEE2E2] text-[#DC2626] shadow-[3px_3px_0_#1E293B]">
@@ -231,9 +229,7 @@ function AdminCmsDashboard() {
   );
 
   return (
-    <div className="min-h-dvh bg-[#FCF9F0] text-[#1E293B]">
-      <AppNavbar />
-
+    <div className="min-h-[calc(100dvh-4.1rem)] bg-[#FCF9F0] text-[#1E293B]">
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
         {/* Header */}
         <section className="kf-card kf-shadow mb-6 bg-[#FBF2D5] p-4 sm:p-6">

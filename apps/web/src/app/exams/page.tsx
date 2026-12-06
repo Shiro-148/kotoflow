@@ -31,7 +31,6 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { AppNavbar } from '@/components/app-navbar';
 import { RequireAuth } from '@/components/auth-provider';
 import { PaginationBar } from '@/components/pagination-bar';
 import { JlptBadge } from '@/components/ui-helpers';
@@ -69,6 +68,24 @@ const DEFAULT_EXAMS_PAGE_SIZE = 12;
 const EXAMS_PAGE_SIZE_OPTIONS = [12, 24];
 const ATTEMPTS_PAGE_SIZE = 6;
 
+const EMPTY_EXAMS: ExamListItemDto[] = [];
+const EMPTY_ATTEMPTS: ExamMyAttemptDto[] = [];
+
+const VI_COLLATOR = new Intl.Collator('vi');
+const ATTEMPT_DATE_FORMATTER = new Intl.DateTimeFormat('vi-VN', {
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+
+const SLUG_YM_RE = /\b(19\d{2}|20\d{2})-(0[1-9]|1[0-2])(?:\b|[-_])/;
+const TITLE_MY_RE = /(?:tháng\s*)?(0?[1-9]|1[0-2])\s*[/\-]\s*(19\d{2}|20\d{2})/i;
+const TITLE_YM_RE = /\b(19\d{2}|20\d{2})[-/](0?[1-9]|1[0-2])\b/;
+const YEAR_RE = /\b(19\d{2}|20\d{2})\b/g;
+const SECTION_PREFIX_RE = /^Phần\s*\d+\s*[:：]\s*/i;
+
 function parseLevelParam(raw: string | null): ExamLevelFilter {
   const upper = raw?.toUpperCase();
   if (upper === 'N5' || upper === 'N4' || upper === 'N3' || upper === 'N2') {
@@ -93,12 +110,6 @@ function normalizeSearchText(input: string): string {
     .trim();
 }
 
-function examHasListeningAudio(exam: ExamListItemDto): boolean {
-  return (exam.sections ?? []).some(
-    (s) => s.sectionType === 'listening' && Boolean(s.sectionAudioUrl),
-  );
-}
-
 /**
  * Extracts a sortable YYYYMM numeric key from exam slug/title.
  * Supports formats like `jlpt-n3-2025-07`, `Tháng 07/2024`, `2018-official`, `2010–2011`.
@@ -108,35 +119,101 @@ function extractExamChronoKey(exam: ExamListItemDto): number {
   const title = exam.title ?? '';
 
   // 1. Slug pattern YYYY-MM (avoid matching year ranges like 2010-2011)
-  const slugYm = slug.match(/\b(19\d{2}|20\d{2})-(0[1-9]|1[0-2])(?:\b|[-_])/);
+  const slugYm = SLUG_YM_RE.exec(slug);
   if (slugYm) {
     return Number(slugYm[1]) * 100 + Number(slugYm[2]);
   }
 
   // 2. Title pattern "Tháng 07/2024" or "07/2024"
-  const titleMy = title.match(/(?:tháng\s*)?(0?[1-9]|1[0-2])\s*[/\-]\s*(19\d{2}|20\d{2})/i);
+  const titleMy = TITLE_MY_RE.exec(title);
   if (titleMy) {
     return Number(titleMy[2]) * 100 + Number(titleMy[1]);
   }
 
   // 3. Title pattern "2024-07" or "2024/07"
-  const titleYm = title.match(/\b(19\d{2}|20\d{2})[-/](0?[1-9]|1[0-2])\b/);
+  const titleYm = TITLE_YM_RE.exec(title);
   if (titleYm) {
     return Number(titleYm[1]) * 100 + Number(titleYm[2]);
   }
 
   // 4. Year-only fallback (take latest year if range such as 2010-2011)
-  const years = [...`${slug} ${title}`.matchAll(/\b(19\d{2}|20\d{2})\b/g)].map((m) =>
-    Number(m[1]),
-  );
-  if (years.length > 0) {
-    return Math.max(...years) * 100;
+  const combined = `${slug} ${title}`;
+  YEAR_RE.lastIndex = 0;
+  let maxYear = 0;
+  let match: RegExpExecArray | null;
+  while ((match = YEAR_RE.exec(combined)) !== null) {
+    const yr = Number(match[1]);
+    if (yr > maxYear) maxYear = yr;
+  }
+  if (maxYear > 0) {
+    return maxYear * 100;
   }
 
   return 0;
 }
 
-function buildExamSearchHaystack(exam: ExamListItemDto, chronoKey: number): string {
+interface PreparedExamSection {
+  key: string | number;
+  label: string;
+  metaText: string;
+}
+
+interface ExamIndexedMeta {
+  exam: ExamListItemDto;
+  chronoKey: number;
+  levelRank: number;
+  hasAudio: boolean;
+  sectionCount: number;
+  totalQuestions: number;
+  preparedSections: PreparedExamSection[];
+}
+
+const examMetaCache = new WeakMap<ExamListItemDto, ExamIndexedMeta>();
+const examHaystackCache = new WeakMap<ExamListItemDto, string>();
+
+function getExamIndexedMeta(exam: ExamListItemDto): ExamIndexedMeta {
+  let cached = examMetaCache.get(exam);
+  if (cached) return cached;
+
+  const sections = exam.sections ?? [];
+  const sortedSections =
+    sections.length > 1 ? [...sections].sort((a, b) => a.sortOrder - b.sortOrder) : sections;
+
+  let sectionQuestionSum = 0;
+  let hasAudio = false;
+  const preparedSections: PreparedExamSection[] = sortedSections.map((sec, idx) => {
+    const qCount = sec.questionCount ?? 0;
+    sectionQuestionSum += qCount;
+    if (!hasAudio && sec.sectionType === 'listening' && Boolean(sec.sectionAudioUrl)) {
+      hasAudio = true;
+    }
+    return {
+      key: sec.id || idx,
+      label: sec.title.replace(SECTION_PREFIX_RE, ''),
+      metaText:
+        typeof sec.questionCount === 'number' && sec.questionCount > 0
+          ? `${sec.durationMinutes}p · ${sec.questionCount}c`
+          : `${sec.durationMinutes}p`,
+    };
+  });
+
+  cached = {
+    exam,
+    chronoKey: extractExamChronoKey(exam),
+    levelRank: LEVEL_RANK[exam.jlptLevel] ?? 99,
+    hasAudio,
+    sectionCount: sortedSections.length || 3,
+    totalQuestions: exam.questionCount ?? sectionQuestionSum,
+    preparedSections,
+  };
+  examMetaCache.set(exam, cached);
+  return cached;
+}
+
+function getExamSearchHaystack(exam: ExamListItemDto, chronoKey: number): string {
+  let cached = examHaystackCache.get(exam);
+  if (cached !== undefined) return cached;
+
   const parts: string[] = [
     normalizeSearchText(exam.title ?? ''),
     normalizeSearchText(exam.slug ?? ''),
@@ -154,7 +231,9 @@ function buildExamSearchHaystack(exam: ExamListItemDto, chronoKey: number): stri
     }
   }
 
-  return parts.join(' ');
+  cached = parts.join(' ');
+  examHaystackCache.set(exam, cached);
+  return cached;
 }
 
 function levelBannerAccent(level?: string | null): string {
@@ -176,23 +255,17 @@ function formatAttemptDate(iso?: string | null): string {
   if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleString('vi-VN', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  return ATTEMPT_DATE_FORMATTER.format(d);
 }
 
 const ExamCard = memo(function ExamCard({
-  exam,
+  meta,
   mode,
   onModeChange,
   inProgressAttempt,
   latestSubmittedAttempt,
 }: {
-  exam: ExamListItemDto;
+  meta: ExamIndexedMeta;
   mode: ExamMode;
   onModeChange: (examId: string, next: ExamMode) => void;
   inProgressAttempt?: ExamMyAttemptDto | { id: string; mode: string; status: string } | null;
@@ -201,24 +274,15 @@ const ExamCard = memo(function ExamCard({
     | { id: string; totalScore?: number | null; isPassed?: boolean | null; status: string }
     | null;
 }) {
-  const sortedSections = useMemo(
-    () => [...(exam.sections ?? [])].sort((a, b) => a.sortOrder - b.sortOrder),
-    [exam.sections],
-  );
-
-  const totalQuestions =
-    exam.questionCount ??
-    sortedSections.reduce((acc, s) => acc + (s.questionCount ?? 0), 0);
-
-  const hasListeningAudio = examHasListeningAudio(exam);
-
-  const startHref = `/exams/${encodeURIComponent(exam.id)}/take?mode=${mode}`;
+  const { exam, hasAudio, sectionCount, totalQuestions, preparedSections } = meta;
+  const encodedId = encodeURIComponent(exam.id);
+  const startHref = `/exams/${encodedId}/take?mode=${mode}`;
   const resumeHref = inProgressAttempt
-    ? `/exams/${encodeURIComponent(exam.id)}/take?mode=${
+    ? `/exams/${encodedId}/take?mode=${
         inProgressAttempt.mode === 'practice' ? 'practice' : 'strict'
       }`
     : startHref;
-  const restartHref = `/exams/${encodeURIComponent(exam.id)}/take?mode=${mode}&restart=1`;
+  const restartHref = `/exams/${encodedId}/take?mode=${mode}&restart=1`;
 
   return (
     <article className="kf-card kf-shadow kf-cv-card kf-card-interactive flex min-w-0 flex-col justify-between overflow-hidden">
@@ -231,7 +295,7 @@ const ExamCard = memo(function ExamCard({
         >
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             <JlptBadge level={exam.jlptLevel} prefix="JLPT " className="bg-white" />
-            {hasListeningAudio && (
+            {hasAudio && (
               <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-[#1E293B] bg-white/90 px-2 py-0.5 text-[11px] font-extrabold text-[#1E293B]">
                 <Headphones className="h-3 w-3 shrink-0" />
                 Có Audio Nghe
@@ -239,7 +303,7 @@ const ExamCard = memo(function ExamCard({
             )}
           </div>
           <span className="shrink-0 whitespace-nowrap text-xs font-extrabold tracking-tight uppercase opacity-90">
-            {sortedSections.length || 3} Phần thi
+            {sectionCount} Phần thi
           </span>
         </div>
 
@@ -262,37 +326,32 @@ const ExamCard = memo(function ExamCard({
           </div>
 
           {/* Pass Criteria */}
-          <div className="mt-3 flex items-start gap-1.5 rounded-xl border border-[#E7E0CC] bg-[#FEF9E7] px-3 py-2 text-xs font-bold text-[#92400E]">
+          <p className="mt-3 flex items-start gap-1.5 rounded-xl border border-[#E7E0CC] bg-[#FEF9E7] px-3 py-2 text-xs font-bold leading-relaxed text-[#92400E]">
             <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#B45309]" />
-            <span className="min-w-0 break-words leading-relaxed">
+            <span className="min-w-0 break-words">
               {exam.jlptLevel === 'N4' || exam.jlptLevel === 'N5'
                 ? `Tổng >= ${exam.passTotalScore}/180 · Ngôn ngữ+Đọc >= ${exam.passSectionMinScore * 2}/120 · Nghe >= ${exam.passSectionMinScore}/60`
                 : `Tổng >= ${exam.passTotalScore}/180 · Điểm liệt >= ${exam.passSectionMinScore}/60`}
             </span>
-          </div>
+          </p>
 
           {/* 3-Section Summary */}
-          <div className="mt-3.5 space-y-1.5">
-            {sortedSections.map((sec, idx) => (
-              <div
-                key={sec.id || idx}
+          <ul className="mt-3.5 space-y-1.5">
+            {preparedSections.map((sec, idx) => (
+              <li
+                key={sec.key}
                 className="flex items-center justify-between gap-2 rounded-lg border border-[#EFE8D5] bg-[#FCF9F0] px-3 py-1.5 text-xs"
               >
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <span className="shrink-0 font-extrabold text-[#1E293B]">P{idx + 1}</span>
-                  <span className="truncate font-semibold text-[#57534E]">
-                    {sec.title.replace(/^Phần\s*\d+\s*[:：]\s*/i, '')}
-                  </span>
-                </div>
-                <span className="shrink-0 whitespace-nowrap font-bold text-[#1E293B] tabular-nums">
-                  {sec.durationMinutes}p
-                  {typeof sec.questionCount === 'number' && sec.questionCount > 0
-                    ? ` · ${sec.questionCount}c`
-                    : ''}
+                <span className="min-w-0 truncate font-semibold text-[#57534E]">
+                  <strong className="mr-1.5 font-extrabold text-[#1E293B]">P{idx + 1}</strong>
+                  {sec.label}
                 </span>
-              </div>
+                <span className="shrink-0 whitespace-nowrap font-bold text-[#1E293B] tabular-nums">
+                  {sec.metaText}
+                </span>
+              </li>
             ))}
-          </div>
+          </ul>
 
           {/* Mode Toggle */}
           <div className="mt-4">
@@ -328,16 +387,14 @@ const ExamCard = memo(function ExamCard({
           {/* Latest Attempt Strip if Submitted */}
           {latestSubmittedAttempt && (
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E7E0CC] bg-white px-3 py-2 text-xs">
-              <div className="flex items-center gap-1.5 font-bold">
+              <span className="inline-flex items-center gap-1.5 font-bold text-[#1E293B] tabular-nums">
                 {latestSubmittedAttempt.isPassed ? (
                   <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#059669]" />
                 ) : (
                   <XCircle className="h-3.5 w-3.5 shrink-0 text-[#DC2626]" />
                 )}
-                <span className="text-[#1E293B] tabular-nums">
-                  Gần nhất: {latestSubmittedAttempt.totalScore ?? 0}/180
-                </span>
-              </div>
+                Gần nhất: {latestSubmittedAttempt.totalScore ?? 0}/180
+              </span>
               <Link
                 href={`/exams/attempts/${encodeURIComponent(latestSubmittedAttempt.id)}`}
                 className="shrink-0 font-extrabold text-[#0369A1] underline underline-offset-2 hover:text-[#1E293B]"
@@ -368,7 +425,7 @@ const ExamCard = memo(function ExamCard({
               className="kf-btn-outline inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1 whitespace-nowrap px-3 py-2 text-xs font-bold"
             >
               <RotateCcw className="h-3.5 w-3.5 shrink-0" />
-              <span>Thi mới</span>
+              Thi mới
             </Link>
           </>
         ) : (
@@ -377,7 +434,7 @@ const ExamCard = memo(function ExamCard({
             className="kf-btn-ink inline-flex min-h-[44px] w-full items-center justify-center gap-2 px-4 py-2.5 text-sm font-extrabold"
           >
             <Play className="h-4 w-4 shrink-0 fill-current" />
-            <span>Bắt đầu thi</span>
+            Bắt đầu thi
             <ArrowRight className="h-4 w-4 shrink-0" />
           </Link>
         )}
@@ -386,10 +443,289 @@ const ExamCard = memo(function ExamCard({
   );
 });
 
+interface FormattedAttemptRow {
+  id: string;
+  isSubmitted: boolean;
+  isPassed: boolean;
+  failedSectionMin: boolean;
+  attemptLevel: string;
+  attemptTitle: string;
+  isStrict: boolean;
+  modeLabel: string;
+  formattedDate: string;
+  totalScore: number;
+  sectionsScoreText: string;
+  mobileProgressText: string;
+  desktopProgressText: string;
+  actionHref: string;
+  actionLabel: string;
+}
+
+const ExamHistorySection = memo(function ExamHistorySection({
+  isLoading,
+  totalAttempts,
+  paginatedAttempts,
+  safeAttemptsPage,
+  totalAttemptPages,
+  onPageChange,
+}: {
+  isLoading: boolean;
+  totalAttempts: number;
+  paginatedAttempts: ExamMyAttemptDto[];
+  safeAttemptsPage: number;
+  totalAttemptPages: number;
+  onPageChange: (nextPage: number) => void;
+}) {
+  const formattedRows = useMemo<FormattedAttemptRow[]>(
+    () =>
+      paginatedAttempts.map((att) => {
+        const isSubmitted = att.status === 'submitted';
+        const isStrict = att.mode === 'strict';
+        const hasCounts =
+          typeof att.answeredCount === 'number' &&
+          typeof att.questionCount === 'number' &&
+          att.questionCount > 0;
+        const sectionsScoreText = `${att.scoreSection1 ?? 0} · ${att.scoreSection2 ?? 0} · ${
+          att.scoreSection3 ?? 0
+        }`;
+        return {
+          id: att.id,
+          isSubmitted,
+          isPassed: Boolean(att.isPassed),
+          failedSectionMin: Boolean(att.failedSectionMin),
+          attemptLevel: att.jlptLevel ?? att.exam?.jlptLevel ?? 'N3',
+          attemptTitle: att.examTitle ?? att.exam?.title ?? 'Đề thi thử JLPT',
+          isStrict,
+          modeLabel: isStrict ? 'Strict' : 'Practice',
+          formattedDate: formatAttemptDate(att.submittedAt || att.startedAt),
+          totalScore: att.totalScore ?? 0,
+          sectionsScoreText,
+          mobileProgressText: hasCounts
+            ? `Đã làm ${att.answeredCount}/${att.questionCount} câu`
+            : 'Đang làm...',
+          desktopProgressText: hasCounts
+            ? `Đã làm ${att.answeredCount}/${att.questionCount}`
+            : 'Đang làm...',
+          actionHref: isSubmitted
+            ? `/exams/attempts/${encodeURIComponent(att.id)}`
+            : `/exams/${encodeURIComponent(att.examId)}/take?mode=${
+                att.mode === 'practice' ? 'practice' : 'strict'
+              }`,
+          actionLabel: isSubmitted ? 'Xem kết quả' : 'Làm tiếp',
+        };
+      }),
+    [paginatedAttempts],
+  );
+
+  return (
+    <section id="exam-history-top" className="mt-10 min-w-0 scroll-mt-24 sm:mt-12">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="flex items-center gap-2 text-lg font-extrabold text-[#1E293B] sm:text-xl">
+          <History className="h-5 w-5 shrink-0 text-[#B45309]" />
+          Lịch sử làm bài gần đây
+        </h2>
+        <span className="text-xs font-bold text-[#57534E] tabular-nums">
+          {totalAttempts} lượt thi
+        </span>
+      </div>
+
+      {isLoading ? (
+        <div className="h-36 animate-pulse rounded-2xl border-[1.5px] border-[#E7E0CC] bg-white" />
+      ) : totalAttempts === 0 ? (
+        <div className="kf-card bg-white p-6 text-center text-sm text-[#57534E]">
+          Bạn chưa có lượt thi thử nào. Chọn một đề phía trên để bắt đầu kiểm tra năng lực JLPT!
+        </div>
+      ) : (
+        <>
+          {/* Mobile Stacked Attempt Cards (< md) */}
+          <div className="space-y-3 md:hidden">
+            {formattedRows.map((row) => (
+              <article key={row.id} className="kf-card kf-cv-card min-w-0 p-4">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="flex min-w-0 flex-1 items-start gap-2">
+                    <JlptBadge level={row.attemptLevel} className="mt-0.5 shrink-0" />
+                    <div className="min-w-0">
+                      <h3 className="break-words text-sm font-extrabold leading-snug text-[#1E293B]">
+                        {row.attemptTitle}
+                      </h3>
+                      <p className="mt-0.5 text-[11px] font-medium text-[#57534E] tabular-nums">
+                        {row.formattedDate}
+                      </p>
+                    </div>
+                  </div>
+
+                  <span
+                    className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-extrabold ${
+                      row.isStrict
+                        ? 'border-[#1E293B] bg-[#1E293B] text-white'
+                        : 'border-[#1E293B] bg-[#FEF3C7] text-[#92400E]'
+                    }`}
+                  >
+                    {row.modeLabel}
+                  </span>
+                </div>
+
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#EFE8D5] bg-[#FCF9F0] px-3 py-2">
+                  {row.isSubmitted ? (
+                    <div className="flex items-baseline gap-1 tabular-nums">
+                      <span className="text-lg font-extrabold text-[#1E293B]">
+                        {row.totalScore}
+                      </span>
+                      <span className="text-xs font-semibold text-[#57534E]">/180</span>
+                      <span className="ml-1.5 text-[11px] font-bold text-[#57534E]">
+                        ({row.sectionsScoreText})
+                      </span>
+                    </div>
+                  ) : (
+                    <span className="text-xs font-bold text-[#57534E] tabular-nums">
+                      {row.mobileProgressText}
+                    </span>
+                  )}
+
+                  {row.isSubmitted ? (
+                    row.isPassed ? (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-[#059669] bg-[#D1FAE5] px-2.5 py-0.5 text-xs font-extrabold text-[#065F46]">
+                        <Award className="h-3.5 w-3.5 shrink-0" />
+                        ĐẠT
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-[#DC2626] bg-[#FEE2E2] px-2.5 py-0.5 text-xs font-extrabold text-[#991B1B]">
+                        <XCircle className="h-3.5 w-3.5 shrink-0" />
+                        {row.failedSectionMin ? 'KHÔNG ĐẠT (Liệt)' : 'KHÔNG ĐẠT'}
+                      </span>
+                    )
+                  ) : (
+                    <span className="inline-flex rounded-full border border-[#B45309] bg-[#FEF3C7] px-2.5 py-0.5 text-xs font-extrabold text-[#92400E]">
+                      Đang làm dở
+                    </span>
+                  )}
+                </div>
+
+                <Link
+                  href={row.actionHref}
+                  className={`mt-3 inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-[#1E293B] px-3 py-2 text-xs font-extrabold text-[#1E293B] transition-colors duration-150 ${
+                    row.isSubmitted
+                      ? 'bg-white hover:bg-[#FBF2D5]'
+                      : 'bg-[#FACC15] hover:bg-[#FDE047]'
+                  }`}
+                >
+                  {row.actionLabel}
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </article>
+            ))}
+          </div>
+
+          {/* Tablet & Desktop Table (>= md) */}
+          <div className="kf-card hidden min-w-0 overflow-hidden md:block">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[680px] border-collapse text-left text-sm">
+                <thead>
+                  <tr className="border-b-[1.5px] border-[#1E293B] bg-[#FBF2D5] text-xs font-extrabold text-[#1E293B] uppercase">
+                    <th className="px-4 py-3">Đề thi</th>
+                    <th className="px-4 py-3">Chế độ</th>
+                    <th className="px-4 py-3">Điểm 3 phần</th>
+                    <th className="px-4 py-3">Tổng điểm</th>
+                    <th className="px-4 py-3">Kết quả</th>
+                    <th className="px-4 py-3">Thời gian</th>
+                    <th className="px-4 py-3 text-right">Chi tiết</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#EFE8D5]">
+                  {formattedRows.map((row) => (
+                    <tr key={row.id} className="hover:bg-[#FCF9F0]">
+                      <td className="px-4 py-3.5">
+                        <div className="flex items-center gap-2">
+                          <JlptBadge level={row.attemptLevel} />
+                          <span className="font-bold text-[#1E293B]">{row.attemptTitle}</span>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <span
+                          className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-extrabold ${
+                            row.isStrict
+                              ? 'border-[#1E293B] bg-[#1E293B] text-white'
+                              : 'border-[#1E293B] bg-[#FEF3C7] text-[#92400E]'
+                          }`}
+                        >
+                          {row.modeLabel}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3.5 text-xs font-bold text-[#57534E] tabular-nums">
+                        {row.isSubmitted ? row.sectionsScoreText : row.desktopProgressText}
+                      </td>
+                      <td className="px-4 py-3.5 tabular-nums">
+                        {row.isSubmitted ? (
+                          <span className="text-base font-extrabold text-[#1E293B]">
+                            {row.totalScore}
+                            <span className="text-xs font-semibold text-[#57534E]">/180</span>
+                          </span>
+                        ) : (
+                          <span className="text-xs font-semibold text-[#A8A29E]">—</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3.5">
+                        {row.isSubmitted ? (
+                          row.isPassed ? (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-[#059669] bg-[#D1FAE5] px-2.5 py-0.5 text-xs font-extrabold text-[#065F46]">
+                              <Award className="h-3.5 w-3.5" />
+                              ĐẠT
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-[#DC2626] bg-[#FEE2E2] px-2.5 py-0.5 text-xs font-extrabold text-[#991B1B]">
+                              <XCircle className="h-3.5 w-3.5" />
+                              {row.failedSectionMin ? 'KHÔNG ĐẠT (Liệt)' : 'KHÔNG ĐẠT'}
+                            </span>
+                          )
+                        ) : (
+                          <span className="inline-flex rounded-full border border-[#B45309] bg-[#FEF3C7] px-2.5 py-0.5 text-xs font-extrabold text-[#92400E]">
+                            Đang làm dở
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3.5 text-xs font-medium text-[#57534E] tabular-nums">
+                        {row.formattedDate}
+                      </td>
+                      <td className="px-4 py-3.5 text-right">
+                        <Link
+                          href={row.actionHref}
+                          className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-[#1E293B] px-3 py-1.5 text-xs font-extrabold text-[#1E293B] transition-colors duration-150 ${
+                            row.isSubmitted
+                              ? 'bg-white hover:bg-[#FBF2D5]'
+                              : 'bg-[#FACC15] hover:bg-[#FDE047]'
+                          }`}
+                        >
+                          {row.actionLabel}
+                          <ArrowRight className="h-3.5 w-3.5" />
+                        </Link>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <PaginationBar
+            compact
+            currentPage={safeAttemptsPage}
+            totalPages={totalAttemptPages}
+            totalItems={totalAttempts}
+            pageSize={ATTEMPTS_PAGE_SIZE}
+            itemLabel="lượt thi"
+            onPageChange={onPageChange}
+            scrollTargetId="exam-history-top"
+            className="mt-4"
+          />
+        </>
+      )}
+    </section>
+  );
+});
+
 function ExamHubFallback() {
   return (
     <div className="min-h-screen bg-[#FCF9F0] text-[#1E293B]">
-      <AppNavbar />
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
         <div className="mb-6 h-52 animate-pulse rounded-2xl border-[1.5px] border-[#E7E0CC] bg-[#FBF2D5] sm:mb-8" />
         <div className="mb-6 h-40 animate-pulse rounded-2xl border-[1.5px] border-[#E7E0CC] bg-white" />
@@ -474,15 +810,17 @@ function ExamHubContent() {
   const examsQuery = useQuery({
     queryKey: ['exams', 'list', 'ALL'],
     queryFn: () => examsApi.getExams({ level: 'ALL' }),
+    staleTime: 5 * 60_000,
   });
 
   const attemptsQuery = useQuery({
     queryKey: ['exams', 'my-attempts'],
     queryFn: () => examsApi.getMyAttempts(),
+    staleTime: 2 * 60_000,
   });
 
-  const allExams = examsQuery.data ?? [];
-  const attempts = attemptsQuery.data ?? [];
+  const allExams = examsQuery.data ?? EMPTY_EXAMS;
+  const attempts = attemptsQuery.data ?? EMPTY_ATTEMPTS;
 
   const handleCardModeChange = useCallback((examId: string, next: ExamMode) => {
     setCardModeOverrides((prev) => ({ ...prev, [examId]: next }));
@@ -513,19 +851,11 @@ function ExamHubContent() {
     };
   }, [attempts]);
 
-  // Precompute metadata per exam once for instant filter/sort/search
-  const indexedExams = useMemo(() => {
-    return allExams.map((exam) => {
-      const chronoKey = extractExamChronoKey(exam);
-      return {
-        exam,
-        chronoKey,
-        levelRank: LEVEL_RANK[exam.jlptLevel] ?? 99,
-        hasAudio: examHasListeningAudio(exam),
-        searchHaystack: buildExamSearchHaystack(exam, chronoKey),
-      };
-    });
-  }, [allExams]);
+  // Precompute lightweight metadata per exam once (cached per object via WeakMap; search haystack built lazily)
+  const indexedExams = useMemo(
+    () => allExams.map((exam) => getExamIndexedMeta(exam)),
+    [allExams],
+  );
 
   // Exact counts for level tabs across full catalog
   const levelCounts = useMemo(() => {
@@ -560,15 +890,21 @@ function ExamHubContent() {
   }, [indexedExams, selectedLevel]);
 
   const filteredExams = useMemo(() => {
-    const normalizedQuery = normalizeSearchText(deferredSearch);
-    const queryTokens = normalizedQuery ? normalizedQuery.split(/\s+/).filter(Boolean) : [];
+    const trimmedSearch = deferredSearch.trim();
+    const queryTokens = trimmedSearch
+      ? normalizeSearchText(trimmedSearch).split(/\s+/).filter(Boolean)
+      : [];
 
-    const matched = indexedExams.filter(({ exam, hasAudio, searchHaystack }) => {
+    const matched: ExamIndexedMeta[] = [];
+    for (let i = 0; i < indexedExams.length; i += 1) {
+      const item = indexedExams[i];
+      const { exam, chronoKey, hasAudio } = item;
+
       if (selectedLevel !== 'ALL' && exam.jlptLevel !== selectedLevel) {
-        return false;
+        continue;
       }
       if (hasAudioOnly && !hasAudio) {
-        return false;
+        continue;
       }
       if (statusFilter !== 'all') {
         const inProgress =
@@ -581,39 +917,44 @@ function ExamHubContent() {
           attemptByExamMap.latestSubmitted.get(exam.id) ??
           null;
 
-        if (statusFilter === 'in_progress' && !inProgress) return false;
-        if (statusFilter === 'submitted' && !latestSub) return false;
-        if (statusFilter === 'unstarted' && (inProgress || latestSub)) return false;
+        if (statusFilter === 'in_progress' && !inProgress) continue;
+        if (statusFilter === 'submitted' && !latestSub) continue;
+        if (statusFilter === 'unstarted' && (inProgress || latestSub)) continue;
       }
       if (queryTokens.length > 0) {
-        for (const token of queryTokens) {
-          if (!searchHaystack.includes(token)) return false;
+        const searchHaystack = getExamSearchHaystack(exam, chronoKey);
+        let allTokensMatch = true;
+        for (let t = 0; t < queryTokens.length; t += 1) {
+          if (!searchHaystack.includes(queryTokens[t])) {
+            allTokensMatch = false;
+            break;
+          }
         }
+        if (!allTokensMatch) continue;
       }
-      return true;
-    });
+      matched.push(item);
+    }
 
-    const sorted = [...matched];
-    sorted.sort((a, b) => {
+    matched.sort((a, b) => {
       if (sortBy === 'newest') {
         if (b.chronoKey !== a.chronoKey) return b.chronoKey - a.chronoKey;
         if (a.levelRank !== b.levelRank) return a.levelRank - b.levelRank;
-        return a.exam.title.localeCompare(b.exam.title, 'vi');
+        return VI_COLLATOR.compare(a.exam.title, b.exam.title);
       }
       if (sortBy === 'oldest') {
         const keyA = a.chronoKey || Number.MAX_SAFE_INTEGER;
         const keyB = b.chronoKey || Number.MAX_SAFE_INTEGER;
         if (keyA !== keyB) return keyA - keyB;
         if (a.levelRank !== b.levelRank) return a.levelRank - b.levelRank;
-        return a.exam.title.localeCompare(b.exam.title, 'vi');
+        return VI_COLLATOR.compare(a.exam.title, b.exam.title);
       }
       // 'level': N5 -> N4 -> N3 -> N2, newest first inside each level
       if (a.levelRank !== b.levelRank) return a.levelRank - b.levelRank;
       if (b.chronoKey !== a.chronoKey) return b.chronoKey - a.chronoKey;
-      return a.exam.title.localeCompare(b.exam.title, 'vi');
+      return VI_COLLATOR.compare(a.exam.title, b.exam.title);
     });
 
-    return sorted.map((item) => item.exam);
+    return matched;
   }, [
     attemptByExamMap.inProgress,
     attemptByExamMap.latestSubmitted,
@@ -741,8 +1082,6 @@ function ExamHubContent() {
 
   return (
     <div className="min-h-screen bg-[#FCF9F0] text-[#1E293B]">
-      <AppNavbar />
-
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
         {/* Hero Header */}
         <section className="kf-card kf-shadow mb-6 overflow-hidden bg-[#FBF2D5] p-4 sm:mb-8 sm:p-6 lg:p-8">
@@ -1042,7 +1381,8 @@ function ExamHubContent() {
           ) : (
             <>
               <section className="grid min-w-0 gap-5 sm:gap-6 md:grid-cols-2 lg:grid-cols-3">
-                {paginatedExams.map((exam) => {
+                {paginatedExams.map((meta) => {
+                  const { exam } = meta;
                   const inProgress =
                     exam.inProgressAttempt ??
                     (exam.latestAttempt?.status === 'in_progress' ? exam.latestAttempt : null) ??
@@ -1059,7 +1399,7 @@ function ExamHubContent() {
                   return (
                     <ExamCard
                       key={exam.id}
-                      exam={exam}
+                      meta={meta}
                       mode={currentMode}
                       onModeChange={handleCardModeChange}
                       inProgressAttempt={inProgress}
@@ -1086,251 +1426,14 @@ function ExamHubContent() {
         </div>
 
         {/* Recent Exam History */}
-        <section id="exam-history-top" className="mt-10 min-w-0 scroll-mt-24 sm:mt-12">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="flex items-center gap-2 text-lg font-extrabold text-[#1E293B] sm:text-xl">
-              <History className="h-5 w-5 shrink-0 text-[#B45309]" />
-              <span>Lịch sử làm bài gần đây</span>
-            </h2>
-            <span className="text-xs font-bold text-[#57534E] tabular-nums">
-              {attempts.length} lượt thi
-            </span>
-          </div>
-
-          {attemptsQuery.isLoading ? (
-            <div className="h-36 animate-pulse rounded-2xl border-[1.5px] border-[#E7E0CC] bg-white" />
-          ) : attempts.length === 0 ? (
-            <div className="kf-card bg-white p-6 text-center text-sm text-[#57534E]">
-              Bạn chưa có lượt thi thử nào. Chọn một đề phía trên để bắt đầu kiểm tra năng lực JLPT!
-            </div>
-          ) : (
-            <>
-              {/* Mobile Stacked Attempt Cards (< md) */}
-              <div className="space-y-3 md:hidden">
-                {paginatedAttempts.map((att) => {
-                  const isSubmitted = att.status === 'submitted';
-                  const attemptLevel = att.jlptLevel ?? att.exam?.jlptLevel ?? 'N3';
-                  const attemptTitle = att.examTitle ?? att.exam?.title ?? 'Đề thi thử JLPT';
-                  return (
-                    <article key={att.id} className="kf-card kf-cv-card min-w-0 p-4">
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div className="flex min-w-0 flex-1 items-start gap-2">
-                          <JlptBadge level={attemptLevel} className="mt-0.5 shrink-0" />
-                          <div className="min-w-0">
-                            <h3 className="break-words text-sm font-extrabold leading-snug text-[#1E293B]">
-                              {attemptTitle}
-                            </h3>
-                            <p className="mt-0.5 text-[11px] font-medium text-[#57534E] tabular-nums">
-                              {formatAttemptDate(att.submittedAt || att.startedAt)}
-                            </p>
-                          </div>
-                        </div>
-
-                        <span
-                          className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-extrabold ${
-                            att.mode === 'strict'
-                              ? 'border-[#1E293B] bg-[#1E293B] text-white'
-                              : 'border-[#1E293B] bg-[#FEF3C7] text-[#92400E]'
-                          }`}
-                        >
-                          {att.mode === 'strict' ? 'Strict' : 'Practice'}
-                        </span>
-                      </div>
-
-                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#EFE8D5] bg-[#FCF9F0] px-3 py-2">
-                        <div>
-                          {isSubmitted ? (
-                            <div className="flex items-baseline gap-1 tabular-nums">
-                              <span className="text-lg font-extrabold text-[#1E293B]">
-                                {att.totalScore ?? 0}
-                              </span>
-                              <span className="text-xs font-semibold text-[#57534E]">/180</span>
-                              <span className="ml-1.5 text-[11px] font-bold text-[#57534E]">
-                                ({att.scoreSection1 ?? 0} · {att.scoreSection2 ?? 0} ·{' '}
-                                {att.scoreSection3 ?? 0})
-                              </span>
-                            </div>
-                          ) : (
-                            <span className="text-xs font-bold text-[#57534E] tabular-nums">
-                              {typeof att.answeredCount === 'number' &&
-                              typeof att.questionCount === 'number' &&
-                              att.questionCount > 0
-                                ? `Đã làm ${att.answeredCount}/${att.questionCount} câu`
-                                : 'Đang làm...'}
-                            </span>
-                          )}
-                        </div>
-
-                        {isSubmitted ? (
-                          att.isPassed ? (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-[#059669] bg-[#D1FAE5] px-2.5 py-0.5 text-xs font-extrabold text-[#065F46]">
-                              <Award className="h-3.5 w-3.5 shrink-0" />
-                              ĐẠT
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-[#DC2626] bg-[#FEE2E2] px-2.5 py-0.5 text-xs font-extrabold text-[#991B1B]">
-                              <XCircle className="h-3.5 w-3.5 shrink-0" />
-                              {att.failedSectionMin ? 'KHÔNG ĐẠT (Liệt)' : 'KHÔNG ĐẠT'}
-                            </span>
-                          )
-                        ) : (
-                          <span className="inline-flex rounded-full border border-[#B45309] bg-[#FEF3C7] px-2.5 py-0.5 text-xs font-extrabold text-[#92400E]">
-                            Đang làm dở
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="mt-3">
-                        {isSubmitted ? (
-                          <Link
-                            href={`/exams/attempts/${encodeURIComponent(att.id)}`}
-                            className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-[#1E293B] bg-white px-3 py-2 text-xs font-extrabold text-[#1E293B] transition-colors duration-150 hover:bg-[#FBF2D5]"
-                          >
-                            <span>Xem kết quả</span>
-                            <ArrowRight className="h-3.5 w-3.5" />
-                          </Link>
-                        ) : (
-                          <Link
-                            href={`/exams/${encodeURIComponent(att.examId)}/take?mode=${
-                              att.mode === 'practice' ? 'practice' : 'strict'
-                            }`}
-                            className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-[#1E293B] bg-[#FACC15] px-3 py-2 text-xs font-extrabold text-[#1E293B] transition-colors duration-150 hover:bg-[#FDE047]"
-                          >
-                            <span>Làm tiếp</span>
-                            <ArrowRight className="h-3.5 w-3.5" />
-                          </Link>
-                        )}
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-
-              {/* Tablet & Desktop Table (>= md) */}
-              <div className="kf-card hidden min-w-0 overflow-hidden md:block">
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[680px] border-collapse text-left text-sm">
-                    <thead>
-                      <tr className="border-b-[1.5px] border-[#1E293B] bg-[#FBF2D5] text-xs font-extrabold text-[#1E293B] uppercase">
-                        <th className="px-4 py-3">Đề thi</th>
-                        <th className="px-4 py-3">Chế độ</th>
-                        <th className="px-4 py-3">Điểm 3 phần</th>
-                        <th className="px-4 py-3">Tổng điểm</th>
-                        <th className="px-4 py-3">Kết quả</th>
-                        <th className="px-4 py-3">Thời gian</th>
-                        <th className="px-4 py-3 text-right">Chi tiết</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#EFE8D5]">
-                      {paginatedAttempts.map((att) => {
-                        const isSubmitted = att.status === 'submitted';
-                        const attemptLevel = att.jlptLevel ?? att.exam?.jlptLevel ?? 'N3';
-                        const attemptTitle = att.examTitle ?? att.exam?.title ?? 'Đề thi thử JLPT';
-                        return (
-                          <tr key={att.id} className="hover:bg-[#FCF9F0]">
-                            <td className="px-4 py-3.5">
-                              <div className="flex items-center gap-2">
-                                <JlptBadge level={attemptLevel} />
-                                <span className="font-bold text-[#1E293B]">{attemptTitle}</span>
-                              </div>
-                            </td>
-                            <td className="px-4 py-3.5">
-                              <span
-                                className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-extrabold ${
-                                  att.mode === 'strict'
-                                    ? 'border-[#1E293B] bg-[#1E293B] text-white'
-                                    : 'border-[#1E293B] bg-[#FEF3C7] text-[#92400E]'
-                                }`}
-                              >
-                                {att.mode === 'strict' ? 'Strict' : 'Practice'}
-                              </span>
-                            </td>
-                            <td className="px-4 py-3.5 text-xs font-bold text-[#57534E] tabular-nums">
-                              {isSubmitted
-                                ? `${att.scoreSection1 ?? 0} · ${att.scoreSection2 ?? 0} · ${
-                                    att.scoreSection3 ?? 0
-                                  }`
-                                : typeof att.answeredCount === 'number' &&
-                                    typeof att.questionCount === 'number' &&
-                                    att.questionCount > 0
-                                  ? `Đã làm ${att.answeredCount}/${att.questionCount}`
-                                  : 'Đang làm...'}
-                            </td>
-                            <td className="px-4 py-3.5 tabular-nums">
-                              {isSubmitted ? (
-                                <span className="text-base font-extrabold text-[#1E293B]">
-                                  {att.totalScore ?? 0}
-                                  <span className="text-xs font-semibold text-[#57534E]">/180</span>
-                                </span>
-                              ) : (
-                                <span className="text-xs font-semibold text-[#A8A29E]">—</span>
-                              )}
-                            </td>
-                            <td className="px-4 py-3.5">
-                              {isSubmitted ? (
-                                att.isPassed ? (
-                                  <span className="inline-flex items-center gap-1 rounded-full border border-[#059669] bg-[#D1FAE5] px-2.5 py-0.5 text-xs font-extrabold text-[#065F46]">
-                                    <Award className="h-3.5 w-3.5" />
-                                    ĐẠT
-                                  </span>
-                                ) : (
-                                  <span className="inline-flex items-center gap-1 rounded-full border border-[#DC2626] bg-[#FEE2E2] px-2.5 py-0.5 text-xs font-extrabold text-[#991B1B]">
-                                    <XCircle className="h-3.5 w-3.5" />
-                                    {att.failedSectionMin ? 'KHÔNG ĐẠT (Liệt)' : 'KHÔNG ĐẠT'}
-                                  </span>
-                                )
-                              ) : (
-                                <span className="inline-flex rounded-full border border-[#B45309] bg-[#FEF3C7] px-2.5 py-0.5 text-xs font-extrabold text-[#92400E]">
-                                  Đang làm dở
-                                </span>
-                              )}
-                            </td>
-                            <td className="px-4 py-3.5 text-xs font-medium text-[#57534E] tabular-nums">
-                              {formatAttemptDate(att.submittedAt || att.startedAt)}
-                            </td>
-                            <td className="px-4 py-3.5 text-right">
-                              {isSubmitted ? (
-                                <Link
-                                  href={`/exams/attempts/${encodeURIComponent(att.id)}`}
-                                  className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-[#1E293B] bg-white px-3 py-1.5 text-xs font-extrabold text-[#1E293B] transition-colors duration-150 hover:bg-[#FBF2D5]"
-                                >
-                                  Xem kết quả
-                                  <ArrowRight className="h-3.5 w-3.5" />
-                                </Link>
-                              ) : (
-                                <Link
-                                  href={`/exams/${encodeURIComponent(att.examId)}/take?mode=${
-                                    att.mode === 'practice' ? 'practice' : 'strict'
-                                  }`}
-                                  className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-[#1E293B] bg-[#FACC15] px-3 py-1.5 text-xs font-extrabold text-[#1E293B] transition-colors duration-150 hover:bg-[#FDE047]"
-                                >
-                                  Làm tiếp
-                                  <ArrowRight className="h-3.5 w-3.5" />
-                                </Link>
-                              )}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              <PaginationBar
-                compact
-                currentPage={safeAttemptsPage}
-                totalPages={totalAttemptPages}
-                totalItems={attempts.length}
-                pageSize={ATTEMPTS_PAGE_SIZE}
-                itemLabel="lượt thi"
-                onPageChange={setAttemptsPage}
-                scrollTargetId="exam-history-top"
-                className="mt-4"
-              />
-            </>
-          )}
-        </section>
+        <ExamHistorySection
+          isLoading={attemptsQuery.isLoading}
+          totalAttempts={attempts.length}
+          paginatedAttempts={paginatedAttempts}
+          safeAttemptsPage={safeAttemptsPage}
+          totalAttemptPages={totalAttemptPages}
+          onPageChange={setAttemptsPage}
+        />
       </main>
     </div>
   );

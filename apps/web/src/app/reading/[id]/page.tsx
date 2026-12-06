@@ -27,7 +27,6 @@ import {
   User,
   Volume2,
 } from 'lucide-react';
-import { AppNavbar } from '@/components/app-navbar';
 import { useAuth } from '@/components/auth-provider';
 import {
   FuriganaToken,
@@ -1192,9 +1191,7 @@ export default function ReadingStudioPage() {
   const isMobileSheetVisible = mobileSheetOpen && Boolean(selectedWord);
 
   return (
-    <div className="min-h-screen bg-[#FCF9F0] text-[#1E293B]">
-      <AppNavbar />
-
+    <div className="min-h-[calc(100dvh-4.1rem)] bg-[#FCF9F0] text-[#1E293B]">
       <main className="mx-auto max-w-6xl px-4 py-5 sm:px-6 sm:py-6">
         {articleQuery.isLoading ? (
           <div className="space-y-4">
